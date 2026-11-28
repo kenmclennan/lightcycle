@@ -5,7 +5,8 @@ from lightcycle.ports.machine import MachinePort
 
 class FakeMachine(MachinePort):
     def __init__(self, headroom=None, rss=None, cwd_pids=None, gh_tooling=None,
-                 alive=None, own_pids=None, stubborn=None, immortal=None):
+                 alive=None, own_pids=None, stubborn=None, immortal=None,
+                 process_table=None):
         self._headroom = headroom if headroom is not None else MachineHeadroom(pool_share=None)
         self._rss = rss
         self._cwd_pids = cwd_pids or {}
@@ -15,6 +16,7 @@ class FakeMachine(MachinePort):
         self.own_pids = set(own_pids or ())
         self.stubborn = set(stubborn or ())
         self.immortal = set(immortal or ())
+        self._process_table = dict(process_table or {})
         self._gh_tooling = gh_tooling if gh_tooling is not None else GhTooling(
             version_text="gh version 2.103.3 (2026-01-01)\n",
         )
@@ -39,6 +41,12 @@ class FakeMachine(MachinePort):
         elif sig == 9 and pid not in self.immortal:
             self.alive.discard(pid)
         return True
+
+    def process_info(self, pids):
+        return {
+            pid: self._process_table[pid] for pid in pids
+            if pid > 1 and pid in self.alive and pid in self._process_table
+        }
 
     def cwd_pids_under(self, root):
         return self.cwd_pids_under_roots([root])[root]

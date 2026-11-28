@@ -5,6 +5,7 @@ from lightcycle.application.pool.reap_orphan_processes import (
     OrphanProcess, ReapOrphanProcessesUseCase,
 )
 from lightcycle.application.services.orphaned_worktrees import OrphanedWorktrees
+from lightcycle.domain.pool.process_info import ProcessInfo
 from tests.support.fake_fs import FakeFs
 from tests.support.fake_machine import FakeMachine
 from tests.support.fake_store import FakeStore
@@ -49,7 +50,8 @@ class _Time:
         self.now += self.step
 
 
-def _rig(cwd_pids, alive, grace=10, step=1, workers=None, claimed=None, **machine_kwargs):
+def _rig(cwd_pids, alive, grace=10, step=1, workers=None, claimed=None, dead_worker=None,
+         now=1000, **machine_kwargs):
     store = FakeStore()
     store.add_project("acme", local_path="/repo")
     paths = {}
@@ -58,12 +60,20 @@ def _rig(cwd_pids, alive, grace=10, step=1, workers=None, claimed=None, **machin
         stepid = store.create_step(item=item, role="agent")
         store.update_state(stepid, "in_progress")
         paths[item] = claimed
+    if dead_worker:
+        dead_path, started = dead_worker
+        dead_item = store.create_item("dead-item", "a description")
+        dead_step = store.create_step(item=dead_item, role="agent")
+        paths[dead_item] = dead_path
+        workers = FakeWorkers(workers=[
+            {"spawnid": "d1", "pid": 99, "step": dead_step, "log": "/l", "started": started}])
     fs = FakeFs(dirs={"/repo/.worktrees": ["idle", "live"]})
     machine = FakeMachine(cwd_pids=cwd_pids, alive=alive, **machine_kwargs)
     timer = _Time(step, machine)
     orphans = OrphanedWorktrees(store, fs, machine, _Worktrees(paths), lambda s: None)
     use_case = ReapOrphanProcessesUseCase(
-        orphans, workers or FakeWorkers(), machine, _Config(grace), timer.sleep, timer.clock)
+        orphans, workers or FakeWorkers(), machine, _Config(grace), timer.sleep, timer.clock,
+        lambda: now)
     return use_case, machine, timer
 
 
@@ -162,3 +172,80 @@ class TestReapOrphanProcesses(unittest.TestCase):
 
         self.assertEqual(machine.signalled, [])
         self.assertEqual((result.ended, result.unended), ([], []))
+
+
+def _stray(age=100, ppid=1, has_tty=False):
+    return ProcessInfo(ppid=ppid, has_tty=has_tty, age_seconds=age)
+
+
+class TestWorkerStrays(unittest.TestCase):
+    def test_headless_parent_one_pid_in_dead_workers_worktree_is_reaped(self):
+        use_case, machine, _timer = _rig(
+            {IDLE: [5]}, {5}, dead_worker=(IDLE, 500), process_table={5: _stray(age=100)})
+
+        result = use_case.execute()
+
+        self.assertTrue(machine.signalled)
+        self.assertEqual(machine.signalled[:2], [(5, SIGCONT), (5, SIGTERM)])
+        self.assertEqual(result.ended, [OrphanProcess(5, IDLE)])
+        self.assertEqual(result.left, [])
+
+    def test_pid_with_a_terminal_or_a_live_parent_is_left(self):
+        use_case, machine, _timer = _rig(
+            {IDLE: [6, 7]}, {6, 7}, dead_worker=(IDLE, 500),
+            process_table={6: _stray(has_tty=True), 7: _stray(ppid=42)})
+
+        result = use_case.execute()
+
+        self.assertEqual(machine.signalled, [])
+        self.assertEqual(result.left, [OrphanProcess(6, IDLE), OrphanProcess(7, IDLE)])
+
+    def test_pid_started_before_the_dead_worker_is_left(self):
+        exact, machine, _t = _rig(
+            {IDLE: [5]}, {5}, dead_worker=(IDLE, 901), process_table={5: _stray(age=100)})
+        self.assertEqual(exact.execute().ended, [OrphanProcess(5, IDLE)])
+
+        early, machine, _t = _rig(
+            {IDLE: [5]}, {5}, dead_worker=(IDLE, 902), process_table={5: _stray(age=100)})
+        result = early.execute()
+        self.assertEqual(machine.signalled, [])
+        self.assertEqual(result.left, [OrphanProcess(5, IDLE)])
+
+    def test_stray_in_a_worktree_with_no_matching_dead_worker_is_left(self):
+        use_case, machine, _timer = _rig(
+            {IDLE: [5]}, {5}, dead_worker=("/repo/.worktrees/other", 500),
+            process_table={5: _stray()})
+
+        result = use_case.execute()
+
+        self.assertEqual(machine.signalled, [])
+        self.assertEqual(result.left, [OrphanProcess(5, IDLE)])
+
+    def test_stray_whose_worker_record_is_gone_is_left(self):
+        use_case, machine, _timer = _rig({IDLE: [5]}, {5}, process_table={5: _stray()})
+
+        result = use_case.execute()
+
+        self.assertEqual(machine.signalled, [])
+        self.assertEqual(result.left, [OrphanProcess(5, IDLE)])
+
+    def test_mixed_strays_and_others(self):
+        use_case, machine, _timer = _rig(
+            {IDLE: [5, 6, 8]}, {5, 6, 8}, dead_worker=(IDLE, 500),
+            process_table={5: _stray(), 6: _stray(has_tty=True)})
+
+        result = use_case.execute()
+
+        self.assertEqual(result.ended, [OrphanProcess(5, IDLE)])
+        self.assertEqual(result.left, [OrphanProcess(6, IDLE), OrphanProcess(8, IDLE)])
+        self.assertEqual({pid for pid, _sig in machine.signalled}, {5})
+
+    def test_stray_in_a_claimed_worktree_is_not_signalled(self):
+        use_case, machine, _timer = _rig(
+            {"/repo/.worktrees/live": [5]}, {5}, claimed="/repo/.worktrees/live",
+            dead_worker=("/repo/.worktrees/live", 500), process_table={5: _stray()})
+
+        result = use_case.execute()
+
+        self.assertEqual(machine.signalled, [])
+        self.assertEqual(result.left, [])

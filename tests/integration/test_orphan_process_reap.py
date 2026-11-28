@@ -84,7 +84,7 @@ class TestOrphanProcessReapAgainstRealProcesses(unittest.TestCase):
         store.add_project("acme", local_path=self.root)
         orphans = OrphanedWorktrees(store, _RealFs(), machine, _Worktrees(), lambda s: None)
         use_case = ReapOrphanProcessesUseCase(
-            orphans, FakeWorkers(), machine, _Config(), time.sleep, time.monotonic)
+            orphans, FakeWorkers(), machine, _Config(), time.sleep, time.monotonic, time.time)
 
         result = use_case.execute()
 
@@ -94,6 +94,65 @@ class TestOrphanProcessReapAgainstRealProcesses(unittest.TestCase):
         self.assertIsNone(in_elsewhere.poll())
         self.assertEqual(result.ended, [OrphanProcess(in_gone.pid, gone)])
         self.assertEqual(result.left, [OrphanProcess(in_idle.pid, idle)])
+
+    def test_real_headless_orphan_in_an_existing_worktree_is_ended_and_a_terminal_child_is_not(self):
+        wt = os.path.join(self.root, ".worktrees")
+        idle = os.path.join(wt, "idle")
+        os.makedirs(idle)
+        store = FakeStore()
+        store.add_project("acme", local_path=self.root)
+        item = store.create_item("item", "a description")
+        dead_step = store.create_step(item=item, role="agent")
+        pid_file = os.path.join(self.root, "orphan.pid")
+        started = time.time() - 5
+        subprocess.run(
+            ["sh", "-c", "(sleep 600 & echo $! > %s)" % pid_file],
+            cwd=idle, timeout=10, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True)
+        deadline = time.time() + 5
+        while time.time() < deadline and not (
+                os.path.exists(pid_file) and open(pid_file).read().strip()):
+            time.sleep(0.1)
+        orphan = int(open(pid_file).read().strip())
+        self.addCleanup(lambda: _alive(orphan) and os.kill(orphan, 9))
+        attached = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(60)"], cwd=idle)
+        self.children.append(attached)
+        machine = MachineAdapter()
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            seen = machine.cwd_pids_under(wt).get(idle, [])
+            if orphan in seen and attached.pid in seen:
+                break
+            time.sleep(0.1)
+        self.assertTrue(_alive(orphan))
+        self.assertTrue(_alive(attached.pid))
+        info = machine.process_info([orphan, attached.pid])
+        if info.get(orphan) is None or info[orphan].ppid != 1:
+            self.skipTest("the orphan was not re-parented to pid 1 on this platform")
+        workers = FakeWorkers(workers=[
+            {"spawnid": "d1", "pid": 99999999, "step": dead_step, "log": "/l",
+             "started": started}])
+        orphans = OrphanedWorktrees(
+            store, _RealFs(), machine, _MappedWorktrees({item: idle}), lambda s: None)
+        use_case = ReapOrphanProcessesUseCase(
+            orphans, workers, machine, _Config(), time.sleep, time.monotonic, time.time)
+
+        use_case.execute()
+
+        deadline = time.time() + 5
+        while time.time() < deadline and _alive(orphan):
+            time.sleep(0.1)
+        self.assertFalse(_alive(orphan))
+        self.assertIsNone(attached.poll())
+
+
+class _MappedWorktrees:
+    def __init__(self, paths):
+        self._paths = paths
+
+    def worktree_path(self, node):
+        return self._paths[node.item]
 
 
 class _RealFs(FakeFs):

@@ -49,6 +49,12 @@ class OrphanedWorktrees:
             found += self._deleted(wt_dir, existing, expected, by_worktree, names)
         return found
 
+    def worktree_of_step(self, step_id):
+        try:
+            return self._worktrees.worktree_path(self._store.get_node(step_id))
+        except (UseCaseError, KeyError):
+            return None
+
     def pids_still_under(self, worktree):
         wt_dir, name = os.path.split(worktree)
         return sorted(self._pids_by_worktree(wt_dir).get(name, ()))

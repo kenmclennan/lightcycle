@@ -8,6 +8,7 @@ import tempfile
 from lightcycle.adapters.process_group import run_in_group
 from lightcycle.domain.health.gh_tooling import GhTooling
 from lightcycle.domain.pool.machine_headroom import MachineHeadroom
+from lightcycle.domain.pool.process_info import ProcessInfo
 from lightcycle.ports.machine import MachinePort
 
 _SUBPROCESS_TIMEOUT = 2
@@ -244,6 +245,34 @@ def _cwd_entries():
     return entries
 
 
+def parse_etime(text):
+    days = 0
+    rest = text.strip()
+    if "-" in rest:
+        day_text, rest = rest.split("-", 1)
+        days = int(day_text)
+    parts = [int(p) for p in rest.split(":")]
+    if len(parts) > 3:
+        raise ValueError(text)
+    seconds = 0
+    for part in parts:
+        seconds = seconds * 60 + part
+    return days * 86400 + seconds
+
+
+def _parse_process_row(line):
+    fields = line.split()
+    if len(fields) != 4:
+        return None
+    try:
+        pid = int(fields[0])
+        ppid = int(fields[1])
+        age = parse_etime(fields[3])
+    except ValueError:
+        return None
+    return pid, ProcessInfo(ppid=ppid, has_tty=fields[2] not in ("??", "?"), age_seconds=age)
+
+
 class MachineAdapter(MachinePort):
     def headroom(self, workers):
         if sys.platform == "darwin":
@@ -275,6 +304,20 @@ class MachineAdapter(MachinePort):
             return True
         except (OSError, ValueError, TypeError):
             return False
+
+    def process_info(self, pids):
+        wanted = sorted({int(p) for p in pids if int(p) > 1})
+        if not wanted:
+            return {}
+        out = _run(["ps", "-o", "pid=,ppid=,tty=,etime=", "-p", ",".join(str(p) for p in wanted)])
+        if out is None:
+            return {}
+        found = {}
+        for line in out.splitlines():
+            row = _parse_process_row(line)
+            if row is not None and row[0] in wanted:
+                found[row[0]] = row[1]
+        return found
 
     def cwd_pids_under(self, root):
         return self.cwd_pids_under_roots([root])[root]

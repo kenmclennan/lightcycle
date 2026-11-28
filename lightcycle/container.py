@@ -317,7 +317,7 @@ class Container:
         worktrees = worktrees if worktrees is not None else worktrees_for(self, flow=flow)
         reaper = ReapOrphanProcessesUseCase(
             OrphanedWorktrees(self.store, self.fs, self.machine, worktrees, self.sleep),
-            self.workers, self.machine, self.config, self.sleep, self.monotonic,
+            self.workers, self.machine, self.config, self.sleep, self.monotonic, self.clock,
         )
         return SweepUseCase(
             self.store, self.workers,
