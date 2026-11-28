@@ -25,3 +25,7 @@ class MachinePort(ABC):
     @abstractmethod
     def cwd_pids_under_roots(self, roots):
         pass
+
+    @abstractmethod
+    def process_info(self, pids):
+        pass

@@ -90,3 +90,15 @@ class TestOrphanedWorktreesScan(unittest.TestCase):
             sleeps.append).scan()
 
         self.assertEqual((found, sleeps), ([], []))
+
+
+class TestWorktreeOfStep(unittest.TestCase):
+    def test_worktree_of_step_resolves_and_tolerates_unknown_step(self):
+        store, item = _store_with_claim()
+        step = store.claimed_steps()[0].id
+        orphans = OrphanedWorktrees(
+            store, FakeFs(), FakeMachine(), _Worktrees({item: "/repo/.worktrees/x"}),
+            lambda s: None)
+
+        self.assertEqual(orphans.worktree_of_step(step), "/repo/.worktrees/x")
+        self.assertIsNone(orphans.worktree_of_step("NOPE-1"))

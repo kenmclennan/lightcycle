@@ -5,6 +5,10 @@ class WorkerPool:
     def __init__(self, workers):
         self._workers = list(workers)
 
+    @property
+    def workers(self):
+        return list(self._workers)
+
     @classmethod
     def from_state(cls, state) -> "WorkerPool":
         return cls(Worker.from_state(d) for d in state)

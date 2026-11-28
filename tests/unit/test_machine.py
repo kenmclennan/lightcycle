@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import MagicMock, mock_open, patch
 
 from lightcycle.adapters.machine import (
-    MachineAdapter, _headroom_linux, _headroom_macos,
+    MachineAdapter, parse_etime, _headroom_linux, _headroom_macos,
     _linux_pid_footprint_kb, _linux_pool_footprint_kb, _macos_footprint_kb,
     _macos_pool_footprint_kb, _smaps_rollup_pss_kb,
     _status_vm_hwm_kb, _worker_pids,
@@ -447,3 +447,39 @@ class TestMachineAdapterSignalPid(unittest.TestCase):
         os.waitpid(child, 0)
 
         self.assertFalse(MachineAdapter().signal_pid(child, 0))
+
+
+class TestProcessInfo(unittest.TestCase):
+    def test_process_info_parses_a_real_child_and_omits_a_gone_pid(self):
+        child_pid = os.fork()
+        if child_pid == 0:
+            try:
+                os.setsid()
+                time.sleep(30)
+            finally:
+                os._exit(0)
+        self.addCleanup(self._reap, child_pid)
+
+        found = MachineAdapter().process_info([child_pid, 1])
+
+        self.assertEqual(set(found), {child_pid})
+        self.assertFalse(found[child_pid].has_tty)
+        self.assertEqual(found[child_pid].ppid, os.getpid())
+        self._reap(child_pid)
+        self.assertEqual(MachineAdapter().process_info([child_pid]), {})
+
+    @staticmethod
+    def _reap(pid):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+        try:
+            os.waitpid(pid, 0)
+        except OSError:
+            pass
+
+    def test_parse_etime_forms(self):
+        self.assertEqual(parse_etime("01:05"), 65)
+        self.assertEqual(parse_etime("02:01:05"), 7265)
+        self.assertEqual(parse_etime("3-02:01:05"), 3 * 86400 + 7265)
