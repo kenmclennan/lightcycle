@@ -3,6 +3,11 @@ name: scaffold-drift
 on:
   schedule:
     - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
 
 jobs:
   scaffold-drift:
@@ -18,7 +23,9 @@ jobs:
             | base64 -d > /tmp/workflows-simulate.yml
           label=scaffold-drift
           norm() { sed -E 's/^( *ENGINE_PIN: *).*/\1PIN/' "$1"; }
-          if ! diff -q <(norm lightcycle/templates/origin/simulate.yml) <(norm /tmp/workflows-simulate.yml) > /dev/null; then
+          if ! diff -u <(norm lightcycle/templates/origin/simulate.yml) <(norm /tmp/workflows-simulate.yml) > /tmp/drift.diff; then
+            echo "scaffold drift detected (- packaged scaffold, + lightcycle-workflows):"
+            cat /tmp/drift.diff
             gh label create "$label" --repo "$GITHUB_REPOSITORY" --color B60205 \
               --description "the packaged origin scaffold's simulate.yml has drifted from lightcycle-workflows" || true
             existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --label "$label" --state open --json number --jq '.[0].number // empty')"
@@ -26,7 +33,8 @@ jobs:
             if [ -n "$existing" ]; then
               gh issue edit "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
             else
-              gh issue create --repo "$GITHUB_REPOSITORY" --title "origin scaffold has drifted from lightcycle-workflows" --label "$label" --body "$body"
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "origin scaffold has drifted from lightcycle-workflows" --label "$label" --body "$body" \
+                || gh issue create --repo "$GITHUB_REPOSITORY" --title "origin scaffold has drifted from lightcycle-workflows" --body "$body"
             fi
           else
             existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --label "$label" --state open --json number --jq '.[0].number // empty')"
