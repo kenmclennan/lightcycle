@@ -896,6 +896,10 @@ class TestRun(unittest.TestCase):
             create_owned_step(self.store, "build: %d" % i, stage="build", role="agent")
         for i in range(3):
             create_owned_step(self.store, "review: %d" % i, stage="review", role="agent")
+        env = patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("LC_MAX_AGENTS", None)
         rc, _, err = self._run_once()
         self.assertEqual(rc, 0, err)
         self.assertEqual(len(self._workers()), 5)
