@@ -748,7 +748,7 @@ class TestInit(unittest.TestCase):
         with open(os.path.join(project_dir, ".github", "workflows", "simulate.yml")) as f:
             content = f.read()
         self.assertIn("    timeout-minutes: 20\n", content)
-        self.assertEqual(content, """name: simulate
+        self.assertEqual(content, r"""name: simulate
 
 on:
   pull_request:
@@ -760,12 +760,49 @@ on:
 env:
   ENGINE_PIN: main
 
+permissions:
+  contents: read
+  issues: write
+
 jobs:
   simulate:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+
+      - name: Check ENGINE_PIN staleness against lightcycle main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          threshold=20
+          if ! ahead_by="$(gh api "repos/kenmclennan/lightcycle/compare/${ENGINE_PIN}...main" --jq .ahead_by)"; then
+            if [ "${{ github.event_name }}" = "schedule" ]; then
+              echo "::error::could not read ENGINE_PIN staleness from the GitHub compare API; the scheduled run decides the engine-pin-stale issue from it, so it must not guess"
+              exit 1
+            fi
+            echo "::warning::could not read ENGINE_PIN staleness from the GitHub compare API; continuing, since it is informational outside the scheduled run"
+            ahead_by=unknown
+          fi
+          echo "ENGINE_PIN is $ahead_by commit(s) behind kenmclennan/lightcycle main (threshold $threshold)"
+
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            gh label create engine-pin-stale --repo "$GITHUB_REPOSITORY" --color B60205 --description "ENGINE_PIN has drifted past the staleness threshold" || true
+            existing="$(gh issue list --repo "$GITHUB_REPOSITORY" --label engine-pin-stale --state open --json number --jq '.[0].number // empty')"
+            if [ "$ahead_by" -gt "$threshold" ]; then
+              body="ENGINE_PIN is $ahead_by commits behind lightcycle main (threshold $threshold).
+
+          File the fix: \`lc new item \"bump ENGINE_PIN ($ahead_by commits behind)\" --workflow lightcycle/bump-engine-pin --repo $GITHUB_REPOSITORY\`"
+              if [ -n "$existing" ]; then
+                gh issue edit "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+              else
+                gh issue create --repo "$GITHUB_REPOSITORY" --title "ENGINE_PIN is stale" --label engine-pin-stale --body "$body"
+              fi
+            elif [ -n "$existing" ]; then
+              gh issue close "$existing" --repo "$GITHUB_REPOSITORY" --comment "ENGINE_PIN is back within threshold ($ahead_by commits behind, threshold $threshold)."
+            fi
+          fi
 
       - uses: actions/setup-python@v5
         with:
@@ -779,7 +816,7 @@ jobs:
             echo "scheduled run: tracking the engine's main to surface upstream drift"
           else
             ref="$ENGINE_PIN"
-            echo "gate run: engine $ref, so this result depends only on this diff"
+            echo "gate run: pinned engine $ref, so this result depends only on this diff"
           fi
           echo "ENGINE_REF=$ref" >> "$GITHUB_ENV"
           pip install "git+https://github.com/kenmclennan/lightcycle@$ref"
@@ -789,7 +826,9 @@ jobs:
         run: |
           set -euo pipefail
           export LC_HOME="$(mktemp -d)"
-          lc init >/dev/null 2>&1 || true
+          git config --global user.name "lightcycle-ci"
+          git config --global user.email "lightcycle-ci@users.noreply.github.com"
+          lc init >/dev/null
           lc workflow add "$GITHUB_WORKSPACE" --name ci-bundle --ref HEAD
           fail=0
           for f in workflows/*.md; do
@@ -801,8 +840,27 @@ jobs:
             echo "== lc workflow describe ci-bundle/$name --mermaid =="
             lc workflow describe "ci-bundle/$name" --mermaid || fail=1
           done
+          if [ "$fail" != "0" ] && [ "${{ github.event_name }}" = "schedule" ]; then
+            echo "::error::simulate failed against the engine's main ($ENGINE_REF) while the pinned gate is $ENGINE_PIN - this is engine drift, not a bundle defect, until proven otherwise"
+          fi
           exit "$fail"
 """)
+
+    def test_scaffold_simulate_yml_references_only_shipped_files(self):
+        root = tempfile.mkdtemp()
+        project_dir = os.path.join(root, "acme")
+        cfg = FakeConfig(projects_root=root)
+        source = FakeSource()
+        source.add_remote(project_dir, 'name = "acme"\ncontract = 1\n', "sha1")
+        InitWorkflowOriginUseCase(
+            cfg, FakeGit(), source, FakeStore(), ScaffoldAdapter(), FsAdapter(cfg), lifecycle_for(source)
+        ).execute("acme")
+        with open(os.path.join(project_dir, ".github", "workflows", "simulate.yml")) as f:
+            content = f.read()
+        self.assertIn("permissions:", content)
+        self.assertIn("Check ENGINE_PIN staleness", content)
+        for forbidden in ("scripts/", "shared/", "prettier", "markdownlint", "ruff"):
+            self.assertNotIn(forbidden, content)
 
     def test_scaffold_writes_canonical_source_toml(self):
         root = tempfile.mkdtemp()

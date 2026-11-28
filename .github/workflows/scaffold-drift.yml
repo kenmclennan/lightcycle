@@ -22,7 +22,11 @@ jobs:
           gh api repos/kenmclennan/lightcycle-workflows/contents/.github/workflows/simulate.yml --jq .content \
             | base64 -d > /tmp/workflows-simulate.yml
           label=scaffold-drift
-          norm() { sed -E 's/^( *ENGINE_PIN: *).*/\1PIN/' "$1"; }
+          norm() { sed -E 's/^( *ENGINE_PIN: *).*/\1PIN/' "$1" | awk '
+          /^[^ ]/ { skipjob=0; skipstep=0 }
+          /^  [a-z-]+:$/ { skipjob=($1=="lint:"); skipstep=0 }
+          /^      - / { skipstep=($0 ~ /name: (Check shared blocks|Run the script-stage tests|Check ENGINE_PIN satisfies)/) }
+          !skipjob && !skipstep'; }
           if ! diff -u <(norm lightcycle/templates/origin/simulate.yml) <(norm /tmp/workflows-simulate.yml) > /tmp/drift.diff; then
             echo "scaffold drift detected (- packaged scaffold, + lightcycle-workflows):"
             cat /tmp/drift.diff
