@@ -4,7 +4,7 @@ from lightcycle.ports.github import GitHubEventsPort, ListedPr, PrSync, PrView, 
 
 class FakeGitHub(GitHubEventsPort):
     def __init__(self, merged_prs=(), closed_prs=(), conflicted_prs=(), push_time=0.0,
-                 timed_comments=None, timed_reviews=None, head_shas=None, files_by_sha=None, own_files_by_sha=None,
+                 timed_comments=None, timed_reviews=None, head_shas=None, files_by_sha=None, own_files_by_sha=None, deleted_on_base_by_sha=None,
                  check_runs_by_sha=None, failing_calls=(), issue_states=None,
                  behind_prs=(), strict_bases=(), base_keys=None, login="operator",
                  updated_ats=None, failing_prs=(), required_by_base=None,
@@ -27,6 +27,7 @@ class FakeGitHub(GitHubEventsPort):
         self._branch_shas = branch_shas if branch_shas is not None else {}
         self._files_by_sha = files_by_sha or {}
         self._own_files_by_sha = own_files_by_sha or {}
+        self._deleted_on_base_by_sha = deleted_on_base_by_sha or {}
         self._check_runs_by_sha = check_runs_by_sha or {}
         self._workflows_by_sha = workflows_by_sha or {}
         self._runs_by_sha = runs_by_sha or {}
@@ -217,6 +218,12 @@ class FakeGitHub(GitHubEventsPort):
         if (pr, sha) in self._own_files_by_sha:
             return frozenset(self._own_files_by_sha[(pr, sha)])
         return self._files_by_sha.get((pr, sha), frozenset())
+
+    def deleted_on_base(self, pr, sha, paths):
+        self._record("deleted_on_base", pr, sha)
+        if "deleted_on_base" in self._failing_calls:
+            return ReadFailure(1, "boom")
+        return frozenset(paths) & frozenset(self._deleted_on_base_by_sha.get((pr, sha), ()))
 
     def pr_files(self, pr):
         self._record("pr_files", pr)

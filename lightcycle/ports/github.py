@@ -156,6 +156,12 @@ class GitHubEventsPort(ABC):
         pass
 
     @abstractmethod
+    def deleted_on_base(
+        self, pr: str, sha: str, paths: frozenset
+    ) -> Union[frozenset, ReadFailure]:
+        pass
+
+    @abstractmethod
     def diff_signature(
         self, pr: str, sha: str, base: Optional[str] = None
     ) -> Union[str, ReadFailure]:
