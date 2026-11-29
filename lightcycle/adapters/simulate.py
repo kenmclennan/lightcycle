@@ -254,6 +254,9 @@ class ScriptedGitHub(GitHubEventsPort):
     def own_files(self, pr, sha):
         return frozenset()
 
+    def deleted_on_base(self, pr, sha, paths):
+        return frozenset()
+
     def diff_signature(self, pr, sha, base=None):
         return ReadFailure(-1, "diff signatures are not simulated")
 

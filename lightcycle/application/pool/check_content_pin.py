@@ -249,6 +249,11 @@ class CheckContentPinUseCase:
             if isinstance(own, ReadFailure):
                 return False
             dropped = dropped & own
+        if dropped:
+            gone = self._github.deleted_on_base(pr_value, head, frozenset(dropped))
+            if isinstance(gone, ReadFailure):
+                return False
+            dropped = dropped - gone
         if dropped and retained is not None:
             carried = retained(dropped)
             if carried is None:

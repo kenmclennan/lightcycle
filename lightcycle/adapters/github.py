@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import urllib.parse
 from typing import Optional, Tuple, Union
 
 from lightcycle.adapters.process_group import run_in_group
@@ -368,6 +369,52 @@ class GitHubEventsAdapter(GitHubEventsPort):
         except (json.JSONDecodeError, ValueError):
             return ReadFailure(-1, "could not parse gh api compare JSON for own filenames")
         return frozenset(f for f in filenames if f)
+
+    def deleted_on_base(
+        self, pr: str, sha: str, paths: frozenset
+    ) -> Union[frozenset, ReadFailure]:
+        parts = _repo_parts(pr)
+        if not parts:
+            return ReadFailure(-1, "pr is not a parseable GitHub PR URL: %r" % pr)
+        owner, repo, number = parts
+        base = self._resolve_base(pr, None)
+        if isinstance(base, ReadFailure):
+            return base
+        try:
+            m = run_in_group(
+                [
+                    "gh", "api", "/repos/%s/%s/compare/%s...%s" % (owner, repo, base, sha),
+                    "--jq", ".merge_base_commit.sha",
+                ],
+                capture_output=True, text=True,
+                timeout=_GH_TIMEOUT_SECONDS,
+            )
+            if m.returncode != 0:
+                return ReadFailure(m.returncode, m.stderr)
+            merge_base = m.stdout.strip()
+            if not merge_base:
+                return ReadFailure(-1, "gh api returned an empty merge base for %r" % pr)
+            absent = set()
+            for path in sorted(paths):
+                r = run_in_group(
+                    [
+                        "gh", "api",
+                        "/repos/%s/%s/contents/%s?ref=%s"
+                        % (owner, repo, urllib.parse.quote(path), merge_base),
+                        "--jq", ".path",
+                    ],
+                    capture_output=True, text=True,
+                    timeout=_GH_TIMEOUT_SECONDS,
+                )
+                if r.returncode == 0:
+                    continue
+                if "404" in r.stderr:
+                    absent.add(path)
+                    continue
+                return ReadFailure(r.returncode, r.stderr)
+        except subprocess.TimeoutExpired:
+            return _timeout_read_failure()
+        return frozenset(absent)
 
     def pr_files(self, pr: str) -> Union[frozenset, ReadFailure]:
         parts = _repo_parts(pr)

@@ -485,6 +485,63 @@ class TestMonitorPrsContentPin(unittest.TestCase):
         self.assertIn("own2.py", node.notes)
         self.assertNotIn("base.py", node.notes)
 
+    def test_a_file_the_base_deleted_and_an_update_branch_carried_is_not_a_drop(self):
+        url = self._URL
+        gh = FakeGitHub(
+            head_shas={url: "P1"},
+            files_by_sha={
+                (url, "P1"): frozenset({"a.py", "gone.py"}),
+                (url, "P2"): frozenset({"a.py"}),
+            },
+            deleted_on_base_by_sha={(url, "P2"): frozenset({"gone.py"})},
+        )
+        store, item, step, uc = self._setup(gh)
+        uc.execute()
+
+        gh._head_shas[url] = "P2"
+        uc.execute()
+
+        self.assertEqual(self._pin(store, item), "P2")
+        self.assertIsNone(store.get_node(step).notes)
+        self.assertEqual(store.get_node(step).role, "agent")
+
+    def test_a_base_deletion_does_not_hide_a_genuine_drop_beside_it(self):
+        url = self._URL
+        gh = FakeGitHub(
+            head_shas={url: "P1"},
+            files_by_sha={
+                (url, "P1"): frozenset({"a.py", "b.py", "gone.py"}),
+                (url, "P2"): frozenset({"a.py"}),
+            },
+            deleted_on_base_by_sha={(url, "P2"): frozenset({"gone.py"})},
+        )
+        store, item, step, uc = self._setup(gh)
+        uc.execute()
+
+        gh._head_shas[url] = "P2"
+        uc.execute()
+
+        node = store.get_node(step)
+        self.assertEqual(node.role, "human")
+        self.assertIn("b.py", node.notes)
+        self.assertNotIn("gone.py", node.notes)
+
+    def test_a_deleted_on_base_read_failure_defers_without_advancing_the_pin(self):
+        url = self._URL
+        gh = FakeGitHub(
+            head_shas={url: "P1"},
+            files_by_sha={(url, "P1"): frozenset({"a.py", "b.py"}), (url, "P2"): frozenset({"a.py"})},
+        )
+        store, item, step, uc = self._setup(gh)
+        uc.execute()
+        gh._head_shas[url] = "P2"
+        gh._failing_calls = {"deleted_on_base"}
+
+        uc.execute()
+
+        self.assertEqual(self._pin(store, item), "P1")
+        self.assertIsNone(store.get_node(step).notes)
+
     def test_an_own_files_read_failure_defers_without_advancing_the_pin(self):
         url = self._URL
         gh = FakeGitHub(
