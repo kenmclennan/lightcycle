@@ -18,6 +18,7 @@ from lightcycle.application.work.gate_hold import GateHold
 from lightcycle.application.work.close_item import (
     RELEASE_PENDING_LABEL, CloseItemInput, CloseItemUseCase, TeardownRefused,
 )
+from lightcycle.domain.flow.hooks import PR_CLOSE, PR_MERGE
 from lightcycle.domain.pool import stack_shape
 from lightcycle.domain.runs import RunState
 from lightcycle.ports.git import GitReadError
@@ -107,14 +108,14 @@ class ResolveMergedPrsUseCase:
         )
         return True
 
-    def _merged_step(self, item, flow, stage, phase):
+    def _routed_step(self, item, flow, stage, phase, hook):
         step = active_step_at(self._store, item.id, stage)
         if step is not None:
             return step, None
         merge_stages = flow.merge_stages()
         routable = [
             s for s in merge_stages
-            if flow.step_def(s).phase == phase and flow.step_def(s).pr_merge
+            if flow.step_def(s).phase == phase and getattr(flow.step_def(s), hook)
         ]
         if len(routable) != 1:
             return None, None
@@ -198,7 +199,7 @@ class ResolveMergedPrsUseCase:
                 if merge_outcome and merged_by_pr[pr_value]:
                     nxt = flow.next(stage, merge_outcome)
                     if nxt and nxt.to_stage and not nxt.to_terminal:
-                        step, via = self._merged_step(item, flow, stage, phase)
+                        step, via = self._routed_step(item, flow, stage, phase, PR_MERGE)
                         if step is None:
                             continue
                         if via is None and self._held(
@@ -214,7 +215,7 @@ class ResolveMergedPrsUseCase:
                             refused.append((item.id, resp.teardown_refusal))
                         merged.append(item.id)
                     else:
-                        gate, via = self._merged_step(item, flow, stage, phase)
+                        gate, via = self._routed_step(item, flow, stage, phase, PR_MERGE)
                         if gate is None:
                             continue
                         if via is None and self._held(gate, "PR merged (would close the item)"):
@@ -244,14 +245,15 @@ class ResolveMergedPrsUseCase:
                             run = record_final_stack(self._store, run, stack)
                     nxt = flow.next(stage, close_outcome)
                     if nxt and nxt.to_stage and not nxt.to_terminal:
-                        step = active_step_at(self._store, item.id, stage)
+                        step, via = self._routed_step(item, flow, stage, phase, PR_CLOSE)
                         if step is None:
                             continue
-                        if self._held(step, "PR closed without merging (would complete the gate "
-                                      "with outcome '%s')" % close_outcome):
+                        if via is None and self._held(
+                                step, "PR closed without merging (would complete the gate "
+                                "with outcome '%s')" % close_outcome):
                             continue
                         resp = self._close_run_and_complete(
-                            run, RunState.ABANDONED, step, close_outcome
+                            run, RunState.ABANDONED, step, close_outcome, via
                         )
                         if resp is None:
                             continue
