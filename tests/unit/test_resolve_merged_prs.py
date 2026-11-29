@@ -718,43 +718,38 @@ class TestMonitorPrsMerged(unittest.TestCase):
 
         self.assertEqual(result.merged, [])
 
-    def test_merged_pr_leaves_story_open_when_live_task_is_upstream_of_ready_merge(self):
-        url = "https://github.com/x/y/pull/40"
+    def _route_rig(self, stage, url):
         store = FakeStore()
-        item = store.create_item("upstream feature", "a description")
+        item = store.create_item("live task feature", "a description")
         plant_pr(store, item, url)
-        step = store.create_step(stage="build", role="agent", item=item
-        )
+        step = store.create_step(stage=stage, role="agent", item=item)
         worktrees = FakeWorktrees()
         _gh = FakeGitHub(merged_prs={url})
+        adapter = _FlowAdapter(_FLOW)
         uc = ResolveMergedPrsUseCase(
-            store, _gh, worktrees, _FlowAdapter(_FLOW), None, CheckContentPinUseCase(store, _gh, _FlowAdapter(_FLOW), trusted_authors=lambda: frozenset({"review-code"}))
+            store, _gh, worktrees, adapter,
+            CompleteStepUseCase(store, adapter, worktrees=NoopWorktrees(), config=None),
+            CheckContentPinUseCase(store, _gh, adapter, trusted_authors=lambda: frozenset({"review-code"})),
         )
+        return store, item, step, uc
+
+    def test_merged_pr_routes_a_live_task_upstream_of_ready_merge_to_the_merge_edge(self):
+        store, item, step, uc = self._route_rig("build", "https://github.com/x/y/pull/40")
 
         result = uc.execute()
 
-        self.assertEqual(result.merged, [])
-        self.assertNotEqual(store.get_node(item).state, "done")
-        self.assertNotEqual(store.get_node(step).state, "done")
-        self.assertEqual(worktrees.removed, [])
+        self.assertEqual(result.merged, [item])
+        self.assertEqual(store.get_node(step).state, State.DONE)
+        self.assertEqual(store.get_node(step).outcome, "merged")
 
-    def test_merged_pr_leaves_story_open_when_live_task_regressed_to_review(self):
-        url = "https://github.com/x/y/pull/41"
-        store = FakeStore()
-        item = store.create_item("regressed feature", "a description")
-        plant_pr(store, item, url)
-        step = store.create_step(stage="review", role="agent", item=item
-        )
-        worktrees = FakeWorktrees()
-        _gh = FakeGitHub(merged_prs={url})
-        uc = ResolveMergedPrsUseCase(
-            store, _gh, worktrees, _FlowAdapter(_FLOW), None, CheckContentPinUseCase(store, _gh, _FlowAdapter(_FLOW), trusted_authors=lambda: frozenset({"review-code"}))
-        )
+    def test_merged_pr_routes_a_live_task_regressed_to_review_to_the_merge_edge(self):
+        store, item, step, uc = self._route_rig("review", "https://github.com/x/y/pull/41")
 
         result = uc.execute()
 
-        self.assertEqual(result.merged, [])
-        self.assertNotEqual(store.get_node(step).state, "done")
+        self.assertEqual(result.merged, [item])
+        self.assertEqual(store.get_node(step).state, State.DONE)
+        self.assertEqual(store.get_node(step).outcome, "merged")
 
     def test_task_without_pr_artifact_is_skipped(self):
         store = FakeStore()
@@ -1820,3 +1815,154 @@ class TestResolveMergedPrsOverAStack(unittest.TestCase):
 
         self.assertEqual(result.merged, [])
         self.assertEqual(result.abandoned, [])
+
+
+_CODE_PHASE = (
+    "entry: write-code\n\n"
+    "requires: brief repo\n\n"
+    "phase:\n"
+    "  write-code        code\n"
+    "  poll-ci           code\n"
+    "  watch-ci          code\n"
+    "  review-code       code\n"
+    "  code-await-merge  code\n"
+    "  cleanup           code\n\n"
+    "nodes:\n"
+    "  write-code        coder\n"
+    "  cleanup           coder\n"
+    "  code-await-merge  await-merge\n\n"
+    "edges:\n"
+    "  write-code        done    poll-ci\n"
+    "  code-await-merge  merged  cleanup\n\n"
+    "hooks:\n"
+    "  pr_merge  code-await-merge  merged\n"
+    "  pr_close  code-await-merge  abandoned\n"
+)
+
+_CODE_PHASE_TERMINAL = _CODE_PHASE.replace(
+    "  code-await-merge  merged  cleanup\n",
+    "  code-await-merge  merged  end\n",
+) + "\ndisposition:\n  merged     completed\n  abandoned  abandoned\n"
+
+
+class TestMonitorPrsMergedAwayFromTheGate(unittest.TestCase):
+    URL = "https://github.com/x/y/pull/301"
+
+    def _rig(self, graph, stage, worktrees=None, phase="code"):
+        fs = FakeFs(
+            metas={
+                "coder": {"model": "sonnet"},
+                "await-merge": {"step": "await-merge"},
+            },
+            workflow={"spec-driven": graph},
+        )
+        store = FakeStore()
+        flow_service = FlowService(fs, store)
+        item = store.create_item("LC-1: away", "a description", workflow="spec-driven", project="lightcycle")
+        store.add_artifact(item, "repo", "lightcycle")
+        plant_pr(store, item, self.URL, phase)
+        gate = store.create_step(stage="code-await-merge", role="human", item=item)
+        store.complete_step_atomic(gate, "head-moved", None, None)
+        step = store.create_step(stage=stage, role="agent", item=item)
+        worktrees = worktrees or FakeWorktrees()
+        github = FakeGitHub(merged_prs={self.URL})
+        complete = CompleteStepUseCase(store, flow_service, worktrees=NoopWorktrees(), config=None)
+        uc = ResolveMergedPrsUseCase(
+            store, github, worktrees, flow_service, complete,
+            CheckContentPinUseCase(store, github, flow_service, trusted_authors=lambda: frozenset({"review-code"})),
+        )
+        return store, item, step, uc
+
+    def _active(self, store, item):
+        return [s.stage for s in store.children(item) if s.state != State.DONE]
+
+    def test_merge_routes_each_open_non_gate_step_to_the_merge_edge(self):
+        for stage in ("write-code", "poll-ci", "watch-ci", "review-code"):
+            with self.subTest(stage=stage):
+                store, item, step, uc = self._rig(_CODE_PHASE, stage)
+                self.assertEqual(self._active(store, item), [stage])
+
+                result = uc.execute()
+
+                self.assertEqual(result.merged, [item])
+                node = store.get_node(step)
+                self.assertEqual(node.state, State.DONE)
+                self.assertEqual(node.outcome, "merged")
+                self.assertEqual(self._active(store, item), ["cleanup"])
+                self.assertEqual(store.get_run(store.runs_of(item)[0].id).state, RunState.MERGED)
+
+    def test_a_parked_review_code_step_is_routed_and_its_park_cleared(self):
+        store, item, step, uc = self._rig(_CODE_PHASE, "review-code")
+        store.update_metadata(
+            step, {"reason": "nothing to review", "needs": "close by hand", "tried": None}
+        )
+
+        uc.execute()
+
+        node = store.get_node(step)
+        self.assertEqual(node.state, State.DONE)
+        self.assertIsNone(node.park.reason)
+        self.assertIsNone(node.park.needs)
+
+    def test_merge_with_a_terminal_merge_edge_closes_the_item_from_a_non_gate_step(self):
+        store, item, step, uc = self._rig(_CODE_PHASE_TERMINAL, "watch-ci")
+
+        result = uc.execute()
+
+        self.assertEqual(result.merged, [item])
+        self.assertEqual(store.get_node(item).state, State.DONE)
+
+    def test_merge_does_nothing_in_a_phase_with_two_merge_stages(self):
+        fs = FakeFs(
+            metas={"coder": {"model": "sonnet"}, "await-merge": {"step": "await-merge"}},
+            workflow={"spec-driven": _TWO_GATES_ONE_PHASE},
+        )
+        store = FakeStore()
+        flow_service = FlowService(fs, store)
+        item = store.create_item("LC-2: spec", "a description", workflow="spec-driven", project="lightcycle")
+        plant_pr(store, item, self.URL, "spec")
+        step = store.create_step(stage="spec-writer", role="agent", item=item)
+        github = FakeGitHub(merged_prs={self.URL})
+        complete = CompleteStepUseCase(store, flow_service, worktrees=NoopWorktrees(), config=None)
+        uc = ResolveMergedPrsUseCase(
+            store, github, FakeWorktrees(), flow_service, complete,
+            CheckContentPinUseCase(store, github, flow_service, trusted_authors=lambda: frozenset({"review-code"})),
+        )
+
+        result = uc.execute()
+
+        self.assertEqual(result.merged, [])
+        self.assertNotEqual(store.get_node(step).state, State.DONE)
+
+    def test_dirty_worktree_parks_the_routed_step_and_completes_nothing(self):
+        class Dirty(FakeWorktrees):
+            dirty = True
+
+            def phase_release_refusals(self, run):
+                return ["worktree /w has uncommitted paths: a.py"] if self.dirty else []
+
+        worktrees = Dirty()
+        store, item, step, uc = self._rig(_CODE_PHASE, "watch-ci", worktrees)
+
+        result = uc.execute()
+
+        self.assertEqual(result.merged, [])
+        node = store.get_node(step)
+        self.assertNotEqual(node.state, State.DONE)
+        self.assertIn("merged-phase release refused", node.park.reason or node.park.needs or "")
+
+        worktrees.dirty = False
+        result = uc.execute()
+
+        self.assertEqual(result.merged, [item])
+        self.assertEqual(store.get_node(step).state, State.DONE)
+
+    def test_running_twice_does_not_re_route(self):
+        store, item, step, uc = self._rig(_CODE_PHASE, "poll-ci")
+        uc.execute()
+        before = {s.id for s in store.children(item)}
+
+        result = uc.execute()
+
+        self.assertEqual(result.merged, [])
+        self.assertEqual({s.id for s in store.children(item)}, before)
