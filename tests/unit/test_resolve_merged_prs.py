@@ -1848,7 +1848,7 @@ _CODE_PHASE_TERMINAL = _CODE_PHASE.replace(
 class TestMonitorPrsMergedAwayFromTheGate(unittest.TestCase):
     URL = "https://github.com/x/y/pull/301"
 
-    def _rig(self, graph, stage, worktrees=None, phase="code"):
+    def _rig(self, graph, stage, worktrees=None, phase="code", github=None):
         fs = FakeFs(
             metas={
                 "coder": {"model": "sonnet"},
@@ -1865,7 +1865,7 @@ class TestMonitorPrsMergedAwayFromTheGate(unittest.TestCase):
         store.complete_step_atomic(gate, "head-moved", None, None)
         step = store.create_step(stage=stage, role="agent", item=item)
         worktrees = worktrees or FakeWorktrees()
-        github = FakeGitHub(merged_prs={self.URL})
+        github = github or FakeGitHub(merged_prs={self.URL})
         complete = CompleteStepUseCase(store, flow_service, worktrees=NoopWorktrees(), config=None)
         uc = ResolveMergedPrsUseCase(
             store, github, worktrees, flow_service, complete,
@@ -1966,3 +1966,35 @@ class TestMonitorPrsMergedAwayFromTheGate(unittest.TestCase):
 
         self.assertEqual(result.merged, [])
         self.assertEqual({s.id for s in store.children(item)}, before)
+
+
+_CODE_PHASE_CLOSE_ROUTED = _CODE_PHASE.replace(
+    "  code-await-merge  merged  cleanup\n",
+    "  code-await-merge  merged  cleanup\n  code-await-merge  abandoned  cleanup\n",
+)
+
+
+class TestMonitorPrsClosedAwayFromTheGate(unittest.TestCase):
+    URL = TestMonitorPrsMergedAwayFromTheGate.URL
+
+    def _rig(self, graph, stage, phase="code"):
+        return TestMonitorPrsMergedAwayFromTheGate._rig(
+            self, graph, stage, phase=phase, github=FakeGitHub(closed_prs={self.URL})
+        )
+
+    def _active(self, store, item):
+        return [s.stage for s in store.children(item) if s.state != State.DONE]
+
+    def test_close_routes_each_open_non_gate_step_to_the_close_edge(self):
+        for stage in ("write-code", "poll-ci", "watch-ci", "review-code"):
+            with self.subTest(stage=stage):
+                store, item, step, uc = self._rig(_CODE_PHASE_CLOSE_ROUTED, stage)
+
+                result = uc.execute()
+
+                self.assertEqual(result.abandoned, [item])
+                node = store.get_node(step)
+                self.assertEqual(node.state, State.DONE)
+                self.assertEqual(node.outcome, "abandoned")
+                self.assertEqual(self._active(store, item), ["cleanup"])
+                self.assertEqual(store.get_run(store.runs_of(item)[0].id).state, RunState.ABANDONED)
