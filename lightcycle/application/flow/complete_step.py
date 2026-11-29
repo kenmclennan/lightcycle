@@ -54,6 +54,7 @@ class CompleteInput:
     note: Optional[str] = None
     merged_prs: FrozenSet[str] = frozenset()
     by_engine: bool = False
+    via_stage: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -297,9 +298,14 @@ class CompleteStepUseCase:
         return response
 
     def _complete_unrouted(self, t, input: CompleteInput, name) -> CompleteResponse:
-        self._refuse_repeated_rebase(t, input, name)
-        transition = self._resolver.resolve(t, input.outcome, name)
-        declared = self._flow.outcomes_for(t.stage, name)
+        via = input.via_stage
+        if via is None:
+            self._refuse_repeated_rebase(t, input, name)
+            transition = self._resolver.resolve(t, input.outcome, name)
+            declared = self._flow.outcomes_for(t.stage, name)
+        else:
+            transition = self._flow.flow_next(via, input.outcome, name)
+            declared = None
         if transition is None and declared and input.outcome not in declared:
             raise UseCaseError(
                 "no transition for step=%s outcome=%s; not closing. "
@@ -325,7 +331,7 @@ class CompleteStepUseCase:
         )
         with self._outputs.reading():
             present = self._outputs.present_types(t)
-        missing = StepContract.from_meta(
+        missing = None if via is not None else StepContract.from_meta(
             self._flow.meta_for_step(t.stage, name)
         ).missing_outputs(present, target)
         if missing:
@@ -333,7 +339,7 @@ class CompleteStepUseCase:
                 "cannot close %s: step '%s' must produce %s; none on the item. "
                 "lc link the artifact first." % (input.step, t.stage, ", ".join(sorted(missing)))
             )
-        ends_pass = self._passes.ends_pass(t.stage, input.outcome, name)
+        ends_pass = self._passes.ends_pass(via or t.stage, input.outcome, name)
         if ends_pass:
             findings = self._passes.release_refusals(t.item, self._worktrees, input.merged_prs)
             if findings:
@@ -344,7 +350,7 @@ class CompleteStepUseCase:
             if transition:
                 self._passes.enrol(t.item, new, transition.to_stage, name)
 
-        fired = transition.escalation if transition else None
+        fired = transition.escalation if transition and via is None else None
         response = self._complete(
             t, input, spec=spec, ends_pass=ends_pass, enrol=enrol,
             writes=self._workflow_writes(t, input, transition, name=name),
