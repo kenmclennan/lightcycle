@@ -90,6 +90,7 @@ from lightcycle.adapters.tui.views.tables import STACKED_COLUMN_KEY, FilterLineR
 from lightcycle.adapters.tui.views.backlog import BACKLOG_COLUMNS, BACKLOG_CONTINUATION_INDENT, BacklogTable, _backlog_stacked_first_line, _backlog_title_prose, _backlog_title_cell, _backlog_row_cells, _backlog_stacked_cell_builder, BacklogFilterInput, BacklogView
 from lightcycle.adapters.tui.views.done import DONE_COLUMNS, DONE_CONTINUATION_INDENT, DoneTable, _done_stacked_first_line, _done_row_cells, _done_stacked_cell_builder, DoneFilterInput, DoneView
 from lightcycle.adapters.tui.views.report import ReportView
+from lightcycle.adapters.tui.stderr_guard import stderr_off_the_screen
 from lightcycle.adapters.tui.modals import PICKER_CANCELLED, POOL_PROMPT_CANCELLED, POOL_PROMPT_STOP, POOL_PROMPT_DRAIN, POOL_PROMPT_QUIT_LEAVE, POOL_PROMPT_QUIT_STOP, POOL_PROMPT_MIN_WIDTH, PICKER_MIN_WIDTH, PICKER_BORDER_WIDTH, PICKER_PADDING_WIDTH, PICKER_CURSOR_PREFIX_WIDTH, PICKER_COLUMN_GAP, ProjectFilterPicker, PoolPromptScreen, pool_prompt_body, PickerOption
 
 __all__ = [
@@ -1597,5 +1598,6 @@ class LightcycleApp(App):
 
 
 def run(container):
-    LightcycleApp(container).run()
+    with stderr_off_the_screen():
+        LightcycleApp(container).run()
 
