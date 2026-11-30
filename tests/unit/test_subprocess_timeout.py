@@ -12,6 +12,12 @@ TIMEOUT_METHODS = {"run", "call", "check_call", "check_output"}
 WAIT_METHODS = {"wait", "communicate"}
 SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Module)
 
+DETACHED_POPEN_EXCEPTIONS = {
+    ("launcher.py", "edit_detached"): "a GUI editor launched detached; the caller never waits for it",
+    ("spawner.py", "spawn_worker"): "a worker is a long-lived child that outlives the call and is tracked by the registry",
+    ("spawner.py", "spawn_pool"): "the pool is a long-lived detached child that outlives the call",
+}
+
 
 def subprocess_bindings(tree):
     modules = set()
@@ -81,7 +87,13 @@ def is_offender(node, method, parents):
     return False
 
 
-def scan_missing_timeouts(root):
+def is_detached_exception(path, root, node, parents):
+    scope = enclosing_scope(node, parents)
+    name = getattr(scope, "name", None)
+    return (str(path.relative_to(root)), name) in DETACHED_POPEN_EXCEPTIONS
+
+
+def scan_missing_timeouts(root, exceptions=True):
     counts = {}
     for path in sorted(root.rglob("*.py")):
         tree = ast.parse(path.read_text(), filename=str(path))
@@ -93,6 +105,8 @@ def scan_missing_timeouts(root):
                 continue
             method = resolve_call(node, modules, names)
             if method and is_offender(node, method, parents):
+                if exceptions and method == "Popen" and is_detached_exception(path, root, node, parents):
+                    continue
                 offenders += 1
         if offenders:
             counts[str(path.relative_to(root))] = offenders
@@ -184,6 +198,28 @@ class TestScanMissingTimeouts(unittest.TestCase):
             "    p.wait(timeout=5)\n"
         )
         self.assertEqual(scan_source(source), {"thing.py": 1})
+
+
+class TestDetachedPopenExceptions(unittest.TestCase):
+    def test_a_named_detached_popen_is_not_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "launcher.py").write_text(
+                "import subprocess\ndef edit_detached():\n    subprocess.Popen(['x'])\n"
+            )
+            self.assertEqual(scan_missing_timeouts(root), {})
+
+    def test_the_same_popen_in_an_unnamed_function_is_flagged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "launcher.py").write_text(
+                "import subprocess\ndef other():\n    subprocess.Popen(['x'])\n"
+            )
+            self.assertEqual(scan_missing_timeouts(root), {"launcher.py": 1})
+
+    def test_every_named_exception_still_matches_a_popen(self):
+        raw = scan_missing_timeouts(ADAPTERS, exceptions=False)
+        self.assertEqual(raw, {"launcher.py": 1, "spawner.py": 3})
 
 
 class TestSubprocessTimeoutBaseline(unittest.TestCase):

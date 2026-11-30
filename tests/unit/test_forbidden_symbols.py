@@ -341,8 +341,20 @@ class TestImportAst(unittest.TestCase):
         self.assertEqual(stale_entries({"x.py": 1}, {}), {"x.py": (1, 0)})
 
 
+OS_EXIT_ENTRY_POINTS = (
+    LIGHTCYCLE / "__main__.py",
+    LIGHTCYCLE / "worker_main.py",
+)
+
+
 class TestOsExitCalls(unittest.TestCase):
     BASELINE = BASELINES / "os_exit.txt"
+
+    def test_entry_points_are_the_only_os_exit_callers(self):
+        self.assertEqual(
+            scan_os_exit_calls(LIGHTCYCLE),
+            {"__main__.py": 1, "worker_main.py": 1},
+        )
 
     def test_flags_an_os_exit_call(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -358,7 +370,7 @@ class TestOsExitCalls(unittest.TestCase):
 
     def test_baseline_has_not_grown(self):
         before = parse_counts(self.BASELINE.read_text())
-        after = scan_os_exit_calls(LIGHTCYCLE)
+        after = scan_os_exit_calls(LIGHTCYCLE, exclude_files=OS_EXIT_ENTRY_POINTS)
         after_keyed = {"lightcycle/%s" % k: v for k, v in after.items()}
         grown = grown_entries(before, after_keyed)
         self.assertEqual(grown, {}, "os._exit() calls grew: %s" % grown)
