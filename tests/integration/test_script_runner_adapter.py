@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import signal
 import stat
 import subprocess
 import tempfile
@@ -32,6 +33,9 @@ class ScriptRunnerTestCase(unittest.TestCase):
 
     def env(self, **extra):
         env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+        marker = os.environ.get("LC_TEST_RUN_MARKER")
+        if marker:
+            env["LC_TEST_RUN_MARKER"] = marker
         env.update(extra)
         return env
 
@@ -323,6 +327,13 @@ class TestPrunedScriptLog(ScriptRunnerTestCase):
 
 
 class TestOrphanedRecords(ScriptRunnerTestCase):
+    @staticmethod
+    def _kill_group(pid):
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
     def _record(self, key, pid, started):
         directory = os.path.join(self.home, "script-runs")
         os.makedirs(directory, exist_ok=True)
@@ -344,6 +355,7 @@ class TestOrphanedRecords(ScriptRunnerTestCase):
             time.sleep(0.05)
         with open(record) as f:
             pid = json.load(f)["pid"]
+        self.addCleanup(self._kill_group, pid)
         second = ScriptRunnerAdapter(self.config, RunGroupsAdapter())
 
         self.assertEqual(second.orphaned(), ["step:S-1"])
@@ -374,7 +386,15 @@ class TestRunGroupsStop(ScriptRunnerTestCase):
             start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         groups.register(label, proc)
         self.addCleanup(proc.wait)
+        self.addCleanup(self._kill_group, proc.pid)
         return proc
+
+    @staticmethod
+    def _kill_group(pid):
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
 
     def test_nothing_registered_stops_nothing(self):
         stopped = RunGroupsAdapter().stop(1)
@@ -410,3 +430,44 @@ class TestRunGroupsStop(ScriptRunnerTestCase):
             except ProcessLookupError:
                 alive = False
         self.assertFalse(alive)
+
+    def test_a_failing_test_still_reaps_the_group_it_spawned(self):
+        pid_file = os.path.join(self.dir, "failing-child.pid")
+        outer = self
+        seen = {}
+
+        class Inner(ScriptRunnerTestCase, unittest.TestCase):
+            def test_fails_after_spawning(self):
+                proc = TestRunGroupsStop._spawn(
+                    self, RunGroupsAdapter(), "failing",
+                    "(trap '' TERM; exec sleep 300) &\necho $! > %s\nwhile true; do sleep 1; done\n" % pid_file)
+                deadline = time.monotonic() + 10
+                while not os.path.exists(pid_file) and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                time.sleep(0.2)
+                with open(pid_file) as f:
+                    seen["grandchild"] = int(f.read().strip())
+                seen["pid"] = proc.pid
+                outer.assertIsNone(proc.poll())
+                outer.assertTrue(self._alive(seen["grandchild"]))
+                self.fail("deliberate")
+
+            _kill_group = staticmethod(TestRunGroupsStop._kill_group)
+
+            @staticmethod
+            def _alive(pid):
+                try:
+                    os.kill(pid, 0)
+                    return True
+                except ProcessLookupError:
+                    return False
+
+        suite = unittest.defaultTestLoader.loadTestsFromName("test_fails_after_spawning", Inner)
+        result = unittest.TextTestRunner(stream=open(os.devnull, "w"), verbosity=0).run(suite)
+
+        self.assertEqual(len(result.failures), 1)
+        for pid in (seen["pid"], seen["grandchild"]):
+            deadline = time.monotonic() + 10
+            while Inner._alive(pid) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertFalse(Inner._alive(pid))

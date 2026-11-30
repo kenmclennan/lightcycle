@@ -1,10 +1,11 @@
 import os
 import shutil
 import tempfile
+import uuid
 
 import pytest
 
-from tests.support import hermetic_env
+from tests.support import hermetic_env, process_leaks
 
 _LIVE_HOME = os.path.realpath(os.path.join(hermetic_env.REAL_HOME, ".lightcycle"))
 
@@ -35,8 +36,14 @@ def _fresh_test_home():
 _sandbox = {}
 
 
+def _ensure_run_marker():
+    if process_leaks.should_sweep(os.environ) or not os.environ.get(process_leaks.MARKER_ENV):
+        os.environ[process_leaks.MARKER_ENV] = "lc-run-" + uuid.uuid4().hex
+    return os.environ[process_leaks.MARKER_ENV]
+
+
 def _enter_tmp_sandbox():
-    path = tempfile.mkdtemp(prefix="lc-test-tmp-")
+    path = tempfile.mkdtemp(prefix="lc-test-tmp-%s-" % _ensure_run_marker())
     _sandbox["path"] = path
     _sandbox["env"] = os.environ.get("TMPDIR")
     _sandbox["tempdir"] = tempfile.tempdir
@@ -60,6 +67,27 @@ def _leave_tmp_sandbox():
 def pytest_configure(config):
     _enter_tmp_sandbox()
     _fresh_test_home()
+
+
+def pytest_sessionfinish(session, exitstatus):
+    if not process_leaks.should_sweep(os.environ):
+        return
+    marker = os.environ.get(process_leaks.MARKER_ENV)
+    if not marker:
+        return
+    own_pid = os.getpid()
+    outcome = process_leaks.sweep(lambda: process_leaks.scan_processes(own_pid), marker, own_pid)
+    if outcome.plan.pids or outcome.plan.pgids:
+        process_leaks.kill(outcome.plan)
+    if not outcome.failed:
+        return
+    session.exitstatus = pytest.ExitCode.TESTS_FAILED
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    for line in outcome.lines:
+        if reporter is not None:
+            reporter.write_line(line, red=True)
+        else:
+            print(line)
 
 
 def pytest_unconfigure(config):
