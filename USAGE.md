@@ -1,7 +1,6 @@
 # lightcycle: usage
 
-`lc` is the front door. tmux is optional - run the parts in whatever terminals you
-like.
+`lc` is the front door. tmux is optional - run the parts in whatever terminals you like.
 
 ## Start working
 
@@ -39,9 +38,7 @@ In the driver, shape a spec with the human, then:
 lc new item "<title>" --workflow <origin>/<name>  # then: lc attach <item> spec <path>; lc set <item> --state active
 ```
 
-The run-loop spawns a write-code worker within a tick; it claims, builds, and exits, then the
-flow advances to review-code, then open-pr. `for:human` items (escalations, PRs ready to
-merge) show up in `lc inbox`.
+The run-loop spawns a write-code worker within a tick; it claims, builds, and exits, then the flow advances to review-code, then open-pr. `for:human` items (escalations, PRs ready to merge) show up in `lc inbox`.
 
 ## Recover after a kill
 
@@ -49,8 +46,7 @@ merge) show up in `lc inbox`.
 lc sweep   # release any orphaned claims (dead worker -> step reclaimable)
 ```
 
-The run-loop runs this each tick, so dead workers self-heal. Kill-and-restart is a
-first-class operation.
+The run-loop runs this each tick, so dead workers self-heal. Kill-and-restart is a first-class operation.
 
 ## glow spec render
 
