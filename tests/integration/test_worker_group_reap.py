@@ -85,7 +85,7 @@ class TestWorkerGroupReap(unittest.TestCase):
     def _cleanup(self):
         for pgid in self.strays:
             try:
-                os.killpg(pgid, 15)
+                os.killpg(pgid, signal.SIGKILL)
             except OSError:
                 pass
 
