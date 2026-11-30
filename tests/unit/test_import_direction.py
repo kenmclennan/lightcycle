@@ -11,6 +11,10 @@ BASELINES = pathlib.Path(__file__).resolve().parent / "baselines"
 
 PACKAGE_OWN_NAMES = {"__version__"}
 
+LAZY_FIRST_PARTY_MODULES = {
+    "lightcycle.adapters.tui.app": "the TUI carries textual, a runtime dependency the unattended path must never import",
+}
+
 
 def _paths(root):
     return sorted(root.rglob("*.py"))
@@ -31,7 +35,7 @@ def scan_parent_package_imports(root):
     return counts
 
 
-def scan_function_local_first_party_imports(root):
+def scan_function_local_first_party_imports(root, lazy_modules=LAZY_FIRST_PARTY_MODULES):
     counts = {}
     for path in _paths(root):
         tree = ast.parse(path.read_text(), filename=str(path))
@@ -48,6 +52,8 @@ def scan_function_local_first_party_imports(root):
                         if alias.name == "lightcycle" or alias.name.startswith("lightcycle.")
                     )
                 elif isinstance(inner, ast.ImportFrom):
+                    if inner.module in lazy_modules:
+                        continue
                     if inner.module and (
                         inner.module == "lightcycle" or inner.module.startswith("lightcycle.")
                     ):
@@ -107,6 +113,14 @@ class TestFunctionLocalFirstPartyImports(unittest.TestCase):
                 "    return worker_permitted\n"
             )
             self.assertEqual(scan_function_local_first_party_imports(root), {"thing.py": 1})
+
+    def test_does_not_flag_a_named_lazy_module(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "thing.py").write_text(
+                "def f():\n    from lightcycle.adapters.tui.app import run\n    return run\n"
+            )
+            self.assertEqual(scan_function_local_first_party_imports(root), {})
 
     def test_does_not_flag_a_module_level_import(self):
         with tempfile.TemporaryDirectory() as tmp:

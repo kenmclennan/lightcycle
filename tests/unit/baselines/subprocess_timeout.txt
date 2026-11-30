@@ -1,2 +1,0 @@
-lightcycle/adapters/launcher.py: 1
-lightcycle/adapters/spawner.py: 3
