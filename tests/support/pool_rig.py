@@ -14,6 +14,7 @@ from tests.support.fake_git import FakeGit
 from tests.support.fake_github import FakeGitHub
 from tests.support.fake_github_budget_status import FakeGithubBudgetStatus
 from tests.support.fake_sleep_ledger import FakeSleepLedger
+from tests.support.fake_phase_health_status import FakePhaseHealthStatus
 from tests.support.fake_tick_timing_status import FakeTickTimingStatus
 from tests.support.fake_github_poll_runner import (
     BlockingGithubPollRunner,
@@ -146,6 +147,8 @@ class PoolRig:
                 fakes.pop("github_budget_status", None) or FakeGithubBudgetStatus()),
             "tick_timing_status": (
                 fakes.pop("tick_timing_status", None) or FakeTickTimingStatus()),
+            "phase_health_status": (
+                fakes.pop("phase_health_status", None) or FakePhaseHealthStatus()),
             "sleep_ledger": fakes.pop("sleep_ledger", None) or FakeSleepLedger(),
         }
         self._extras.update(fakes)

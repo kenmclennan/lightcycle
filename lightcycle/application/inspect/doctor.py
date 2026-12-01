@@ -21,7 +21,7 @@ from lightcycle.config import ConfigError
 from lightcycle.application.services.installed_agent_steps import InstalledAgentSteps
 from lightcycle.domain.guidance.budget import overflows
 from lightcycle.domain.guidance.guidance import ENTRY, classify
-from lightcycle.domain.pool import HEALTH_IMAGE_STATES, png_size
+from lightcycle.domain.pool import HEALTH_IMAGE_STATES, phase_failure_readings, phase_failure_text, png_size
 from lightcycle.domain.guidance.conventions import (
     CONVENTIONS_VERSION, SKIPPED_NAMES, check_entries,
 )
@@ -72,8 +72,9 @@ class DoctorUseCase:
     def __init__(
         self, store, workflow_source, config, workflow_bundle, fs, machine, worktrees,
         git, guidance_sync_status, config_reload_status, lock, github_budget, sleep,
-        callout_preflight,
+        callout_preflight, phase_health_status,
     ):
+        self._phase_health_status = phase_health_status
         self._callout_preflight = callout_preflight
         self._sleep = sleep
         self._github_budget = github_budget
@@ -115,6 +116,7 @@ class DoctorUseCase:
                 + self._schedule_problems() + self._callout_problems() + self._callout_preflight_problems() + self._reload_problems() + lifecycle_config),
             "orphans": self._orphan_problems() + self._layer_branch_problems(nodes),
             "teardown": self._teardown_refusal_problems(),
+            "pool": self._phase_problems(),
             "facets": self._guidance_registration_problems() + self._facet_problems(),
             "guidance": self._guidance_problems() + self._guidance_shortcode_problems(),
             "github": github_problems,
@@ -401,6 +403,15 @@ class DoctorUseCase:
             if png_size(png) is None:
                 problems.append(Problem("config", "%s: %s is not a readable PNG" % (key, path)))
         return problems
+
+    def _phase_problems(self):
+        if self._phase_health_status is None or self._lock is None:
+            return []
+        health = self._phase_health_status.load()
+        holder = self._lock.holder_pid()
+        if holder is None or health is None or health.pid != holder:
+            return []
+        return [Problem("pool", phase_failure_text(r)) for r in phase_failure_readings(health)]
 
     def _reload_problems(self):
         if self._config_reload_status is None or self._lock is None:

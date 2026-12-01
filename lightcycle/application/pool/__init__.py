@@ -13,6 +13,7 @@ from lightcycle.application.pool.read_earlier_log import (
     EarlierLogInput,
     ReadEarlierLogUseCase,
 )
+from lightcycle.application.pool.phase_health import PhaseHealthReadingUseCase, RecordPhaseHealthUseCase
 from lightcycle.application.pool.tick_timing import RecordTickTimingUseCase, TickHealthUseCase
 from lightcycle.application.pool.hook_completions import (
     HookCompletionsResponse,
@@ -80,6 +81,8 @@ __all__ = [
     "PoolHoldStatusUseCase",
     "PoolRunningResponse",
     "PoolRunningUseCase",
+    "PhaseHealthReadingUseCase",
+    "RecordPhaseHealthUseCase",
     "ReleaseRunLockUseCase",
     "ResolveLogInput",
     "ResolveLogUseCase",

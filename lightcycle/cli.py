@@ -19,6 +19,7 @@ from lightcycle.application.pool import (
     AcquireRunLockUseCase,
     ClearDrainUseCase,
     DrainPoolUseCase,
+    RecordPhaseHealthUseCase,
     RecordTickTimingUseCase,
     ReleaseRunLockUseCase,
     StartPoolUseCase,
@@ -713,6 +714,7 @@ def cmd_start(argv):
         _container.config.tick_stall_seconds()
         record = RecordTickTimingUseCase(_container.tick_timing_status, _container.config)
         record.started(os.getpid(), time.time())
+        phase_record = RecordPhaseHealthUseCase(_container.phase_health_status)
         upgrade_cadence = UpgradeCadenceUseCase(
             UpgradeNoticeUseCase(
                 __version__, _upgrade_notice_check(_container.upgrade)),
@@ -746,6 +748,7 @@ def cmd_start(argv):
                 continue
             duration = time.monotonic() - tick_started
             record.finished(os.getpid(), time.time(), duration)
+            phase_record.recorded(os.getpid(), time.time(), result.phase_failures)
             prev_now, consecutive_failures, _ = _advance_tick_state(
                 prev_now, consecutive_failures, now, True, tick_failure_cap)
             lines, prev_snapshot = _format_tick(result, prev_snapshot, now)

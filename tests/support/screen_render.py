@@ -276,7 +276,7 @@ def _long_hierarchy_store(passes=4):
 
 def _launch(store, *, lock_running=True, breaker_open=False, size=DEFAULT_SIZE, fs=None, workers=None,
             launcher=None, machine=None, memory_gate_status=None, drain=None,
-            github_budget_status=None, tick_timing_status=None, doctor_check=None):
+            github_budget_status=None, tick_timing_status=None, phase_health_status=None, doctor_check=None):
     container = make_test_container(
         store=store,
         lock=FakeLock(running=lock_running),
@@ -292,6 +292,7 @@ def _launch(store, *, lock_running=True, breaker_open=False, size=DEFAULT_SIZE, 
         drain=drain,
         github_budget_status=github_budget_status,
         tick_timing_status=tick_timing_status,
+        phase_health_status=phase_health_status,
     )
     return launch(container, now=lambda: NOW, size=size, doctor_check=doctor_check)
 

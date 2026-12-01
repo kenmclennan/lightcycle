@@ -13,6 +13,7 @@ from lightcycle.adapters.github import GitHubEventsAdapter
 from lightcycle.adapters.github_budget_status import GithubBudgetStatusAdapter
 from lightcycle.adapters.tui.kitty_health_icon import KittyHealthIconAdapter, TuiTerminalWriter
 from lightcycle.adapters.sleep_ledger import SleepLedgerAdapter
+from lightcycle.adapters.phase_health_status import PhaseHealthStatusAdapter
 from lightcycle.adapters.tick_timing_status import TickTimingStatusAdapter
 from lightcycle.adapters.gitio import GitAdapter
 from lightcycle.adapters.launcher import LauncherAdapter
@@ -96,7 +97,7 @@ class Container:
         drain=None, guidance_sync_status=None, config_reload_status=None,
         lifecycle_runner=None, script_runner=None, github_poll_runner=None,
         github_budget_status=None, gh_shim=None, run_groups=None,
-        tick_timing_status=None, sleep_ledger=None, health_icon=None, terminal_writer=None,
+        tick_timing_status=None, phase_health_status=None, sleep_ledger=None, health_icon=None, terminal_writer=None,
         clock=time.time, monotonic=time.monotonic, sleep=time.sleep,
     ):
         self.clock = clock
@@ -155,6 +156,10 @@ class Container:
             tick_timing_status if tick_timing_status is not None
             else TickTimingStatusAdapter(self.config)
         )
+        self.phase_health_status = (
+            phase_health_status if phase_health_status is not None
+            else PhaseHealthStatusAdapter(self.config)
+        )
         self.sleep_ledger = (
             sleep_ledger if sleep_ledger is not None else SleepLedgerAdapter(self.config)
         )
@@ -209,7 +214,7 @@ class Container:
             self.fs, self.machine, self.worktrees(),
             self.git, self.guidance_sync_status,
             self.config_reload_status, self.lock, self.github_budget(), self.sleep,
-            self.callout_preflight,
+            self.callout_preflight, self.phase_health_status,
         )
 
     def doctor_for_current_thread(self):

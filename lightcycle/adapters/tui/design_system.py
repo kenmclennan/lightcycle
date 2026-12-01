@@ -44,6 +44,7 @@ FOOTER_GLYPHS = {
     "pool-running": Glyph("●", "cyan"),
     "pool-stopped": Glyph("○", "dim"),
     "pool-lagging": Glyph("◐", "amber"),
+    "pool-phase-failing": Glyph("▲", "amber"),
     "pool-stalled": Glyph("⊘", "red"),
     "claude-available": Glyph("●", "cyan"),
     "claude-unavailable": Glyph("⊘", "red"),
