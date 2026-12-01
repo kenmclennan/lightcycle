@@ -39,6 +39,10 @@ class WorkersPort(ABC):
         pass
 
     @abstractmethod
+    def forget_step(self, step):
+        pass
+
+    @abstractmethod
     def step_for(self, spawnid):
         pass
 

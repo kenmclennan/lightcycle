@@ -61,6 +61,21 @@ class TestSweepSkipsHaltedDeaths(unittest.TestCase):
         self.assertIn(step, spin.load().steps)
 
 
+class TestSweepSkipsWorkersWhoseStepWasRemoved(unittest.TestCase):
+    def test_a_dead_worker_naming_a_missing_step_is_skipped_not_raised(self):
+        store = FakeStore()
+        workers = FakeWorkers(workers=[_halted_row("sp1", 1, "REC-1.1", halted=False)])
+        spin = FakeSpinPort()
+
+        SweepUseCase(
+            store, workers, worktrees=NoOpWorktrees(), git=NoOpGit(),
+            worker_log=FakeFs(files={"/l/sp1.log": b""}), spin_port=spin,
+            spin_cap=SPIN_CAP, stream=ClaudeStreamAdapter(), orphan_reaper=NoOpOrphanReaper(),
+        ).execute(1000.0, 120, 1800)
+
+        self.assertEqual(spin.load().steps, {})
+
+
 class TestBreakerGateSkipsHaltedDeaths(unittest.TestCase):
     def test_only_halted_no_activity_deaths_do_not_open_the_pool_wide_guard(self):
         store = FakeStore()

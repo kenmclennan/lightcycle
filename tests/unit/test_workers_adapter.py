@@ -6,7 +6,7 @@ from contextlib import redirect_stderr
 from unittest import mock
 
 from lightcycle.adapters.workers import (
-    group_alive, mark_checked, prune_pool_gh_call_logs, prune_workers, register_worker, set_pid_started, set_step,
+    forget_step, group_alive, mark_checked, prune_pool_gh_call_logs, prune_workers, register_worker, set_pid_started, set_step,
     workers_path, workers_state,
 )
 from lightcycle.ports.workers import RegistryUnreadable
@@ -136,3 +136,17 @@ class TestGroupAlive(unittest.TestCase):
             self.assertFalse(group_alive(1))
         with mock.patch("os.killpg", return_value=None):
             self.assertTrue(group_alive(1))
+
+
+class TestForgetStep(unittest.TestCase):
+    def test_clears_only_the_records_naming_the_step(self):
+        root = tempfile.mkdtemp()
+        path = workers_path(root)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write('[{"spawnid": "a", "step": "X.1"}, {"spawnid": "b", "step": "X.2"}]')
+        forget_step(root, "X.1")
+        self.assertEqual(
+            workers_state(root),
+            [{"spawnid": "a", "step": None}, {"spawnid": "b", "step": "X.2"}],
+        )

@@ -55,6 +55,11 @@ class FakeWorkers(WorkersPort):
             if w.get("spawnid") == spawnid:
                 w["step"] = step
 
+    def forget_step(self, step):
+        for w in self._workers:
+            if w.get("step") == step:
+                w["step"] = None
+
     def step_for(self, spawnid):
         for w in self._workers:
             if w.get("spawnid") == spawnid:

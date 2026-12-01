@@ -92,6 +92,8 @@ class CreateStepUseCase:
             if input.note:
                 self._store.note(tid, " ".join(input.note))
             PassBook(self._store, self._flow).enrol(input.parent, tid, input.step, pin)
+        if target is not None:
+            self._workers.forget_step(target)
         return CreateStepResponse(id=tid)
 
     def _replace_target(self, input):
