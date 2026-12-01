@@ -6,6 +6,7 @@ from lightcycle.adapters.tui.design_system import (
 )
 from lightcycle.adapters.tui.footer import DashboardFooter
 from lightcycle.application.errors import UseCaseError
+from lightcycle.ports.store import NodeNotFoundError
 from lightcycle.application.flow import UnblockInput
 from lightcycle.application.pool import (
     BreakerStatusUseCase,
@@ -457,6 +458,8 @@ class NodeHubScreen(HubScreenMarker, LogTabMixin, HierarchyTabMixin, OutputsTabM
         self._forced_initial_tab = initial_tab
         node = container.store.get_node(node_id)
         self._node_type = node.type
+        self._parent_item_id = getattr(node, "item", None) if node.type == "step" else None
+        self._node_gone = False
         self._focus = ResolveStepFocusUseCase(
             container.store, container.flow_service()
         ).execute(ResolveStepFocusInput(step=node_id)).focus
@@ -605,7 +608,9 @@ class NodeHubScreen(HubScreenMarker, LogTabMixin, HierarchyTabMixin, OutputsTabM
             context_table.cursor_type = "row"
             context_table.show_header = False
         store = self._container.store
-        node = store.get_node(self._node_id)
+        node = self._fetch_node()
+        if node is None:
+            return
         self._hierarchy_target_id = _hierarchy_default_row_id(store, node)
         self._setup_log_tab()
         self.app.screen_change_signal.subscribe(self, lambda screen: self._sync_active_glyph_animation())
@@ -643,9 +648,35 @@ class NodeHubScreen(HubScreenMarker, LogTabMixin, HierarchyTabMixin, OutputsTabM
     def poll_refresh(self) -> None:
         self._refresh(initial=False)
 
+    def _fetch_node(self):
+        if self._node_gone:
+            return None
+        try:
+            return self._container.store.get_node(self._node_id)
+        except NodeNotFoundError:
+            self._leave_missing_node()
+            return None
+
+    def _leave_missing_node(self) -> None:
+        self._node_gone = True
+        if self._poll_timer is not None:
+            self._poll_timer.stop()
+        parent = self._parent_item_id
+        try:
+            if parent is None:
+                raise NodeNotFoundError(self._node_id)
+            self._container.store.get_node(parent)
+        except NodeNotFoundError:
+            self.app.pop_screen()
+            return
+        self.switch_at(parent)
+        self.app.notify("Step %s was replaced - showing its item" % self._node_id)
+
     def _refresh(self, initial) -> None:
         store = self._container.store
-        node = store.get_node(self._node_id)
+        node = self._fetch_node()
+        if node is None:
+            return
         self._flow_service = self._container.flow_service()
         breaker = BreakerStatusUseCase(self._container.breaker, self._container.spin).execute(
             self._now().timestamp()
@@ -859,9 +890,8 @@ class NodeHubScreen(HubScreenMarker, LogTabMixin, HierarchyTabMixin, OutputsTabM
         self.app.pop_screen()
 
     def action_resume(self) -> None:
-        store = self._container.store
-        node = store.get_node(self._node_id)
-        if node.type != "step" or not node.park:
+        node = self._fetch_node()
+        if node is None or node.type != "step" or not node.park:
             return
         try:
             response = self._container.unblock_step_use_case().execute(
