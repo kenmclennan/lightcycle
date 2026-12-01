@@ -378,6 +378,23 @@ class TestReplace(unittest.TestCase):
         self.assertIn(resp.id, ids)
         self.assertEqual(s.get_node(resp.id).pass_id, s.current_pass(parent).id)
 
+    def test_replace_drops_the_removed_steps_worker_record_and_keeps_others(self):
+        workers = FakeWorkers(
+            workers=[
+                {"spawnid": "sp1", "pid": 7, "started": 1, "step": None},
+                {"spawnid": "sp2", "pid": 8, "started": 1, "step": None},
+            ]
+        )
+        s, parent, use_case = _guarded(workers)
+        old = s.create_step(stage="cut-delivery", role="cutter", item=parent)
+        other = s.create_step(stage="handle-feedback", role="feedback", item=parent)
+        workers.set_step("sp1", old)
+        workers.set_step("sp2", other)
+        _file(use_case, parent, "write-code", replace=old)
+        self.assertEqual(
+            [w.step for w in workers.workers_state()], [None, other]
+        )
+
     def test_replace_rolls_back_the_delete_when_filing_fails(self):
         s, parent, use_case = _guarded()
         old = s.create_step(stage="cut-delivery", role="cutter", item=parent)

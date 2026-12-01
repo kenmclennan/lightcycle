@@ -335,6 +335,9 @@ class NullWorkers(WorkersPort):
     def set_step(self, spawnid, step):
         self._refuse("set_step")
 
+    def forget_step(self, step):
+        self._refuse("forget_step")
+
     def step_for(self, spawnid):
         self._refuse("step_for")
 

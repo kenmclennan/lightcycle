@@ -228,6 +228,10 @@ class SweepUseCase:
             self._store.reclaim(t.id)
             swept.append(t.id)
         for step_id in pre_claim_dead:
+            try:
+                self._store.get_node(step_id)
+            except KeyError:
+                continue
             dead = pool.dead_for_step(probe, step_id)
             if dead is None or dead.halted:
                 continue

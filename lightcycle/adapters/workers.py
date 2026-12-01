@@ -303,6 +303,18 @@ def set_step(root, spawnid, step):
         write_workers(root, workers)
 
 
+def forget_step(root, step):
+    with registry_lock(root):
+        workers = workers_state(root)
+        changed = False
+        for w in workers:
+            if w.get("step") == step:
+                w["step"] = None
+                changed = True
+        if changed:
+            write_workers(root, workers)
+
+
 def step_for(root, spawnid):
     for w in workers_state(root):
         if w.get("spawnid") == spawnid:
@@ -380,6 +392,9 @@ class WorkersAdapter(WorkersPort):
 
     def set_step(self, spawnid, step):
         return set_step(self._config.data_root(), spawnid, step)
+
+    def forget_step(self, step):
+        return forget_step(self._config.data_root(), step)
 
     def step_for(self, spawnid):
         return step_for(self._config.data_root(), spawnid)
