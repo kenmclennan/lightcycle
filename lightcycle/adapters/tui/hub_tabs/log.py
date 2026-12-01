@@ -25,8 +25,10 @@ from lightcycle.adapters.tui.hub_widgets import LogPane
 
 class LogTabMixin:
     def _setup_log_tab(self) -> None:
-        store = self._container.store
-        node = store.get_node(self._node_id)
+        node = self._fetch_node()
+        if node is None:
+            self._log_mode = "no-log"
+            return
         log_node = node if node.type == "step" else None
         mode = log_tab_mode(log_node)
         self._log_mode = mode
