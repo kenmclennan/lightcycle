@@ -72,6 +72,7 @@ from lightcycle.application.pool import (
 )
 from lightcycle.application.inspect import DoctorInput
 from lightcycle.adapters.tui.doctor_report import DoctorReportScreen
+from lightcycle.ports.store import NodeNotFoundError
 from lightcycle.domain.health import doctor_summary
 from lightcycle.application.setup import UpgradeNoticeUseCase, upgrade
 from lightcycle.application.work import (
@@ -1167,10 +1168,19 @@ class LightcycleApp(App):
             row = rows_by_id.get(row_id)
             if row is None:
                 return
-            self.push_screen(NodeHubScreen(self._container, row.step_id, self._now))
+            self._open_hub(row.step_id)
         elif table.id in ("backlog-table", "done-table"):
             event.stop()
-            self.push_screen(NodeHubScreen(self._container, row_id, self._now))
+            self._open_hub(row_id)
+
+    def _open_hub(self, node_id) -> None:
+        try:
+            self._container.store.get_node(node_id)
+        except NodeNotFoundError:
+            self.notify("%s no longer exists - refreshing" % node_id)
+            self._refresh()
+            return
+        self.push_screen(NodeHubScreen(self._container, node_id, self._now))
 
     def _start_pool(self):
         return StartPoolUseCase(self._container.lock, self._container.spawner).execute()

@@ -900,10 +900,19 @@ class NodeHubScreen(HubScreenMarker, LogTabMixin, HierarchyTabMixin, OutputsTabM
         except UseCaseError as e:
             self._show_resume_toast(False, str(e))
             return
+        except NodeNotFoundError:
+            self._leave_missing_node()
+            return
         self._show_resume_toast(True, "Resumed - reassigned to %s" % response.role)
         self._refresh(initial=False)
 
     def switch_at(self, node_id, initial_tab=None, detail_key=None) -> None:
+        try:
+            self._container.store.get_node(node_id)
+        except NodeNotFoundError:
+            self.app.notify("%s no longer exists - refreshing" % node_id)
+            self._refresh(initial=False)
+            return
         if detail_key is None:
             screen = NodeHubScreen(self._container, node_id, self._now, initial_tab=initial_tab)
         else:
