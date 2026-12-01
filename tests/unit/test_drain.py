@@ -15,6 +15,8 @@ from lightcycle.application.pool import (
 from lightcycle.application.pool.pool_control import DRAIN_SLOW_SECONDS
 from tests.support.fake_drain import FakeDrain
 from tests.support.fake_store import FakeStore
+from lightcycle.ports.phase_guard import PhaseFailure
+from tests.support.fake_phase_health_status import FakePhaseHealthStatus
 from tests.support.fake_tick_timing_status import FakeTickTimingStatus
 from tests.support.fake_workers import FakeWorkers
 from tests.support.tui_harness import FakeLock
@@ -236,6 +238,7 @@ class _StartContainer:
         self.upgrade = None
         self.gh_shim = FakeGhShim()
         self.tick_timing_status = FakeTickTimingStatus()
+        self.phase_health_status = FakePhaseHealthStatus()
         self.ticked = 0
 
     def tick(self, flow=None):
@@ -297,6 +300,39 @@ class TestCmdStartDrainLoop(unittest.TestCase):
         self.assertEqual([len(t.ticks) for t in saves], [0, 1, 2])
         self.assertEqual({t.pid for t in saves}, {os.getpid()})
 
+    def test_a_normal_tick_records_its_phase_failures_and_a_raised_tick_does_not(self):
+        container = _StartContainer(FakeDrain())
+        cli_mod.set_container(container)
+        calls = []
+
+        def scripted_tick(tick, worker_log, tick_input, now):
+            calls.append(1)
+            if len(calls) == 2:
+                raise RuntimeError("boom")
+            if len(calls) > 3:
+                raise KeyboardInterrupt
+            result = _tick_result(0, False)
+            if len(calls) == 1:
+                result.phase_failures = [PhaseFailure("monitor", "RuntimeError: x", 1)]
+            return result
+
+        with mock.patch.object(cli_mod, "require_store", lambda: True), \
+                mock.patch.object(cli_mod, "_flow", lambda: None), \
+                mock.patch.object(cli_mod, "_run_tick", scripted_tick), \
+                mock.patch.object(cli_mod, "_format_tick", lambda r, p, n: ([], None)), \
+                mock.patch.object(cli_mod, "_stop_pool", lambda: []), \
+                mock.patch.object(cli_mod, "_upgrade_notice_lines", lambda r: []), \
+                mock.patch.object(cli_mod, "UpgradeCadenceUseCase"), \
+                mock.patch.object(cli_mod.signal, "signal"), \
+                mock.patch.object(cli_mod.time, "sleep"), \
+                redirect_stdout(io.StringIO()):
+            container.config.tick_failure_cap = lambda: 5
+            cli_mod.cmd_start([])
+        saves = container.phase_health_status.saves
+        self.assertEqual(len(saves), 2)
+        self.assertEqual([r.phase for r in saves[0].failures], ["monitor"])
+        self.assertEqual(saves[1].failures, ())
+
     def test_a_tick_that_raises_still_records_its_timing(self):
         container = _StartContainer(FakeDrain())
         cli_mod.set_container(container)
@@ -332,7 +368,7 @@ class TestCmdStartDrainLoop(unittest.TestCase):
             if len(calls) % 2 == 1:
                 raise RuntimeError("boom")
             result = _tick_result(0, False)
-            result.phase_failures = [object()]
+            result.phase_failures = [PhaseFailure("monitor", "boom", 1)]
             return result
 
         with mock.patch.object(cli_mod, "require_store", lambda: True), \
@@ -424,6 +460,7 @@ def _tick_result(alive, draining):
     pool.draining = draining
     result = Result()
     result.pool = pool
+    result.phase_failures = []
     return result
 
 

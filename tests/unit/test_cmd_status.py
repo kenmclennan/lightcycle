@@ -7,6 +7,7 @@ import lightcycle.cli as cli_mod
 import lightcycle.commands.inspect as inspect_cmds
 from lightcycle.cli import cmd_status
 from tests.support.fake_drain import FakeDrain
+from tests.support.fake_phase_health_status import FakePhaseHealthStatus
 from tests.support.fake_spin import FakeSpinPort
 from tests.support.fake_workers import FakeWorkers
 from tests.support.tui_harness import FakeLock
@@ -15,7 +16,10 @@ from tests.support.factories import make_step
 
 
 class FakeContainer:
-    def __init__(self, store=None, spin=None, lock=None, drain=None, workers=None):
+    def __init__(self, store=None, spin=None, lock=None, drain=None, workers=None,
+                 phase_health_status=None):
+        self.phase_health_status = (
+            phase_health_status if phase_health_status is not None else FakePhaseHealthStatus())
         self.store = store
         self.spin = spin if spin is not None else FakeSpinPort()
         self.lock = lock if lock is not None else FakeLock(running=False)

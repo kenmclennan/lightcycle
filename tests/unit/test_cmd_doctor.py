@@ -1,5 +1,6 @@
 from lightcycle.application.inspect import DoctorUseCase
 from tests.support.fake_callout_preflight import FakeCalloutPreflight
+from tests.support.fake_phase_health_status import FakePhaseHealthStatus
 from tests.support.fake_github_budget import FakeGithubBudget
 import io
 import json
@@ -133,6 +134,7 @@ class FakeContainer:
         self.guidance_sync_status = FakeGuidanceSyncStatus()
         self.config_reload_status = FakeConfigReloadStatus()
         self.lock = FakeLock(running=False)
+        self.phase_health_status = FakePhaseHealthStatus()
 
     def github_budget(self):
         return FakeGithubBudget()
@@ -145,7 +147,7 @@ class FakeContainer:
             self.store, self.workflow_source, self.config, self.workflow_bundle,
             self.fs, self.machine, self.worktrees(),
             self.git, self.guidance_sync_status,
-            self.config_reload_status, self.lock, self.github_budget(), lambda seconds: None, FakeCalloutPreflight()
+            self.config_reload_status, self.lock, self.github_budget(), lambda seconds: None, FakeCalloutPreflight(), self.phase_health_status
         )
 
 
@@ -157,6 +159,23 @@ class TestCmdDoctor(unittest.TestCase):
         self.assertIn("healthy", out)
         for cat in ("store", "pins", "contract", "workflows", "config", "orphans", "teardown"):
             self.assertIn("%s: ok" % cat, out)
+
+    def test_the_pool_category_prints_ok_when_clear_and_the_failure_when_not(self):
+        from lightcycle.domain.pool import PhaseFailureRecord, PhaseHealth
+        container = FakeContainer(FakeStore())
+        cli.set_container(container)
+        rc, out, err = call(cli.cmd_doctor)
+        self.assertIn("pool: ok", out)
+        container.lock = FakeLock(running=True, pid=9)
+        container.phase_health_status = FakePhaseHealthStatus(PhaseHealth(
+            9, (PhaseFailureRecord("monitor", "boom", 0, 10, 3),)))
+        rc, out, err = call(cli.cmd_doctor)
+        self.assertEqual(rc, 1)
+        self.assertIn("pool:", out)
+        self.assertIn("monitor has failed for 10s (3 ticks): boom", out)
+        self.assertIn("unhealthy", out)
+        rc, out, err = call(cli.cmd_doctor, "--json")
+        self.assertEqual(len(json.loads(out)["pool"]), 1)
 
     def test_text_prints_the_workflows_category_and_no_origin_category(self):
         cli.set_container(FakeContainer(FakeStore()))
@@ -179,8 +198,8 @@ class TestCmdDoctor(unittest.TestCase):
         self.assertEqual(rc, 0)
         data = json.loads(out)
         self.assertEqual(
-            set(data.keys()), {"store", "pins", "contract", "workflows", "config", "orphans", "teardown", "facets", "guidance",
-             "github"}
+            set(data.keys()), {"store", "pins", "contract", "workflows", "config", "orphans", "teardown", "pool", "facets",
+             "guidance", "github"}
         )
         for probs in data.values():
             self.assertEqual(probs, [])

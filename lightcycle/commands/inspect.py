@@ -33,8 +33,10 @@ from lightcycle.application.work import (
 )
 from lightcycle.application.errors import UseCaseError
 from lightcycle.application.pool import (
+    PhaseHealthReadingUseCase,
     PoolRunningUseCase,
 )
+from lightcycle.domain.pool import phase_failure_text
 from lightcycle.ports.store import NodeNotFoundError
 from lightcycle.ports.workers import RegistryUnreadable
 
@@ -147,6 +149,10 @@ def cmd_status(argv):
         drain_status = shared_drain_status(time.time(), PoolRunningUseCase(container().lock).execute().running)
         if drain_status.draining:
             print("pool draining (%s)" % drain_status.waiting_text())
+        pool = PoolRunningUseCase(container().lock).execute()
+        for record in PhaseHealthReadingUseCase(container().phase_health_status).reading(
+                pool.running, pool.holder_pid, time.time()):
+            print("pool phase failing: %s" % phase_failure_text(record))
         flow_service = _flow()
         spin_ledger = container().spin.load()
         for key in ("inbox", "active", "queue"):

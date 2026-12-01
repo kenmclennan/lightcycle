@@ -16,6 +16,9 @@ class TestDoctorSummary(unittest.TestCase):
         self.assertEqual(doctor_summary({"newcat": _findings("newcat", 1)}), "1 newcat problem")
         self.assertEqual(doctor_summary({"newcat": _findings("newcat", 2)}), "2 newcat problems")
 
+    def test_pool(self):
+        self._singular_and_plural("pool", "pool phase failing", "pool phases failing")
+
     def test_store(self):
         self._singular_and_plural("store", "store problem", "store problems")
 

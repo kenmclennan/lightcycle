@@ -3,6 +3,7 @@ import unittest
 from lightcycle.adapters.guidance_sync_status import GuidanceSyncStatusAdapter
 from lightcycle.adapters.machine import MachineAdapter
 from lightcycle.adapters.config_reload_status import ConfigReloadStatusAdapter
+from lightcycle.adapters.phase_health_status import PhaseHealthStatusAdapter
 from lightcycle.adapters.memory_gate_status import MemoryGateStatusAdapter
 from lightcycle.container import Container, worktrees_for
 
@@ -54,6 +55,10 @@ class TestContainerMemoryGateStatusDefault(unittest.TestCase):
     def test_defaults_to_a_memory_gate_status_adapter(self):
         c = Container(store=object())
         self.assertIsInstance(c.memory_gate_status, MemoryGateStatusAdapter)
+
+    def test_defaults_to_a_phase_health_status_adapter(self):
+        c = Container(store=object())
+        self.assertIsInstance(c.phase_health_status, PhaseHealthStatusAdapter)
 
     def test_memory_gate_status_override_is_honoured(self):
         sentinel = object()

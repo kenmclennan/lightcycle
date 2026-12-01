@@ -8,7 +8,7 @@ from textual.containers import Horizontal, Vertical
 from textual.widgets import Static
 
 from lightcycle.adapters.tui.design_system import COLOURS, FOOTER_GLYPHS, GLOBAL_SHORTCUTS
-from lightcycle.domain.pool import github_budget_level, tick_age_text
+from lightcycle.domain.pool import github_budget_level, phase_failure_duration_text, tick_age_text
 
 
 class StatusBar(Horizontal):
@@ -44,6 +44,7 @@ class StatusBar(Horizontal):
         doctor_failed=False,
         doctor_age_seconds=None,
         pool_tick_health=None,
+        pool_phase_failures=(),
         workflow_updates=0,
     ):
         if pool_transition_kind == "start":
@@ -61,6 +62,12 @@ class StatusBar(Horizontal):
         elif pool_running and pool_tick_health is not None and pool_tick_health.level == "lagging":
             glyph_key = "pool-lagging"
             label = "pool lagging · %ss ticks" % pool_tick_health.median_seconds
+        elif pool_running and pool_phase_failures:
+            glyph_key = "pool-phase-failing"
+            first = pool_phase_failures[0]
+            label = "pool phase failing · %s %s" % (first.phase, phase_failure_duration_text(first))
+            if len(pool_phase_failures) > 1:
+                label += " +%d" % (len(pool_phase_failures) - 1)
         else:
             glyph_key = "pool-running" if pool_running else "pool-stopped"
             label = "pool running" if pool_running else "pool not running"

@@ -22,6 +22,7 @@ from lightcycle.adapters.guidance_sync_status import GuidanceSyncStatusAdapter
 from lightcycle.adapters.config_reload_status import ConfigReloadStatusAdapter
 from lightcycle.adapters.gh_shim import GhShimAdapter
 from lightcycle.adapters.github_budget_status import GithubBudgetStatusAdapter
+from lightcycle.adapters.phase_health_status import PhaseHealthStatusAdapter
 from lightcycle.adapters.tick_timing_status import TickTimingStatusAdapter
 from lightcycle.adapters.memory_gate_status import MemoryGateStatusAdapter
 from lightcycle.adapters.scaffold import ScaffoldAdapter
@@ -53,6 +54,7 @@ from tests.support.fake_gh_shim import FakeGhShim
 from lightcycle.adapters.tui.kitty_health_icon import KittyHealthIconAdapter
 from tests.support.fake_health_icon import FakeHealthIcon
 from tests.support.fake_github_budget_status import FakeGithubBudgetStatus
+from tests.support.fake_phase_health_status import FakePhaseHealthStatus
 from tests.support.fake_tick_timing_status import FakeTickTimingStatus
 from tests.support.fake_github import FakeGitHub
 from tests.support.fake_machine import FakeMachine
@@ -302,6 +304,7 @@ _LIVE_ADAPTER_TYPES = {
     "memory_gate_status": MemoryGateStatusAdapter,
     "github_budget_status": GithubBudgetStatusAdapter,
     "tick_timing_status": TickTimingStatusAdapter,
+    "phase_health_status": PhaseHealthStatusAdapter,
     "health_icon": KittyHealthIconAdapter,
     "gh_shim": GhShimAdapter,
     "config_reload_status": ConfigReloadStatusAdapter,
@@ -323,7 +326,7 @@ def make_test_container(store=None, lock=None, breaker=None, fs=None, workers=No
                          workflow_bundle=None, worker_log=None, autostart_pool=False,
                          machine=None, memory_gate_status=None, guidance_sync_status=None,
                          github_budget_status=None, tick_timing_status=None,
-                         tui_metrics=False,
+                         phase_health_status=None, tui_metrics=False,
                          upgrade_check_seconds=3600, doctor_check_seconds=3600, drain=None,
                          config_reload_status=None, health_icon=None, health_icons=False):
     fs_double = fs or FakeFs()
@@ -365,6 +368,10 @@ def make_test_container(store=None, lock=None, breaker=None, fs=None, workers=No
         tick_timing_status=(
             tick_timing_status if tick_timing_status is not None
             else FakeTickTimingStatus()
+        ),
+        phase_health_status=(
+            phase_health_status if phase_health_status is not None
+            else FakePhaseHealthStatus()
         ),
         health_icon=health_icon if health_icon is not None else FakeHealthIcon(),
         gh_shim=FakeGhShim(),

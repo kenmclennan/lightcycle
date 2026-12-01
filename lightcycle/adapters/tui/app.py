@@ -68,6 +68,7 @@ from lightcycle.application.pool import (
     PoolRunningUseCase,
     StartPoolUseCase,
     StopPoolSignalUseCase,
+    PhaseHealthReadingUseCase,
     TickHealthUseCase,
 )
 from lightcycle.application.inspect import DoctorInput
@@ -842,7 +843,7 @@ class LightcycleApp(App):
         return max(0, int(self._now().timestamp() - self._doctor_checked_at))
 
     def _render_status_bar(self, status_bar, running, breaker, hold, drain=None, github=None,
-                           tick_health=None) -> None:
+                           tick_health=None, phase_failures=()) -> None:
         status_bar.report(
             pool_running=running,
             pool_transition_kind=self._pool_transition_kind,
@@ -862,6 +863,7 @@ class LightcycleApp(App):
             doctor_failed=self._doctor_failed,
             doctor_age_seconds=self._doctor_age_seconds(),
             pool_tick_health=tick_health,
+            pool_phase_failures=phase_failures,
             workflow_updates=len(self._doctor_report.updates) if self._doctor_report is not None else 0,
         )
 
@@ -888,6 +890,9 @@ class LightcycleApp(App):
         tick_health = TickHealthUseCase(
             self._container.tick_timing_status, self._container.config,
         ).reading(running, pool.holder_pid, self._now().timestamp())
+        phase_failures = PhaseHealthReadingUseCase(
+            self._container.phase_health_status,
+        ).reading(running, pool.holder_pid, self._now().timestamp())
         icon = self._health_icon_use_case.reading(
             pool_state=self._health_pool_state(running, drain),
             tick_health=tick_health,
@@ -906,7 +911,8 @@ class LightcycleApp(App):
                 status_bar = screen.query_one(StatusBar)
             except NoMatches:
                 continue
-            self._render_status_bar(status_bar, running, breaker, hold, drain, github, tick_health)
+            self._render_status_bar(status_bar, running, breaker, hold, drain, github, tick_health,
+                                    phase_failures)
             try:
                 screen.query_one(DashboardFooter).show_health_icon(icon)
             except NoMatches:
