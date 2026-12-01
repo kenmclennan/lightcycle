@@ -78,12 +78,19 @@ class RemoveNodeUseCase:
                 )
 
         steps_removed = 0
+        removed_steps = []
         with self._store.transaction():
             for c in children:
                 if c.type == "step":
                     self._store.delete(c.id)
+                    removed_steps.append(c.id)
                     steps_removed += 1
             self._store.delete(node.id)
+            if node.type == "step":
+                removed_steps.append(node.id)
+
+        for step_id in removed_steps:
+            self._workers.forget_step(step_id)
 
         worktree_removed = False
         if node.type == "item":

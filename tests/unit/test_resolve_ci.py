@@ -2101,6 +2101,16 @@ class TestCancelledRerun(unittest.TestCase):
         uc.execute()
         self.assertNotIn(step, uc._cancel_parked)
 
+    def test_a_cancel_parked_key_for_a_deleted_step_is_dropped_on_the_next_tick(self):
+        gh, store, step, uc, clock = self._rig([_stale_cancel()])
+
+        uc.execute()
+        self.assertIn(step, uc._cancel_parked)
+        store.delete(step)
+        uc.execute()
+
+        self.assertNotIn(step, uc._cancel_parked)
+
 
 _GATE_META = {
     "step": "code-await-merge",

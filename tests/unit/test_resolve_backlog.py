@@ -77,3 +77,21 @@ class TestRetireResolved(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRetireResolvedAfterADelete(unittest.TestCase):
+    def test_retire_resolved_skips_a_resolved_item_that_was_deleted(self):
+        s = FakeStore()
+        owner = s.create_item("an item", "a description")
+        gone = create_owned_step(s, "backlog gone", role="human")
+        kept = create_owned_step(s, "backlog kept", role="human")
+        link_resolves(s, owner, [gone, kept])
+        s.delete(gone)
+        s.add_artifact(owner, "resolves", gone, internal=True)
+
+        retire_resolved(s, owner)
+
+        self.assertEqual(s.get_node(kept).state, "done")
+        self.assertEqual(
+            [(a.type, a.value) for a in s.item_artifacts(kept)], [("resolved-by", owner)]
+        )

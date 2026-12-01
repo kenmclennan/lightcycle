@@ -82,7 +82,7 @@ class ResolveMergedPrsUseCase:
 
     def _expire_holds(self, run):
         for held in self._store.open_holds(run.id):
-            if held.step_id is None:
+            if held.step_id is None or self._store.find_node(held.step_id) is None:
                 continue
             self._complete.execute(
                 CompleteInput(

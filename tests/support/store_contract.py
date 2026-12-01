@@ -505,6 +505,73 @@ class StoreContractBase:
         self.assertEqual([p.id for p in s.passes_of(kept)], [kept_pass])
         self.assertEqual([r.id for r in s.runs_of(kept)], [kept_run])
 
+    def test_find_node_returns_none_for_a_missing_id_and_the_node_for_an_item_and_a_step(self):
+        s = self.make_store()
+        item = s.create_item("it", "d", shortcode="GRID")
+        step = s.create_step(stage="gate", role="human", item=item)
+        self.assertIsNone(s.find_node("nope"))
+        self.assertEqual(s.find_node(item).id, item)
+        self.assertEqual(s.find_node(step).id, step)
+        s.delete(step)
+        self.assertIsNone(s.find_node(step))
+
+    def test_delete_nulls_watched_and_previous_step_on_other_steps(self):
+        s = self.make_store()
+        item = s.create_item("it", "d", shortcode="GRID")
+        gate = s.create_step(stage="gate", role="human", item=item)
+        follower = s.create_step(stage="next", role="agent", item=item, previous=gate)
+        watcher = s.create_step(stage="pr-feedback", role="agent", item=item)
+        s.set_watched_step(watcher, gate)
+        s.delete(gate)
+        self.assertIsNone(s.get_node(follower).previous_step)
+        self.assertIsNone(s.get_node(watcher).watched_step)
+
+    def test_delete_withdraws_holds_naming_the_node_and_keeps_the_row_for_dedupe(self):
+        s = self.make_store()
+        item = s.create_item("it", "d", shortcode="GRID")
+        step = s.create_step(stage="triage", role="agent", item=item)
+        s.file_hold("run", "k1", "a", "body", None, None, 1.0)
+        s.attach_hold("run", "k1", item, step)
+        s.delete(step)
+        self.assertEqual(s.open_holds("run"), [])
+        row = held_comment(s, "run", "k1")
+        self.assertEqual(row.state, "withdrawn")
+        self.assertIsNone(row.step_id)
+        self.assertIsNotNone(row.decided_at)
+        self.assertFalse(s.file_hold("run", "k1", "a", "body", None, None, 1.0))
+
+    def test_delete_withdraws_an_approved_hold_naming_the_node(self):
+        s = self.make_store()
+        item = s.create_item("it", "d", shortcode="GRID")
+        step = s.create_step(stage="triage", role="agent", item=item)
+        s.file_hold("run", "k1", "a", "body", None, None, 1.0)
+        s.attach_hold("run", "k1", item, step)
+        seed_hold_state(s, step, "approved")
+        s.delete(step)
+        self.assertEqual(s.approved_holds("run"), [])
+        self.assertEqual(held_comment(s, "run", "k1").state, "withdrawn")
+
+    def test_delete_drops_holds_of_the_deleted_items_runs(self):
+        s = self.make_store()
+        gone = s.create_item("gone", "d", shortcode="GRID")
+        run = s.open_run(gone, s.open_pass(gone), "code")
+        s.file_hold(run, "k1", "a", "body", None, None, 1.0)
+        s.delete(gone)
+        self.assertIsNone(held_comment(s, run, "k1"))
+
+    def test_delete_removes_resolves_resolved_by_and_filed_from_artifacts_naming_the_node_and_no_other(self):
+        s = self.make_store()
+        gone = s.create_item("gone", "d", shortcode="GRID")
+        other = s.create_item("other", "d", shortcode="GRID")
+        kept = s.create_item("kept", "d", shortcode="GRID")
+        for atype in ("resolves", "resolved-by", "filed-from"):
+            s.add_artifact(other, atype, gone, internal=True)
+        s.add_artifact(other, "resolves", kept, internal=True)
+        s.add_artifact(other, "note", gone)
+        s.delete(gone)
+        pairs = [(a.type, a.value) for a in s.item_artifacts(other)]
+        self.assertEqual(pairs, [("resolves", kept), ("note", gone)])
+
     def test_blocked_by_empty_when_no_dependencies(self):
         s = self.make_store()
         tid = self._step(s, "t", role="agent")
