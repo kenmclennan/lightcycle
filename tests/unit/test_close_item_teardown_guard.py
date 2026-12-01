@@ -123,6 +123,20 @@ class TestCleanWorktree(unittest.TestCase):
         self.assertEqual(store.get_node(item).state, "done")
 
 
+class TestResolvedItemDeleted(unittest.TestCase):
+    def test_closing_an_item_whose_resolved_item_was_deleted_succeeds(self):
+        git = FakeGit(branches={(REPO, BRANCH)}, ref="origin/main")
+        store, svc, item, _ = _world(git)
+        backlog = store.create_item("backlog", "a description")
+        store.add_artifact(item, "resolves", backlog, internal=True)
+        store.delete(backlog)
+        store.add_artifact(item, "resolves", backlog, internal=True)
+
+        _close(store, svc, item)
+
+        self.assertEqual(store.get_node(item).state, "done")
+
+
 class TestDirtyWorktree(unittest.TestCase):
     def test_dirty_worktree_is_left_in_place_naming_the_paths(self):
         git = FakeGit(branches={(REPO, BRANCH)}, ref="origin/main")

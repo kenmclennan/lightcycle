@@ -121,7 +121,7 @@ class CompleteStepUseCase:
         refused = self._refused_route.outcome_of(t.id)
         if refused is None or refused == input.outcome:
             return
-        watched = self._store.get_node(t.watched_step) if t.watched_step else None
+        watched = self._store.find_node(t.watched_step) if t.watched_step else None
         if watched is None or watched.state == State.DONE:
             return
         raise UseCaseError(
@@ -278,7 +278,7 @@ class CompleteStepUseCase:
                 "%s watches no gate, so there is nothing to route %s to; close it done instead."
                 % (t.id, input.outcome)
             )
-        watched = self._store.get_node(watched_id)
+        watched = self._store.find_node(watched_id)
         if watched is None or watched.state == State.DONE:
             raise RouteUnavailable(
                 "%s is already done (outcome %s), so there is nothing to route %s to; "

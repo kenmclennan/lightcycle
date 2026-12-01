@@ -11,6 +11,9 @@ class FakeWorkers:
     def workers_state(self):
         return []
 
+    def forget_step(self, step):
+        return None
+
     def pid_alive(self, pid, started=None):
         return False
 

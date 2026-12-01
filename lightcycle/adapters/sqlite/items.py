@@ -148,6 +148,12 @@ class ItemsAggregate:
             return rows[0]
         return self.get_item(tid)
 
+    def find_node(self, tid):
+        try:
+            return self.get_node(tid)
+        except NodeNotFoundError:
+            return None
+
     def node_view(self, tid):
         t = self.get_node(tid)
         item = getattr(t, "item", None) or t.id
@@ -260,6 +266,24 @@ class ItemsAggregate:
         )
 
     def delete(self, tid):
+        self._conn.execute("UPDATE steps SET watched_step = NULL WHERE watched_step = ?", (tid,))
+        self._conn.execute("UPDATE steps SET previous_step = NULL WHERE previous_step = ?", (tid,))
+        self._conn.execute(
+            "UPDATE held_comments SET state = 'withdrawn', decided_at = ? "
+            "WHERE (step_id = ? OR item_id = ?) AND state IN ('held', 'approved')",
+            (self._now(), tid, tid),
+        )
+        self._conn.execute(
+            "DELETE FROM held_comments WHERE run_id IN (SELECT id FROM phase_runs WHERE item = ?)",
+            (tid,),
+        )
+        self._conn.execute("UPDATE held_comments SET step_id = NULL WHERE step_id = ?", (tid,))
+        self._conn.execute("UPDATE held_comments SET item_id = NULL WHERE item_id = ?", (tid,))
+        self._conn.execute(
+            "DELETE FROM artifacts WHERE value = ? "
+            "AND atype IN ('resolves', 'resolved-by', 'filed-from')",
+            (tid,),
+        )
         self._conn.execute("DELETE FROM steps WHERE id = ?", (tid,))
         self._conn.execute("DELETE FROM step_gh_calls WHERE step = ?", (tid,))
         self._conn.execute("DELETE FROM step_tool_usage WHERE step = ?", (tid,))

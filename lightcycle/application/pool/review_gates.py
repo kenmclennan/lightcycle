@@ -90,7 +90,7 @@ class ReviewGateRefreshUseCase:
             self._refresh_one(step, pr, origin, held, live, inline, roles)
 
     def _close(self, held, outcome, note):
-        if held.step_id is None:
+        if held.step_id is None or self._store.find_node(held.step_id) is None:
             return
         self._complete.execute(
             CompleteInput(step=held.step_id, outcome=outcome, note=note, by_engine=True))
@@ -98,8 +98,8 @@ class ReviewGateRefreshUseCase:
     def _triage_overdue(self, held):
         if held.step_id is None:
             return False
-        node = self._store.get_node(held.step_id)
-        if node.stage != TRIAGE_HELD_COMMENT_STEP or node.state == State.DONE:
+        node = self._store.find_node(held.step_id)
+        if node is None or node.stage != TRIAGE_HELD_COMMENT_STEP or node.state == State.DONE:
             return False
         if node.state == State.WAITING and node.park:
             return True

@@ -29,6 +29,11 @@ class FakeWorkers:
     def pid_alive(self, pid, started=None):
         return self._alive
 
+    def forget_step(self, step):
+        for d in self._state:
+            if d.get("step") == step:
+                d["step"] = None
+
 
 class FakeContainer:
     def __init__(self, store):
@@ -67,6 +72,20 @@ class TestCmdRm(unittest.TestCase):
         self.assertNotEqual(rc, 0)
         self.assertIn(item, err)
         self.assertEqual(self.store.get_node(item).id, item)
+
+    def test_rm_forgets_the_removed_steps_worker_record_and_keeps_others(self):
+        item = self.store.create_item("feature", "a description")
+        child = self.store.create_step(stage="build", role="agent", item=item)
+        other_item = self.store.create_item("other", "a description")
+        other = self.store.create_step(stage="build", role="agent", item=other_item)
+        container = FakeContainer(self.store)
+        container.workers = FakeWorkers(
+            [{"spawnid": "a", "step": child, "pid": 1}, {"spawnid": "b", "step": other, "pid": 2}]
+        )
+        cli.set_container(container)
+        rc, out, err = call(cli.cmd_rm, item, "--force")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual([w.step for w in container.workers.workers_state()], [None, other])
 
 
 if __name__ == "__main__":

@@ -412,6 +412,12 @@ class FakeStore(StorePort):
     def get_node(self, tid):
         return self._to_node(self._get(tid))
 
+    def find_node(self, tid):
+        try:
+            return self.get_node(tid)
+        except NodeNotFoundError:
+            return None
+
     def node_view(self, tid):
         t = self.get_node(tid)
         item = getattr(t, "item", None) or t.id
@@ -1169,6 +1175,36 @@ class FakeStore(StorePort):
                 other = self._records.get(other_id)
                 if other and other.get("state") != "done":
                     other["dep_count"] = max(0, (other.get("dep_count") or 0) - 1)
+        for rec in self._records.values():
+            if rec.get("previous_step") == tid:
+                rec["previous_step"] = None
+            meta = rec.get("metadata") or {}
+            if meta.get("watched_step") == tid:
+                rec["metadata"] = dict(meta, watched_step=None)
+            arts = meta.get("artifacts")
+            if arts:
+                kept = [
+                    a for a in arts
+                    if not (a.get("value") == tid
+                            and a.get("type") in ("resolves", "resolved-by", "filed-from"))
+                ]
+                if len(kept) != len(arts):
+                    rec["metadata"] = dict(rec.get("metadata") or {}, artifacts=kept)
+        doomed_runs = {r.id for r in self._runs if r.item == tid}
+        for key, hold in list(self._holds.items()):
+            if hold.run_id in doomed_runs:
+                del self._holds[key]
+                continue
+            if tid not in (hold.step_id, hold.item_id):
+                continue
+            if hold.state in ("held", "approved"):
+                hold = replace(hold, state="withdrawn", decided_at=self._now())
+            self._holds[key] = replace(
+                hold,
+                step_id=None if hold.step_id == tid else hold.step_id,
+                item_id=None if hold.item_id == tid else hold.item_id,
+            )
+        self._labels.pop(tid, None)
         self._records.pop(tid, None)
         self._sessions.pop(tid, None)
         self._escapes = {k: e for k, e in self._escapes.items() if e.item != tid}

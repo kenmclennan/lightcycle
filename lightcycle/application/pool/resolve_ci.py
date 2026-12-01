@@ -895,7 +895,7 @@ class ResolveCiUseCase:
         for key in [k for k in self._stack_expected if k not in ctx.seen]:
             del self._stack_expected[key]
         for key in list(self._cancel_parked):
-            node = self._store.get_node(key.split("@")[0])
+            node = self._store.find_node(key.split("@")[0])
             if node is None or node.state == State.DONE:
                 del self._cancel_parked[key]
         for key in [k for k in self._retarget_since if k not in ctx.seen]:

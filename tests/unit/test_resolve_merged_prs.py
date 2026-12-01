@@ -176,6 +176,55 @@ class _TripwireFlow:
         raise AssertionError("loaded the flow for a PR-less item")
 
 
+class _RecordingComplete:
+    def __init__(self):
+        self.inputs = []
+
+    def execute(self, inp):
+        self.inputs.append(inp)
+
+
+class TestExpireHoldsSkipsAMissingStep(unittest.TestCase):
+    def _rig(self):
+        store = FakeStore()
+        item = store.create_item("deliver", "a description")
+        run_id = store.open_run(item, store.open_pass(item), None)
+        step = store.create_step(stage="triage", role="agent", item=item)
+        store.file_hold(run_id, "k1", "a", "body", None, None, 1.0)
+        store.attach_hold(run_id, "k1", item, step)
+        complete = _RecordingComplete()
+        gh = FakeGitHub()
+        uc = ResolveMergedPrsUseCase(
+            store, gh, FakeWorktrees(), NoFlow(), complete,
+            CheckContentPinUseCase(store, gh, NoFlow(), trusted_authors=lambda: frozenset()),
+        )
+        run = store.runs_of(item)[0]
+        return store, step, uc, run, complete
+
+    def test_expire_holds_skips_a_hold_whose_step_is_gone(self):
+        store, step, uc, run, complete = self._rig()
+
+        store.delete(step)
+        uc._expire_holds(run)
+
+        self.assertEqual(complete.inputs, [])
+
+    def test_expire_holds_skips_a_legacy_hold_naming_a_missing_step(self):
+        store, step, uc, run, complete = self._rig()
+        store.attach_hold(run.id, "k1", run.item, "ghost-step")
+
+        uc._expire_holds(run)
+
+        self.assertEqual(complete.inputs, [])
+
+    def test_expire_holds_still_completes_a_hold_whose_step_exists(self):
+        store, step, uc, run, complete = self._rig()
+
+        uc._expire_holds(run)
+
+        self.assertEqual([i.step for i in complete.inputs], [step])
+
+
 class TestMonitorPrsSkipsPrlessItems(unittest.TestCase):
     def test_backlogged_item_with_an_inherited_selector_is_never_flow_resolved(self):
         store = FakeStore()

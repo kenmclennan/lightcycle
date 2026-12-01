@@ -117,6 +117,10 @@ class StorePort(ABC):
         pass
 
     @abstractmethod
+    def find_node(self, tid):
+        pass
+
+    @abstractmethod
     def node_view(self, tid):
         pass
 

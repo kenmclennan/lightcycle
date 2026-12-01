@@ -249,6 +249,35 @@ class TestCompletingAGate(_Rig):
                 self.assertEqual(held_comment(self.store, self.rid, "mention:t").state, state)
 
 
+class TestAHoldWhoseStepWasDeleted(_Rig):
+    def _held(self, comments=None):
+        self._build(FakeGitHub(
+            push_time=1000.0, timed_comments=comments or [_top(1200.0, _OUTSIDER, "t")]))
+        self.uc.execute()
+        (gate,) = self._gates()
+        return gate
+
+    def test_a_hold_whose_step_was_deleted_is_not_read_or_completed(self):
+        gate = self._held()
+        self.assertEqual(len(self.store.open_holds(self.rid)), 1)
+
+        self.store.delete(gate.id)
+        self.uc.execute()
+
+        self.assertEqual(self.store.open_holds(self.rid), [])
+        self.assertEqual(held_comment(self.store, self.rid, "mention:t").state, "withdrawn")
+
+    def test_a_legacy_hold_naming_a_missing_step_is_skipped_by_triage_and_close(self):
+        self._held()
+        self.store.attach_hold(self.rid, "mention:t", self.item, "ghost-step")
+        hold = held_comment(self.store, self.rid, "mention:t")
+
+        self.assertFalse(self.uc._gates._triage_overdue(hold))
+        self.uc._gates._close(hold, "withdrawn", "the reviewer deleted the comment")
+
+        self.assertEqual(held_comment(self.store, self.rid, "mention:t").state, "held")
+
+
 class TestTheReadWindow(_Rig):
     def test_a_comment_posted_during_a_rework_is_admitted_after_the_push(self):
         gh = FakeGitHub(push_time=1000.0, timed_comments=[

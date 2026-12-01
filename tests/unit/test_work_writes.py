@@ -126,6 +126,11 @@ class FakeWorkersForRemove:
     def pid_alive(self, pid, started=None):
         return pid in self._alive
 
+    def forget_step(self, step):
+        for w in self._workers:
+            if w.get("step") == step:
+                w["step"] = None
+
 
 class UnreadableWorkersForRemove:
     def workers_state(self):
