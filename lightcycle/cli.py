@@ -513,6 +513,10 @@ def _tick_event_lines(result, ts):
             ts, "github", "budget low, %d remaining, resets at %s" % (reading.remaining, reset_ts)))
     if result.github is not None and result.github.closed:
         lines.append("%s  %-7s  %s" % (ts, "github", "budget recovered"))
+    for failure in result.phase_failures:
+        suffix = " (%d ticks)" % failure.repeats if failure.repeats > 1 else ""
+        lines.append("%s  %-7s  %s failed: %s%s" % (
+            ts, "phase", failure.phase, failure.error, suffix))
     return lines
 
 

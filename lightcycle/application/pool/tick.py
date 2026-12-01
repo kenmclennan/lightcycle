@@ -1,9 +1,10 @@
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List, Optional
 
 from lightcycle.application.pool.backup import BackupResponse
+from lightcycle.application.pool.cadence_gates import CadenceGatesResponse
 from lightcycle.application.pool.callout_dispatch import CalloutDispatchResponse
 from lightcycle.application.pool.close_stranded_items import CloseStrandedItemsResponse
 from lightcycle.application.pool.github_budget import GithubBudgetState
@@ -22,6 +23,7 @@ from lightcycle.application.pool.sweep import SweepResponse
 from lightcycle.config import RELOAD_RELOADED, RELOAD_REJECTED
 from lightcycle.domain.pool import PoolPlan, ReadyQueue, WorkerPool
 from lightcycle.ports.git import GitReadError
+from lightcycle.ports.phase_guard import PhaseFailure
 from lightcycle.ports.workers import RegistryUnreadable
 
 _ACTIVE_ACCRUAL_CAP_TICKS = 3
@@ -74,6 +76,7 @@ class TickResponse:
     released: Optional[ReleaseInterruptedRunsResponse] = None
     stranded: Optional[CloseStrandedItemsResponse] = None
     callouts: Optional[CalloutDispatchResponse] = None
+    phase_failures: List[PhaseFailure] = field(default_factory=list)
 
 
 class TickUseCase:
@@ -81,7 +84,7 @@ class TickUseCase:
         self, store, workers, spawner, config, monitor, breaker_gate,
         hook_completions, backup_gate, flow_service, memory_gate, guidance_gate,
         github_poll_gate, github_budget, config_reload, sweep, cadence, accrual, worker_log,
-        release_gate, stranded_gate, callout_gate, sleeps,
+        release_gate, stranded_gate, callout_gate, sleeps, phase_guard,
     ):
         self._store = store
         self._workers = workers
@@ -106,6 +109,7 @@ class TickUseCase:
         self._stranded_gate = stranded_gate
         self._callout_gate = callout_gate
         self._sleeps = sleeps
+        self._phase_guard = phase_guard
         self._budget_low = False
 
     def _log_refusals(self, refused, now):
@@ -141,6 +145,14 @@ class TickUseCase:
                 % result.reason)
         return result
 
+    def _accrue_active(self, running, input):
+        if running and input.since is not None:
+            delta = min(
+                input.now - input.since, self._config.poll_seconds() * _ACTIVE_ACCRUAL_CAP_TICKS
+            )
+            if delta > 0:
+                self._store.accrue_active_seconds(running, delta)
+
     def prime(self, now):
         self._monitor.execute()
         if self._github_poll_gate.execute(now):
@@ -154,27 +166,33 @@ class TickUseCase:
             self._workers.end_tick()
 
     def _run_tick(self, input: TickInput) -> TickResponse:
+        guard = self._phase_guard.run
+        self._phase_guard.take_failures()
         sleeps = self._sleeps()
-        config_result = self._reload_config()
+        config_result = guard("config-reload", self._reload_config, None)
         self._flow_service.clear_cache()
         self._workers.reap()
-        released_result = self._release_interrupted()
-        stranded_result = self._stranded_gate.execute()
-        monitor_result = self._monitor.execute(sleeps)
-        self._github_poll_gate.execute(input.now)
-        cadence_result = self._cadence.execute(input.now, sleeps)
+        released_result = guard("release-interrupted", self._release_interrupted, None)
+        stranded_result = guard("stranded-gate", self._stranded_gate.execute, None)
+        monitor_result = guard(
+            "monitor", lambda: self._monitor.execute(sleeps), MonitorPrsResponse(merged=[]))
+        guard("github-poll", lambda: self._github_poll_gate.execute(input.now), None)
+        cadence_result = guard(
+            "cadence", lambda: self._cadence.execute(input.now, sleeps), CadenceGatesResponse())
         schedules_result = cadence_result.schedules
         lifecycle_result = cadence_result.lifecycle
         scripts_result = cadence_result.scripts
-        callouts_result = self._callout_gate.execute(input.now, sleeps)
+        callouts_result = guard(
+            "callouts", lambda: self._callout_gate.execute(input.now, sleeps), None)
         self._log_refusals(
             monitor_result.refused + (scripts_result.refused if scripts_result else []),
             input.now)
         breaker_result = self._breaker_gate.execute(input.now, sleeps)
         breaker = breaker_result.breaker
-        backup_result = self._backup_gate.execute(input.now)
-        guidance_result = self._guidance_sync(input.now)
-        self._accrual.execute(input.now)
+        backup_result = guard(
+            "backup", lambda: self._backup_gate.execute(input.now), BackupResponse())
+        guidance_result = guard("guidance-sync", lambda: self._guidance_sync(input.now), None)
+        guard("accrual", lambda: self._accrual.execute(input.now), None)
         sleeps = self._sleeps()
         swept = self._sweep.execute(
             input.now, self._config.max_boot_seconds(), self._config.stall_seconds(), sleeps
@@ -221,13 +239,10 @@ class TickUseCase:
             for role in PoolPlan(inflight_dict, slots).roles_to_spawn(ready_roles):
                 self._spawner.spawn_worker(role)
                 spawned.append(role)
-        hook_result = self._hook_completions.execute(input.since)
-        if running and input.since is not None:
-            delta = min(
-                input.now - input.since, self._config.poll_seconds() * _ACTIVE_ACCRUAL_CAP_TICKS
-            )
-            if delta > 0:
-                self._store.accrue_active_seconds(running, delta)
+        hook_result = guard(
+            "hook-completions", lambda: self._hook_completions.execute(input.since),
+            HookCompletionsResponse())
+        guard("active-seconds", lambda: self._accrue_active(running, input), None)
         return TickResponse(
             sweep=swept,
             spawned=spawned,
@@ -261,4 +276,5 @@ class TickUseCase:
             released=released_result,
             stranded=stranded_result,
             callouts=callouts_result,
+            phase_failures=self._phase_guard.take_failures(),
         )

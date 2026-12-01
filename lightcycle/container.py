@@ -44,6 +44,7 @@ from lightcycle.application.setup.config_edit import ConfigEditUseCase
 from lightcycle.application.setup.project_relocate import RelocateProjectUseCase
 from lightcycle.adapters.memory_gate_status import MemoryGateStatusAdapter
 from lightcycle.adapters.scaffold import ScaffoldAdapter
+from lightcycle.adapters.phase_guard import PhaseGuard
 from lightcycle.adapters.spawner import SpawnerAdapter
 from lightcycle.adapters.spin import SpinAdapter
 from lightcycle.adapters.simulate import ScriptedGitHub
@@ -307,6 +308,7 @@ class Container:
             ),
             worker_log=self.worker_log,
             sleeps=lambda: self.observe_sleep().execute(self.clock(), self.monotonic()),
+            phase_guard=PhaseGuard(self.worker_log),
         )
 
     def observe_sleep(self):

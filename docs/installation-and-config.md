@@ -88,7 +88,7 @@ This table documents every `_SEED_KEYS` entry - `tests/unit/test_docs_reference_
 | `max-title-length` | cap on an item's title; `lc new`/`lc set` refuse a longer one outright rather than truncating, so detail belongs in `--description`. A step has no title of its own - it is composed at render time from its stage and its item's title - so this cap does not apply to one |
 | `worktree-retries` / `worktree-retry-sleep` / `worker-history` / `editor` | pool + tooling knobs |
 | `shutdown-grace-seconds` | how long `lc start`'s shutdown waits for killed workers to be reaped before sweeping; must be `>= 0` |
-| `tick-failure-cap` | consecutive tick exceptions the pool loop tolerates (logging and continuing) before it re-raises and exits non-gracefully |
+| `tick-failure-cap` | consecutive ticks in which `TickUseCase.execute` raised that the pool loop tolerates (logging and continuing) before it re-raises and exits non-gracefully; a tick where only a guarded phase failed returns normally and does not count |
 | `personal-origin` | the user's own workflow-origin repo, set by `lc workflow init`. Optional - unset (empty) until one exists |
 | `context-artifact-types` | artifact types an agent step resolves to a repo-relative file path (e.g. `spec`). Required, seeded `spec`; a missing or blank value raises `ConfigError` |
 | `context-artifact-project` | the registered project that `filepath`-kind artifacts resolve against and `lc specs-dir` syncs. Required, seeded `specs` |

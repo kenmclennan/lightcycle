@@ -3,6 +3,7 @@ from lightcycle.ports.breaker import BreakerPort
 from lightcycle.ports.claude_stream import ClaudeStreamPort
 from lightcycle.ports.config_reload_status import ConfigReloadStatusPort
 from lightcycle.ports.drain import PoolDrainPort
+from lightcycle.ports.phase_guard import PhaseGuardPort
 from lightcycle.ports.fs import FsPort
 from lightcycle.ports.gh_shim import GhShimPort
 from lightcycle.ports.git import GitPort
@@ -49,6 +50,7 @@ __all__ = [
     "LifecycleRunnerPort",
     "MachinePort",
     "MemoryGateStatusPort",
+    "PhaseGuardPort",
     "PoolDrainPort",
     "RunLockPort",
     "ScaffoldPort",
