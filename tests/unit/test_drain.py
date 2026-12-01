@@ -320,6 +320,35 @@ class TestCmdStartDrainLoop(unittest.TestCase):
             cli_mod.cmd_start([])
         self.assertEqual([len(t.ticks) for t in container.tick_timing_status.saves], [0, 1])
 
+    def test_a_tick_with_a_phase_failure_resets_the_failure_count(self):
+        container = _StartContainer(FakeDrain())
+        cli_mod.set_container(container)
+        calls = []
+
+        def alternating_tick(tick, worker_log, tick_input, now):
+            calls.append(1)
+            if len(calls) > 6:
+                raise KeyboardInterrupt
+            if len(calls) % 2 == 1:
+                raise RuntimeError("boom")
+            result = _tick_result(0, False)
+            result.phase_failures = [object()]
+            return result
+
+        with mock.patch.object(cli_mod, "require_store", lambda: True), \
+                mock.patch.object(cli_mod, "_flow", lambda: None), \
+                mock.patch.object(cli_mod, "_run_tick", alternating_tick), \
+                mock.patch.object(cli_mod, "_format_tick", lambda r, p, n: ([], None)), \
+                mock.patch.object(cli_mod, "_stop_pool", lambda: []), \
+                mock.patch.object(cli_mod, "_upgrade_notice_lines", lambda r: []), \
+                mock.patch.object(cli_mod, "UpgradeCadenceUseCase"), \
+                mock.patch.object(cli_mod.signal, "signal"), \
+                mock.patch.object(cli_mod.time, "sleep"), \
+                redirect_stdout(io.StringIO()):
+            container.config.tick_failure_cap = lambda: 2
+            cli_mod.cmd_start([])
+        self.assertEqual(len(calls), 7)
+
     def test_once_records_nothing(self):
         container = _StartContainer(FakeDrain())
         cli_mod.set_container(container)

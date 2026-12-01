@@ -28,6 +28,7 @@ from lightcycle.application.pool.no_op_gates import (
 )
 from lightcycle.application.pool.sweep import SweepUseCase
 from lightcycle.application.pool.tick import TickUseCase
+from lightcycle.adapters.phase_guard import PhaseGuard
 
 
 def make_tick(store, workers, spawner, config, **overrides):
@@ -66,6 +67,7 @@ def make_tick(store, workers, spawner, config, **overrides):
         callout_gate=NoOpCalloutGate(), sleeps=lambda: (),
     )
     kwargs.update(overrides)
+    kwargs.setdefault("phase_guard", PhaseGuard(worker_log))
     return TickUseCase(
         store, workers, spawner, config, sweep=sweep, cadence=cadence, accrual=accrual,
         worker_log=worker_log, **kwargs,

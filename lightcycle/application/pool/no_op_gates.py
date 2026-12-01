@@ -150,6 +150,9 @@ class NoOpFs:
     def log_mtime(self, path):
         return None
 
+    def append_run_log(self, text):
+        pass
+
 
 class NoOpSpinPort:
     def load(self):

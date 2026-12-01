@@ -21,7 +21,7 @@ class TestTickEventLinesOrphans(unittest.TestCase):
             schedules=None, hooks=SimpleNamespace(completed=[]),
             backup=SimpleNamespace(created=None),
             breaker=SimpleNamespace(opened=False, closed=False, rearmed=False, spin_opened=False),
-            github=None)
+            github=None, phase_failures=[])
 
         lines = _tick_event_lines(result, "T")
 
