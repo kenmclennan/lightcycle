@@ -19,7 +19,7 @@ from lightcycle.domain.pool.sleep import overlaps_sleep
 from lightcycle.domain.work import State, is_engine_step, script_log_label
 from lightcycle.domain.workflows.identity import parse_pin
 from lightcycle.domain.workflows.script_stage import parse_stage_output
-from lightcycle.ports.store import NodeNotFoundError
+from lightcycle.ports.store import NodeNotFoundError, StoreError
 
 STEP_KEY_PREFIX = "step:"
 SUSPEND_RETRY_ARTIFACT = "suspend-retry"
@@ -112,7 +112,7 @@ class ScriptStageUseCase:
             return True, None
         try:
             resp = apply_stage_result(self._store, self._complete, step.id, output)
-        except UseCaseError as e:
+        except (UseCaseError, StoreError) as e:
             self._park_step(
                 step, label, "printed outcome %s but completing it failed: %s"
                 % (output.outcome, e), result)

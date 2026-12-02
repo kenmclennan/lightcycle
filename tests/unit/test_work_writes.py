@@ -228,6 +228,22 @@ class TestLinkArtifact(unittest.TestCase):
         self.assertEqual(s.item_artifacts(step), [])
         self.assertEqual(s.item_artifacts(item), [])
 
+    def test_a_repo_on_a_step_is_refused_naming_its_item(self):
+        s = FakeStore()
+        item = s.create_item("st", "a description")
+        step = s.create_step(stage="spec-writer", role="agent", item=item)
+
+        with self.assertRaises(UseCaseError) as caught:
+            LinkArtifactUseCase(s, FakeGitHub(), flow=None).execute(
+                LinkArtifactInput(item=step, atype="repo", value="widget")
+            )
+
+        self.assertEqual(
+            str(caught.exception),
+            "'%s' is a step - repo belongs to its item '%s'" % (step, item),
+        )
+        self.assertIsNone(s.get_item(item).repo)
+
     def test_a_text_artifact_on_a_step_id_still_attaches(self):
         s = FakeStore()
         item = s.create_item("st", "a description")

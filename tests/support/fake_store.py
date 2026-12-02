@@ -254,8 +254,18 @@ class FakeStore(StorePort):
         return self._to_step(record)
 
     def item_artifacts(self, item_id):
-        b = self._get(item_id)
+        b = self._records.get(item_id)
+        if b is None:
+            return []
         return [Artifact.from_dict(a) for a in ((b.get("metadata") or {}).get("artifacts") or [])]
+
+    def _set_repo(self, item_id, value):
+        record = self._get(item_id)
+        if record.get("type") == "step":
+            raise StoreError(
+                "'%s' is a step - repo belongs to its item '%s'" % (item_id, record["parent"])
+            )
+        record["repo"] = value
 
     def default_kind_for(self, atype):
         context_types = (
@@ -266,7 +276,7 @@ class FakeStore(StorePort):
 
     def add_artifact(self, item_id, atype, value, label=None, internal=False, kind=None):
         if atype == "repo":
-            self._get(item_id)["repo"] = value
+            self._set_repo(item_id, value)
             return
         b = self._get(item_id)
         meta = dict(b.get("metadata") or {})
@@ -284,7 +294,7 @@ class FakeStore(StorePort):
 
     def replace_artifact(self, item_id, atype, value, label=None, internal=False, kind=None):
         if atype == "repo":
-            self._get(item_id)["repo"] = value
+            self._set_repo(item_id, value)
             return
         b = self._get(item_id)
         meta = dict(b.get("metadata") or {})
