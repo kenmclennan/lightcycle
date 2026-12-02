@@ -24,6 +24,15 @@ def _actions_run_id(url):
     m = _ACTIONS_RUN_URL.search(url)
     return m.group(1) if m else ""
 _LISTING_PAGE_SIZE = 100
+_COMPARE_FILE_CAP = 300
+_COMPARE_JQ = (
+    "{count: ((.files // []) | length), "
+    "paths: [(.files // [])[] | .filename, (.previous_filename // empty)], "
+    "base_tree: (.merge_base_commit.commit.tree.sha // \"\")}"
+)
+_TREE_JQ = (
+    "{truncated, entries: [.tree[] | select(.type != \"tree\") | {path, mode, sha}]}"
+)
 _PULL_API_URL_RE = re.compile(r"/repos/([^/]+)/([^/]+)/pulls/(\d+)$")
 
 
@@ -317,24 +326,98 @@ class GitHubEventsAdapter(GitHubEventsPort):
         base = self._resolve_base(pr, base)
         if isinstance(base, ReadFailure):
             return base
+        return self._touched_paths(owner, repo, base, sha)
+
+    def _gh_stdout(self, argv):
         try:
             r = run_in_group(
-                [
-                    "gh", "api", "/repos/%s/%s/compare/%s...%s" % (owner, repo, base, sha),
-                    "--jq", "[.files[]?.filename]",
-                ],
-                capture_output=True, text=True,
-                timeout=_GH_TIMEOUT_SECONDS,
+                argv, capture_output=True, text=True, timeout=_GH_TIMEOUT_SECONDS,
             )
         except subprocess.TimeoutExpired:
             return _timeout_read_failure()
         if r.returncode != 0:
             return ReadFailure(r.returncode, r.stderr)
+        return r.stdout
+
+    def _compare_reply(self, owner, repo, base, sha):
+        out = self._gh_stdout([
+            "gh", "api", "/repos/%s/%s/compare/%s...%s" % (owner, repo, base, sha),
+            "--jq", _COMPARE_JQ,
+        ])
+        if isinstance(out, ReadFailure):
+            return out
         try:
-            filenames = json.loads(r.stdout)
-        except (json.JSONDecodeError, ValueError):
+            data = json.loads(out)
+            count = data["count"]
+            paths = data["paths"]
+            base_tree = data.get("base_tree") or ""
+        except (json.JSONDecodeError, ValueError, KeyError, TypeError, AttributeError):
             return ReadFailure(-1, "could not parse gh api compare JSON for changed filenames")
-        return frozenset(f for f in filenames if f)
+        if not isinstance(count, int) or not isinstance(paths, list) \
+                or not all(isinstance(p, str) for p in paths) or not isinstance(base_tree, str):
+            return ReadFailure(-1, "could not parse gh api compare JSON for changed filenames")
+        return count, frozenset(p for p in paths if p), base_tree
+
+    def _commit_tree(self, owner, repo, sha):
+        out = self._gh_stdout([
+            "gh", "api", "/repos/%s/%s/git/commits/%s" % (owner, repo, sha),
+            "--jq", ".tree.sha",
+        ])
+        if isinstance(out, ReadFailure):
+            return out
+        tree = out.strip()
+        if not tree:
+            return ReadFailure(-1, "gh api returned an empty tree sha for commit %s" % sha)
+        return tree
+
+    def _tree_entries(self, owner, repo, tree):
+        out = self._gh_stdout([
+            "gh", "api", "/repos/%s/%s/git/trees/%s?recursive=1" % (owner, repo, tree),
+            "--jq", _TREE_JQ,
+        ])
+        if isinstance(out, ReadFailure):
+            return out
+        try:
+            data = json.loads(out)
+            truncated = data["truncated"]
+            entries = {e["path"]: (e["mode"], e["sha"]) for e in data["entries"]}
+        except (json.JSONDecodeError, ValueError, KeyError, TypeError, AttributeError):
+            return ReadFailure(-1, "could not parse gh api tree JSON for tree %s" % tree)
+        if truncated:
+            return ReadFailure(
+                -1,
+                "gh api tree %s is truncated past GitHub's recursive listing limit" % tree,
+            )
+        return entries
+
+    def _touched_paths(self, owner, repo, base, sha):
+        compared = self._compare_reply(owner, repo, base, sha)
+        if isinstance(compared, ReadFailure):
+            return compared
+        count, paths, base_tree = compared
+        if count < _COMPARE_FILE_CAP:
+            return paths
+        if not base_tree:
+            return ReadFailure(-1, "gh api compare returned an empty merge base tree sha")
+        head_tree = self._commit_tree(owner, repo, sha)
+        if isinstance(head_tree, ReadFailure):
+            return head_tree
+        before = self._tree_entries(owner, repo, base_tree)
+        if isinstance(before, ReadFailure):
+            return before
+        after = self._tree_entries(owner, repo, head_tree)
+        if isinstance(after, ReadFailure):
+            return after
+        touched = frozenset(
+            p for p in before.keys() | after.keys() if before.get(p) != after.get(p)
+        )
+        missing = paths - touched
+        if missing:
+            return ReadFailure(
+                -1,
+                "the tree diff lacks %d path(s) the compare reply listed" % len(missing),
+            )
+        return touched
 
     def own_files(self, pr: str, sha: str) -> Union[frozenset, ReadFailure]:
         parts = _repo_parts(pr)
@@ -347,28 +430,14 @@ class GitHubEventsAdapter(GitHubEventsPort):
                 capture_output=True, text=True,
                 timeout=_GH_TIMEOUT_SECONDS,
             )
-            if d.returncode != 0:
-                return ReadFailure(d.returncode, d.stderr)
-            default = d.stdout.strip()
-            if not default:
-                return ReadFailure(-1, "gh api returned an empty default_branch for %r" % pr)
-            r = run_in_group(
-                [
-                    "gh", "api", "/repos/%s/%s/compare/%s...%s" % (owner, repo, default, sha),
-                    "--jq", "[.files[]?.filename]",
-                ],
-                capture_output=True, text=True,
-                timeout=_GH_TIMEOUT_SECONDS,
-            )
         except subprocess.TimeoutExpired:
             return _timeout_read_failure()
-        if r.returncode != 0:
-            return ReadFailure(r.returncode, r.stderr)
-        try:
-            filenames = json.loads(r.stdout)
-        except (json.JSONDecodeError, ValueError):
-            return ReadFailure(-1, "could not parse gh api compare JSON for own filenames")
-        return frozenset(f for f in filenames if f)
+        if d.returncode != 0:
+            return ReadFailure(d.returncode, d.stderr)
+        default = d.stdout.strip()
+        if not default:
+            return ReadFailure(-1, "gh api returned an empty default_branch for %r" % pr)
+        return self._touched_paths(owner, repo, default, sha)
 
     def deleted_on_base(
         self, pr: str, sha: str, paths: frozenset

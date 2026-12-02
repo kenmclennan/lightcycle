@@ -15,6 +15,49 @@ def _proc(stdout="", returncode=0, stderr=""):
     return MagicMock(returncode=returncode, stdout=stdout, stderr=stderr)
 
 
+def _compare(paths, base_tree="basetree", previous=None):
+    previous = previous or {}
+    listed = []
+    for path in paths:
+        listed.append(path)
+        if path in previous:
+            listed.append(previous[path])
+    return json.dumps({"count": len(paths), "paths": listed, "base_tree": base_tree})
+
+
+def _tree(entries, truncated=False):
+    return json.dumps({
+        "truncated": truncated,
+        "entries": [{"path": p, "mode": m, "sha": h} for p, (m, h) in entries.items()],
+    })
+
+
+def _blobs(names, sha="s0"):
+    return {n: ("100644", sha) for n in names}
+
+
+def _by_url(compare, before, after, head_tree="headtree", default=None, fail_after=None):
+    calls = []
+
+    def answer(argv, *a, **kw):
+        calls.append(argv)
+        url = argv[2]
+        if url.endswith("/repos/x/y") and default is not None:
+            return _proc(default + "\n")
+        if "/compare/" in url:
+            return _proc(compare)
+        if "/git/commits/" in url:
+            return _proc(head_tree + "\n")
+        if "/git/trees/" in url:
+            reads = [c for c in calls if "/git/trees/" in c[2]]
+            if fail_after is not None and len(reads) > fail_after:
+                return _proc("", returncode=1, stderr="gh: boom")
+            return _proc(before if "/git/trees/basetree" in url else after)
+        raise AssertionError("unexpected call %r" % (argv,))
+
+    return MagicMock(side_effect=answer), calls
+
+
 def _jq_arg(mock_run):
     args = mock_run.call_args.args[0]
     return args[args.index("--jq") + 1]
@@ -605,14 +648,14 @@ class TestChangedFiles(unittest.TestCase):
         self.assertNotIn("patch", jq)
 
     def test_populated_files_returns_matching_frozenset(self):
-        mock_run = self._mock_run(json.dumps(["src/a.py", "src/b.py"]))
+        mock_run = self._mock_run(_compare(["src/a.py", "src/b.py"]))
         with patch("lightcycle.adapters.github.run_in_group", mock_run):
             files = self.adapter.changed_files(_PR, "abc123")
 
         self.assertEqual(files, frozenset({"src/a.py", "src/b.py"}))
 
     def test_no_files_key_returns_empty_frozenset(self):
-        mock_run = self._mock_run("[]")
+        mock_run = self._mock_run(_compare([], base_tree=""))
         with patch("lightcycle.adapters.github.run_in_group", mock_run):
             files = self.adapter.changed_files(_PR, "abc123")
 
@@ -664,6 +707,135 @@ class TestChangedFiles(unittest.TestCase):
             files = self.adapter.changed_files(_PR, "abc123")
 
         self.assertIsInstance(files, ReadFailure)
+
+    def _over_cap(self, before, after, compared=None, **kw):
+        names = compared if compared is not None else ["f%d" % i for i in range(300)]
+        mock_run, calls = _by_url(_compare(names), _tree(before), _tree(after), **kw)
+        with patch("lightcycle.adapters.github.run_in_group", mock_run):
+            files = self.adapter.changed_files(_PR, "sha1", "main")
+        return files, calls
+
+    def test_a_rename_counts_its_old_and_new_path(self):
+        reply = _compare(["b.py", "c.py"], previous={"b.py": "a.py"})
+        with patch("lightcycle.adapters.github.run_in_group",
+                   return_value=_proc(reply)) as run:
+            files = self.adapter.changed_files(_PR, "sha1", "main")
+
+        self.assertEqual(files, frozenset({"a.py", "b.py", "c.py"}))
+        self.assertEqual(run.call_count, 1)
+
+    def test_299_entries_make_one_call(self):
+        names = ["f%d" % i for i in range(299)]
+        with patch("lightcycle.adapters.github.run_in_group",
+                   return_value=_proc(_compare(names))) as run:
+            files = self.adapter.changed_files(_PR, "sha1", "main")
+
+        self.assertEqual(files, frozenset(names))
+        self.assertEqual(run.call_count, 1)
+
+    def test_300_entries_read_the_full_set_from_the_trees(self):
+        before = {**_blobs(["f%d" % i for i in range(305)]), **_blobs(["gone.py", "keep.py"])}
+        after = {**_blobs(["f%d" % i for i in range(306)], sha="s1"), **_blobs(["keep.py"])}
+
+        files, calls = self._over_cap(before, after)
+
+        expected = frozenset(["f%d" % i for i in range(306)] + ["gone.py"])
+        self.assertEqual(files, expected)
+        self.assertEqual(len(files), 307)
+        self.assertEqual(
+            [c[2] for c in calls if "/git/commits/" in c[2]], ["/repos/x/y/git/commits/sha1"],
+        )
+        trees = [c[2] for c in calls if "/git/trees/" in c[2]]
+        self.assertEqual(len(trees), 2)
+        self.assertTrue(all(t.endswith("?recursive=1") for t in trees))
+
+    def test_a_mode_only_change_is_touched(self):
+        names = ["f%d" % i for i in range(300)]
+        before = {**_blobs(names), "run.sh": ("100644", "s0")}
+        after = {**_blobs(names, sha="s1"), "run.sh": ("100755", "s0")}
+
+        files, _ = self._over_cap(before, after)
+
+        self.assertIn("run.sh", files)
+
+    def test_a_rename_over_the_cap_counts_both_paths(self):
+        names = ["f%d" % i for i in range(300)]
+        before = {**_blobs(names), "old.py": ("100644", "same")}
+        after = {**_blobs(names, sha="s1"), "new.py": ("100644", "same")}
+
+        files, _ = self._over_cap(before, after)
+
+        self.assertIn("old.py", files)
+        self.assertIn("new.py", files)
+
+    def test_a_truncated_tree_is_a_read_failure(self):
+        names = ["f%d" % i for i in range(300)]
+        mock_run, _ = _by_url(
+            _compare(names), _tree(_blobs(names)), _tree(_blobs(names, sha="s1"), truncated=True),
+        )
+        with patch("lightcycle.adapters.github.run_in_group", mock_run):
+            files = self.adapter.changed_files(_PR, "sha1", "main")
+
+        self.assertIsInstance(files, ReadFailure)
+
+    def test_a_tree_diff_missing_a_compared_path_is_a_read_failure(self):
+        names = ["f%d" % i for i in range(299)] + ["x.py"]
+        before = {**_blobs(names[:299]), "x.py": ("100644", "same")}
+        after = {**_blobs(names[:299], sha="s1"), "x.py": ("100644", "same")}
+
+        files, _ = self._over_cap(before, after, compared=names)
+
+        self.assertIsInstance(files, ReadFailure)
+
+    def test_a_failed_tree_read_is_a_read_failure(self):
+        names = ["f%d" % i for i in range(300)]
+
+        files, _ = self._over_cap(_blobs(names), _blobs(names, sha="s1"), fail_after=1)
+
+        self.assertEqual(files, ReadFailure(1, "gh: boom"))
+
+    def test_an_empty_merge_base_tree_is_a_read_failure(self):
+        names = ["f%d" % i for i in range(300)]
+        mock_run, calls = _by_url(
+            _compare(names, base_tree=""), _tree(_blobs(names)), _tree(_blobs(names, sha="s1")),
+        )
+        with patch("lightcycle.adapters.github.run_in_group", mock_run):
+            files = self.adapter.changed_files(_PR, "sha1", "main")
+
+        self.assertIsInstance(files, ReadFailure)
+        self.assertFalse([c for c in calls if "/git/trees/" in c[2]])
+
+    def test_a_list_shaped_compare_reply_is_a_read_failure(self):
+        with patch("lightcycle.adapters.github.run_in_group",
+                   return_value=_proc('["a.py"]')):
+            files = self.adapter.changed_files(_PR, "sha1", "main")
+
+        self.assertIsInstance(files, ReadFailure)
+
+
+class TestOwnFiles(unittest.TestCase):
+    def setUp(self):
+        self.adapter = GitHubEventsAdapter()
+
+    def test_own_files_reads_past_the_cap_against_the_default_branch(self):
+        names = ["f%d" % i for i in range(300)]
+        before = {**_blobs(names), "gone.py": ("100644", "s0")}
+        after = _blobs(names + ["f300"], sha="s1")
+        mock_run, calls = _by_url(_compare(names), _tree(before), _tree(after), default="trunk")
+        with patch("lightcycle.adapters.github.run_in_group", mock_run):
+            files = self.adapter.own_files(_PR, "sha1")
+
+        self.assertEqual(files, frozenset(names + ["f300", "gone.py"]))
+        self.assertEqual(calls[0][2], "/repos/x/y")
+        self.assertIn("/repos/x/y/compare/trunk...sha1", calls[1])
+
+    def test_own_files_counts_a_rename_under_the_cap(self):
+        reply = _compare(["b.py"], previous={"b.py": "a.py"})
+        mock_run = MagicMock(side_effect=[_proc("trunk\n"), _proc(reply)])
+        with patch("lightcycle.adapters.github.run_in_group", mock_run):
+            files = self.adapter.own_files(_PR, "sha1")
+
+        self.assertEqual(files, frozenset({"a.py", "b.py"}))
 
 
 class TestCheckRuns(unittest.TestCase):
@@ -1617,7 +1789,7 @@ class TestBranchTipAndPrView(unittest.TestCase):
 
     def test_changed_files_with_a_base_makes_only_the_compare_call(self):
         with patch("lightcycle.adapters.github.run_in_group",
-                   return_value=_proc('["a.py"]')) as run:
+                   return_value=_proc(_compare(["a.py"]))) as run:
             files = self.adapter.changed_files(_PR, "sha1", "main")
 
         self.assertEqual(files, frozenset(["a.py"]))
