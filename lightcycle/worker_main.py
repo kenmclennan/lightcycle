@@ -3,7 +3,7 @@ import sys
 
 from lightcycle.adapters.sqlite_store import LiveStoreRefused, SchemaVersionRefused
 from lightcycle.adapters.worker_session import (
-    SessionError, has_open_step, plan_session, record_guidance, run, session_cwd,
+    SessionError, has_open_step, plan_session, record_guidance, record_session, run, session_cwd,
 )
 from lightcycle.application.errors import UseCaseError
 from lightcycle.application.flow.claim_step import ClaimInput, ClaimStepUseCase
@@ -51,9 +51,7 @@ def main():
             open_step=lambda: has_open_step(container.store, spawnid),
             env=config.agent_env(),
             effort=plan.effort,
-            record_session_id=lambda sid: container.store.replace_artifact(
-                plan.step_id, "session-id", sid, internal=True
-            ),
+            record_session_id=lambda sid: record_session(container.store, plan.step_id, sid),
         )
 
 

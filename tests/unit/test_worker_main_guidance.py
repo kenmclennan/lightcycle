@@ -3,7 +3,7 @@ import io
 import types
 import unittest
 
-from lightcycle.adapters.worker_session import SessionPlan, record_guidance
+from lightcycle.adapters.worker_session import SessionPlan, record_guidance, record_session
 from tests.support.fake_store import FakeStore
 
 
@@ -58,3 +58,25 @@ class TestRecordGuidance(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestRecordSession(unittest.TestCase):
+    def setUp(self):
+        self.store = FakeStore()
+        item = self.store.create_item("t", "d")
+        self.step = self.store.create_step(stage="build", role="agent", item=item)
+
+    def _record(self, step_id):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            record_session(self.store, step_id, "abc")
+        return err.getvalue()
+
+    def test_records_the_session_id_on_the_step(self):
+        self.assertEqual(self._record(self.step), "")
+        self.assertEqual(
+            {a.type: a.value for a in self.store.item_artifacts(self.step)}["session-id"], "abc")
+
+    def test_an_unknown_step_writes_one_line_and_does_not_raise(self):
+        self.assertEqual(
+            self._record("LC-999.1"), "worker_main: session-id: unknown node 'LC-999.1'\n")
