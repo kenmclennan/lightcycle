@@ -2,7 +2,7 @@ import re
 from dataclasses import dataclass
 
 PR_EVENTS = ("pull_request", "pull_request_target")
-PATH_EVALUATION_LIMIT = 300
+PATH_EVALUATION_LIMIT = 3000
 _FILTER_KEYS = ("branches", "branches-ignore", "paths", "paths-ignore")
 _ON_KEY = re.compile(r"""^(?:on|"on"|'on'|true)\s*:(.*)$""")
 _UNSUPPORTED_GLOB = re.compile(r"[?+\[\]\\]")
@@ -234,7 +234,7 @@ def _admits(filters, base, changed):
         return False
     if "branches-ignore" in filters and _ordered_match(filters["branches-ignore"], base):
         return False
-    if len(changed) >= PATH_EVALUATION_LIMIT:
+    if len(changed) > PATH_EVALUATION_LIMIT:
         for key in ("paths", "paths-ignore"):
             for pattern in filters.get(key, ()):
                 _glob_regex(pattern[1:] if pattern.startswith("!") else pattern)

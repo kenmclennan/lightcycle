@@ -105,10 +105,19 @@ class TestPathFilters(unittest.TestCase):
         reordered = "on:\n  pull_request:\n    paths:\n      - '!src/gen/**'\n      - 'src/**'\n"
         self.assertTrue(_runs(reordered, ("src/gen/x.py",)))
 
-    def test_299_changed_files_are_evaluated_and_300_admit(self):
+    def test_3000_changed_files_are_evaluated_and_3001_admit(self):
         block = "on:\n  pull_request:\n    paths: ['src/**']\n"
-        self.assertFalse(_runs(block, ["docs/%d.md" % i for i in range(299)]))
-        self.assertTrue(_runs(block, ["docs/%d.md" % i for i in range(300)]))
+        self.assertFalse(_runs(block, ["docs/%d.md" % i for i in range(3000)]))
+        self.assertTrue(_runs(block, ["docs/%d.md" % i for i in range(3001)]))
+
+    def test_a_match_among_3000_files_is_found(self):
+        block = "on:\n  pull_request:\n    paths: ['src/**']\n"
+        self.assertTrue(_runs(block, ["docs/%d.md" % i for i in range(2999)] + ["src/x.py"]))
+
+    def test_paths_ignore_is_evaluated_up_to_3000_files(self):
+        block = "on:\n  pull_request:\n    paths-ignore: ['docs/**']\n"
+        self.assertFalse(_runs(block, ["docs/%d.md" % i for i in range(3000)]))
+        self.assertTrue(_runs(block, ["docs/%d.md" % i for i in range(3001)]))
 
 
 class TestDoubtResolvesToShouldRun(unittest.TestCase):
@@ -273,14 +282,14 @@ class TestParserEdges(unittest.TestCase):
         self.assertTrue(_runs("on:\n  pull_request:\n    paths: ['*.py']\n", ("a.py",)))
 
     def test_unsupported_globs_are_checked_even_when_path_evaluation_is_skipped(self):
-        many = ["docs/%d.md" % i for i in range(300)]
+        many = ["docs/%d.md" % i for i in range(3001)]
         for key in ("paths", "paths-ignore"):
             for pattern in ("a?.py", "!a?.py", "?x", "!?x"):
                 block = "on:\n  pull_request:\n    %s: ['%s']\n" % (key, pattern)
                 self.assertTrue(_unreadable(block, many), (key, pattern))
 
     def test_supported_negated_glob_is_not_unreadable_when_path_evaluation_is_skipped(self):
-        many = ["docs/%d.md" % i for i in range(300)]
+        many = ["docs/%d.md" % i for i in range(3001)]
         block = "on:\n  pull_request:\n    paths: ['src/**', '!src/gen/**']\n"
         self.assertTrue(_runs(block, many))
 
