@@ -1,3 +1,4 @@
+import json
 import subprocess
 import unittest
 from unittest.mock import patch
@@ -7,6 +8,10 @@ from lightcycle.adapters.github import GitHubEventsAdapter
 _PR = "https://github.com/acme/widget/pull/1"
 
 _FLAG_ERRORS = ("unknown shorthand flag", "unknown flag", "unknown command")
+
+_OVER_CAP_COMPARE = json.dumps({
+    "count": 300, "paths": ["f%d" % i for i in range(300)], "base_tree": "basetree",
+})
 
 
 def _captured_argvs():
@@ -18,6 +23,14 @@ def _captured_argvs():
         stdout = '{"headRefOid": "deadbeef"}' if "headRefOid" in argv else ""
         if argv[:2] == ["git", "ls-remote"]:
             stdout = "%s\t%s\n" % ("c" * 40, argv[-1])
+        if ".default_branch" in argv:
+            stdout = "main\n"
+        if any("/compare/" in a for a in argv):
+            stdout = _OVER_CAP_COMPARE
+        if any("/git/commits/" in a for a in argv):
+            stdout = "headtree\n"
+        if any("/git/trees/" in a for a in argv):
+            stdout = '{"truncated": false, "entries": []}'
         return subprocess.CompletedProcess(argv, 0, stdout=stdout, stderr="")
 
     with patch("lightcycle.adapters.github.run_in_group", side_effect=_record):
@@ -52,6 +65,10 @@ class TestEveryGhArgvParses(unittest.TestCase):
         argvs = _captured_argvs()
         self.assertTrue(argvs)
         self.assertTrue(any("/repos/acme/widget/commits/deadbeef" in a for argv in argvs for a in argv))
+        self.assertTrue(any("/git/trees/" in a for argv in argvs for a in argv))
+        self.assertTrue(
+            any("/repos/acme/widget/git/commits/deadbeef" in a for argv in argvs for a in argv)
+        )
 
         rejected = []
         for argv in argvs:
