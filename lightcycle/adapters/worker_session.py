@@ -90,6 +90,13 @@ def record_guidance(store, plan):
         sys.stderr.write("worker_main: guidance: %s\n" % e)
 
 
+def record_session(store, step_id, session_id):
+    try:
+        store.replace_artifact(step_id, "session-id", session_id, internal=True)
+    except Exception as e:
+        sys.stderr.write("worker_main: session-id: %s\n" % e)
+
+
 def session_cwd(workspace):
     if workspace:
         return contextlib.nullcontext(workspace)

@@ -369,6 +369,50 @@ class StoreContractBase:
         with self.assertRaises(NodeNotFoundError):
             s.note_condition("does-not-exist", "gh read failed")
 
+    def test_add_artifact_on_an_unknown_id_refuses_naming_it_and_writes_nothing(self):
+        s = self.make_store()
+        for unknown in ("LC-999", "LC-999.1"):
+            with self.subTest(unknown=unknown):
+                with self.assertRaises(NodeNotFoundError) as caught:
+                    s.add_artifact(unknown, "brief", "x")
+
+                self.assertEqual(str(caught.exception), "unknown node '%s'" % unknown)
+        self.assertEqual(s.artifacts_of_type("brief"), [])
+
+    def test_replace_artifact_on_an_unknown_id_refuses_naming_it_and_writes_nothing(self):
+        s = self.make_store()
+        for unknown in ("LC-999", "LC-999.1"):
+            with self.subTest(unknown=unknown):
+                with self.assertRaises(NodeNotFoundError) as caught:
+                    s.replace_artifact(unknown, "brief", "x")
+
+                self.assertEqual(str(caught.exception), "unknown node '%s'" % unknown)
+        self.assertEqual(s.artifacts_of_type("brief"), [])
+
+    def test_repo_on_an_unknown_id_refuses_naming_it(self):
+        s = self.make_store()
+        for write in (s.add_artifact, s.replace_artifact):
+            with self.subTest(write=write.__name__):
+                with self.assertRaises(NodeNotFoundError) as caught:
+                    write("LC-999", "repo", "widget")
+
+                self.assertEqual(str(caught.exception), "unknown node 'LC-999'")
+
+    def test_an_unknown_id_is_refused_while_a_known_item_and_step_still_take_artifacts(self):
+        s = self.make_store()
+        item = s.create_item("i", "d", shortcode="LC")
+        step = s.create_step(stage="build", role="agent", item=item)
+
+        s.add_artifact(item, "brief", "on-item")
+        s.add_artifact(step, "brief", "on-step")
+        with self.assertRaises(NodeNotFoundError):
+            s.add_artifact("LC-999", "brief", "lost")
+
+        self.assertEqual(
+            [(i, a.value) for i, a in s.artifacts_of_type("brief")],
+            [(item, "on-item"), (step, "on-step")],
+        )
+
     def test_get_node_on_an_unknown_id_names_it_a_node(self):
         s = self.make_store()
         for unknown in ("TST-9", "TST-9.1"):

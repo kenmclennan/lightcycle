@@ -37,7 +37,16 @@ class ItemsAggregate:
         self._conn.execute("UPDATE items SET repo = ? WHERE id = ?", (value, item_id))
         self._commit()
 
+    def _require_node(self, item_id):
+        row = self._conn.execute(
+            "SELECT 1 FROM items WHERE id = ? UNION ALL SELECT 1 FROM steps WHERE id = ? LIMIT 1",
+            (item_id, item_id),
+        ).fetchone()
+        if row is None:
+            raise NodeNotFoundError("unknown node '%s'" % item_id)
+
     def add_artifact(self, item_id, atype, value, label=None, internal=False, kind=None):
+        self._require_node(item_id)
         if atype == "repo":
             return self._set_repo(item_id, value)
         resolved_kind = kind if kind is not None else self.default_kind_for(atype)
@@ -49,6 +58,7 @@ class ItemsAggregate:
         self._commit()
 
     def replace_artifact(self, item_id, atype, value, label=None, internal=False, kind=None):
+        self._require_node(item_id)
         if atype == "repo":
             return self._set_repo(item_id, value)
         resolved_kind = kind if kind is not None else self.default_kind_for(atype)
