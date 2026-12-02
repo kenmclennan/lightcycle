@@ -575,6 +575,44 @@ class TestRequiredChecksAndCeiling(unittest.TestCase):
         self.assertIn("check 'scanner-kotlin / test (3.13)'", node.report)
         self.assertNotIn("scanner-python", node.report)
 
+    def test_a_failure_beside_a_running_required_check_keeps_waiting_then_names_both(self):
+        failed = CheckRun(name="build", status="completed", conclusion="failure", url="http://x/1")
+        gh = _gh([failed, _hung("test", 9900.0)], required={"build", "test"})
+        store, item, step, uc = _ci_setup(gh)
+
+        uc.execute()
+
+        self.assertEqual(store.get_node(step).state, State.QUEUED)
+        self.assertEqual([a for a in store.item_artifacts(step) if a.type == "ci-judged-sha"], [])
+
+        gh._check_runs_by_sha[(_URL, "sha1")] = (
+            failed, CheckRun(name="test", status="completed", conclusion="failure", url="http://x/2"))
+        uc.execute()
+
+        node = store.get_node(step)
+        self.assertEqual(node.outcome, "failed")
+        self.assertEqual(
+            node.report,
+            "CI failed on sha1: check 'build' http://x/1, check 'test' http://x/2, "
+            "PR https://github.com/x/y/pull/90.")
+
+    def test_a_failure_beside_a_running_check_that_passes_names_only_the_failure(self):
+        failed = CheckRun(name="build", status="completed", conclusion="failure", url="http://x/1")
+        gh = _gh([failed, _hung("test", 9900.0)], required={"build", "test"})
+        store, item, step, uc = _ci_setup(gh)
+
+        uc.execute()
+
+        self.assertEqual(store.get_node(step).state, State.QUEUED)
+
+        gh._check_runs_by_sha[(_URL, "sha1")] = (failed, _ok("test"))
+        uc.execute()
+
+        node = store.get_node(step)
+        self.assertEqual(node.outcome, "failed")
+        self.assertEqual(
+            node.report, "CI failed on sha1: check 'build' http://x/1, PR https://github.com/x/y/pull/90.")
+
     def test_failure_note_names_the_failing_check_by_workflow(self):
         bad = CheckRun(name="test", status="completed", conclusion="failure", workflow="sensors")
         store, item, step, uc = _ci_setup(_gh([bad]))
