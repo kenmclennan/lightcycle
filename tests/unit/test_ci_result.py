@@ -1,6 +1,6 @@
 import unittest
 
-from lightcycle.domain.pool import cancelled_check, check_label, ci_outcome, failing_check, judged_checks, timed_out_check, unrun_checks
+from lightcycle.domain.pool import cancelled_check, check_label, ci_outcome, failing_checks, judged_checks, running_check_under_ceiling, timed_out_check, unrun_checks
 from lightcycle.ports.github import CheckRun
 
 
@@ -56,7 +56,7 @@ class TestCiOutcome(unittest.TestCase):
         failed = _run(name="lint", conclusion="failure")
         checks = (failed, _running("test", 1.0))
         self.assertEqual(ci_outcome(checks, now=99999.0, ceiling=3600, since=1.0), "failure")
-        self.assertEqual(failing_check(checks), failed)
+        self.assertEqual(failing_checks(checks), (failed,))
 
     def test_a_passing_check_beside_a_queued_one_is_pending(self):
         checks = (_run(conclusion="success"), _run(name="test", status="queued", conclusion=None))
@@ -87,25 +87,29 @@ class TestCiOutcome(unittest.TestCase):
         self.assertEqual(ci_outcome(checks), "success")
 
 
-class TestFailingCheck(unittest.TestCase):
-    def test_names_the_first_failing_check(self):
-        checks = (_run(conclusion="success"), _run(name="test", conclusion="failure"))
-        self.assertEqual(failing_check(checks).name, "test")
+class TestFailingChecks(unittest.TestCase):
+    def test_names_every_failing_check(self):
+        checks = (
+            _run(name="lint", conclusion="failure"),
+            _run(conclusion="success"),
+            _run(name="test", conclusion="failure"),
+        )
+        self.assertEqual([c.name for c in failing_checks(checks)], ["lint", "test"])
 
     def test_a_cancelled_check_is_not_failing(self):
-        self.assertIsNone(failing_check((_run(conclusion="cancelled"),)))
+        self.assertEqual(failing_checks((_run(conclusion="cancelled"),)), ())
 
     def test_a_cancelled_check_beside_a_real_failure_names_the_failure(self):
         checks = (_run(conclusion="cancelled"), _run(name="test", conclusion="failure"))
-        self.assertEqual(failing_check(checks).name, "test")
+        self.assertEqual([c.name for c in failing_checks(checks)], ["test"])
 
     def test_cancelled_check_names_the_cancelled_one(self):
         checks = (_run(conclusion="success"), _run(name="lint", conclusion="cancelled"))
         self.assertEqual(cancelled_check(checks).name, "lint")
 
-    def test_none_when_nothing_is_failing(self):
+    def test_empty_when_nothing_is_failing(self):
         checks = (_run(conclusion="success"), _run(name="lint", conclusion="skipped"))
-        self.assertIsNone(failing_check(checks))
+        self.assertEqual(failing_checks(checks), ())
 
 
 _REQUIRED = frozenset({"build", "test"})
@@ -169,9 +173,45 @@ class TestRequiredAndCeiling(unittest.TestCase):
         checks = (_run("build", conclusion="failure"), _run("test"), _running("codacy", 9900.0))
         self.assertEqual(_outcome(checks), "failure")
 
-    def test_running_required_check_does_not_defer_a_failure(self):
+    def test_running_required_check_under_the_ceiling_defers_a_failure(self):
         checks = (_run("build", conclusion="failure"), _running("test", 9900.0))
+        self.assertEqual(_outcome(checks), "pending")
+
+    def test_a_failure_beside_a_running_check_exactly_at_the_ceiling_is_pending(self):
+        checks = (_run("build", conclusion="failure"), _running("test", 6400.0))
+        self.assertEqual(_outcome(checks), "pending")
+
+    def test_a_failure_beside_a_running_check_one_second_past_the_ceiling_is_failure(self):
+        checks = (_run("build", conclusion="failure"), _running("test", 6399.0))
         self.assertEqual(_outcome(checks), "failure")
+
+    def test_a_failure_is_not_deferred_by_a_check_that_has_not_started(self):
+        for status in ("queued", "waiting", "pending", "requested"):
+            with self.subTest(status=status):
+                waiting = _run("test", status=status, conclusion=None, started_at=9999.0)
+
+                self.assertEqual(_outcome((_run("build", conclusion="failure"), waiting)), "failure")
+                self.assertEqual(_outcome((_run("build"), waiting)), "pending")
+
+        self.assertEqual(
+            ci_outcome((_run("build", conclusion="failure"),), _REQUIRED, 10000.0, 3600, 9999.0), "failure")
+        self.assertEqual(ci_outcome((_run("build"),), _REQUIRED, 10000.0, 3600, 9999.0), "pending")
+
+    def test_a_failure_is_not_deferred_when_the_running_check_has_no_measurable_wait(self):
+        failed = _run("build", conclusion="failure")
+
+        self.assertEqual(ci_outcome((failed, _running("test", 9900.0)), _REQUIRED, 10000.0, None), "failure")
+        self.assertEqual(ci_outcome((failed, _running("test", 0.0)), _REQUIRED, 10000.0, 3600, 0.0), "failure")
+        self.assertEqual(ci_outcome((failed, _running("test", 0.0)), _REQUIRED, 10000.0, 3600, 9000.0), "pending")
+
+    def test_running_check_under_ceiling_names_the_running_check(self):
+        queued = _run("lint", status="queued", conclusion=None, started_at=9900.0)
+        running = _running("test", 9900.0)
+
+        self.assertEqual(running_check_under_ceiling((queued, running), 10000.0, 3600), running)
+
+    def test_running_check_under_ceiling_is_none_past_the_ceiling(self):
+        self.assertIsNone(running_check_under_ceiling((_running("test", 6399.0),), 10000.0, 3600))
 
     def test_failing_non_required_check_is_not_judged(self):
         checks = (_run("build"), _run("test"), _run("codacy", conclusion="failure"))
@@ -299,6 +339,12 @@ class TestAwakeTime(unittest.TestCase):
         self.assertEqual(
             ci_outcome(checks, None, 5000.0, 3600, sleeps=((1000.0, 4990.0),)), "pending")
         self.assertIsNone(timed_out_check(checks, 5000.0, 3600, sleeps=((1000.0, 4990.0),)))
+
+    def test_the_wait_after_a_failure_counts_awake_time(self):
+        checks = (_run("build", conclusion="failure"), _running("test", 1000.0))
+
+        self.assertEqual(ci_outcome(checks, None, 10000.0, 3600), "failure")
+        self.assertEqual(ci_outcome(checks, None, 10000.0, 3600, sleeps=((1000.0, 9000.0),)), "pending")
 
     def test_start_window_counts_awake_time(self):
         kwargs = dict(since=1000.0, runs=0, expected=("ci.yml",), start_window=600)

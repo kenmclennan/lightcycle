@@ -75,6 +75,22 @@ def timed_out_check(checks, now, ceiling, since=0.0, sleeps=()):
     )
 
 
+RUNNING_STATUS = "in_progress"
+
+
+def running_check_under_ceiling(checks, now, ceiling, since=0.0, sleeps=()):
+    if ceiling is None:
+        return None
+    return next(
+        (c for c in checks
+         if c.status == RUNNING_STATUS
+         and not is_concluded(c)
+         and (c.started_at if c.started_at > 0 else since) > 0
+         and awake_elapsed(c.started_at if c.started_at > 0 else since, now, sleeps) <= ceiling),
+        None,
+    )
+
+
 def _empty_outcome(now, ceiling, since, runs, expected, start_window, quiet_wait, sleeps=()):
     if since <= 0 or runs is None:
         return "pending"
@@ -96,7 +112,9 @@ def ci_outcome(
     if not judged:
         return _empty_outcome(
             now, ceiling, since, runs, expected, start_window, quiet_wait, sleeps)
-    if failing_check(judged):
+    if failing_checks(judged):
+        if running_check_under_ceiling(judged, now, ceiling, since, sleeps) is not None:
+            return "pending"
         return "failure"
     if timed_out_check(judged, now, ceiling, since, sleeps) is not None:
         return "timeout"
@@ -105,10 +123,10 @@ def ci_outcome(
     return "cancelled" if cancelled_check(judged) else "success"
 
 
-def failing_check(checks):
-    return next(
-        (c for c in checks if is_concluded(c) and c.conclusion not in _PASSING_CONCLUSIONS and c.conclusion != _CANCELLED),
-        None,
+def failing_checks(checks):
+    return tuple(
+        c for c in checks
+        if is_concluded(c) and c.conclusion not in _PASSING_CONCLUSIONS and c.conclusion != _CANCELLED
     )
 
 

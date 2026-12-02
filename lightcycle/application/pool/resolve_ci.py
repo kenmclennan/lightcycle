@@ -15,7 +15,7 @@ from lightcycle.application.work.close_item import (
 )
 from lightcycle.domain.pool import stack_shape
 from lightcycle.domain.pool import (
-    MISSING_STATUS, cancelled_check, check_label, ci_outcome, failing_check, judged_checks, pr_workflows_expected, status_mismatch,
+    MISSING_STATUS, cancelled_check, check_label, ci_outcome, failing_checks, judged_checks, pr_workflows_expected, status_mismatch,
     timed_out_check, unrun_checks,
 )
 from lightcycle.domain.pool.sleep import awake_elapsed
@@ -414,10 +414,12 @@ class ResolveCiUseCase:
              ceiling, where)
 
     def _failure_note(self, v, where):
-        fc = failing_check(judged_checks(v.checks, v.required, v.since))
-        url = " %s" % fc.url if fc and fc.url else ""
-        return "CI failed on %s: check '%s'%s, %s." % (
-            v.sha, check_label(fc) if fc else "unknown", url, where)
+        failing = failing_checks(judged_checks(v.checks, v.required, v.since))
+        clauses = ", ".join(
+            "check '%s'%s" % (check_label(fc), " %s" % fc.url if fc.url else "")
+            for fc in failing
+        ) or "check 'unknown'"
+        return "CI failed on %s: %s, %s." % (v.sha, clauses, where)
 
     def _record_judged(self, step, verdicts):
         self._store.add_artifact(step.id, "ci-judged-sha", verdicts[-1].sha, internal=True)
