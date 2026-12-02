@@ -3,7 +3,7 @@ from lightcycle.domain.runs import Pass
 from lightcycle.domain.work import Artifact, NodeView, default_kind_for
 from lightcycle.domain.work.item import ItemFields
 from lightcycle.domain.work.outputs import StepStamp
-from lightcycle.ports.store import ItemText, NodeNotFoundError
+from lightcycle.ports.store import ItemText, NodeNotFoundError, StoreError
 from lightcycle.adapters.sqlite.shared import _ITEM_COLUMNS, _STEP_COLUMNS
 
 
@@ -34,6 +34,11 @@ class ItemsAggregate:
         return default_kind_for(atype, context_types=self._config.context_artifact_types())
 
     def _set_repo(self, item_id, value):
+        step = self._conn.execute("SELECT item FROM steps WHERE id = ?", (item_id,)).fetchone()
+        if step is not None:
+            raise StoreError(
+                "'%s' is a step - repo belongs to its item '%s'" % (item_id, step[0])
+            )
         self._conn.execute("UPDATE items SET repo = ? WHERE id = ?", (value, item_id))
         self._commit()
 
@@ -80,6 +85,7 @@ class ItemsAggregate:
         self._commit()
 
     def remove_artifact(self, item_id, atype):
+        self._require_node(item_id)
         self._conn.execute(
             "DELETE FROM artifacts WHERE item_id = ? AND atype = ?", (item_id, atype)
         )

@@ -71,8 +71,14 @@ class LinkArtifactUseCase:
         if input.atype == REWORK_DECISION:
             self._record_rework_decision(input)
             return
-        if self._store.type_of(input.item) is None:
+        node_type = self._store.type_of(input.item)
+        if node_type is None:
             raise UseCaseError("unknown node '%s'" % input.item)
+        if input.atype == "repo" and node_type == "step":
+            raise UseCaseError(
+                "'%s' is a step - repo belongs to its item '%s'"
+                % (input.item, self._store.get_node(input.item).item)
+            )
         if input.replace:
             self._store.replace_artifact(
                 input.item, input.atype, input.value, input.label,

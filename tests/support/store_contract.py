@@ -413,6 +413,62 @@ class StoreContractBase:
             [(item, "on-item"), (step, "on-step")],
         )
 
+    def test_item_artifacts_reads_an_unknown_id_as_empty_beside_a_known_item_and_step(self):
+        s = self.make_store()
+        item = s.create_item("i", "d", shortcode="LC")
+        step = s.create_step(stage="build", role="agent", item=item)
+        s.add_artifact(item, "brief", "on-item")
+        s.add_artifact(step, "brief", "on-step")
+
+        self.assertEqual([a.value for a in s.item_artifacts(item)], ["on-item"])
+        self.assertEqual([a.value for a in s.item_artifacts(step)], ["on-step"])
+        for unknown in ("LC-999", "LC-999.1"):
+            with self.subTest(unknown=unknown):
+                self.assertEqual(s.item_artifacts(unknown), [])
+
+    def test_remove_artifact_on_an_unknown_id_refuses_naming_it_and_removes_nothing(self):
+        s = self.make_store()
+        item = s.create_item("i", "d", shortcode="LC")
+        s.add_artifact(item, "brief", "kept")
+
+        for unknown in ("LC-999", "LC-999.1"):
+            with self.subTest(unknown=unknown):
+                with self.assertRaises(NodeNotFoundError) as caught:
+                    s.remove_artifact(unknown, "brief")
+
+                self.assertEqual(str(caught.exception), "unknown node '%s'" % unknown)
+        self.assertEqual(
+            [(i, a.value) for i, a in s.artifacts_of_type("brief")], [(item, "kept")]
+        )
+
+    def test_repo_on_a_step_refuses_naming_its_item_and_leaves_the_item_repo(self):
+        s = self.make_store()
+        item = s.create_item("i", "d", shortcode="LC")
+        step = s.create_step(stage="build", role="agent", item=item)
+        s.add_artifact(item, "repo", "widget")
+
+        for write in (s.add_artifact, s.replace_artifact):
+            with self.subTest(write=write.__name__):
+                with self.assertRaises(StoreError) as caught:
+                    write(step, "repo", "other")
+
+                self.assertEqual(
+                    str(caught.exception),
+                    "'%s' is a step - repo belongs to its item '%s'" % (step, item),
+                )
+        self.assertEqual(s.get_item(item).repo, "widget")
+
+    def test_repo_on_an_item_still_writes_beside_a_refused_step(self):
+        s = self.make_store()
+        item = s.create_item("i", "d", shortcode="LC")
+        step = s.create_step(stage="build", role="agent", item=item)
+
+        with self.assertRaises(StoreError):
+            s.add_artifact(step, "repo", "other")
+        s.replace_artifact(item, "repo", "widget")
+
+        self.assertEqual(s.get_item(item).repo, "widget")
+
     def test_get_node_on_an_unknown_id_names_it_a_node(self):
         s = self.make_store()
         for unknown in ("TST-9", "TST-9.1"):

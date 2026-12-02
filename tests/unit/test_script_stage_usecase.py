@@ -442,6 +442,14 @@ class TestViolationsPark(unittest.TestCase):
 
         self._assert_parked(node, "completing it failed", "missing artifact x")
 
+    def test_a_repo_artifact_from_a_script_parks_naming_the_item(self):
+        rig, _, node, _ = self._parked(done("found", artifacts={"repo": "widget"}))
+
+        self._assert_parked(
+            node, "completing it failed", "repo belongs to its item '%s'" % node.item
+        )
+        self.assertEqual(rig.complete.calls, [])
+
     def test_a_missing_required_config_key_parks_without_running_the_script(self):
         rig = Rig(lifecycle=StubScriptLifecycle(missing=("api-token",)))
         step = rig.step()
