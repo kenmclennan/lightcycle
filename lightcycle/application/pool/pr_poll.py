@@ -256,6 +256,7 @@ class PrPoll:
             value = self._github.diff_signature(pr, sha, entry.view.base_ref)
             if isinstance(value, ReadFailure):
                 self._log_failure("diff_signature", pr, value)
+                continue
             self._snapshot.publish_signature(pr, sha, value)
 
     def _read_checks(self, wanted_checks):

@@ -914,16 +914,15 @@ class TestStacksInThePoll(unittest.TestCase):
         self.assertEqual(
             pool.names().count("diff_signature"), 1)
 
-    def test_a_signature_failure_is_final_for_that_sha(self):
+    def test_a_failed_signature_read_is_read_again_next_poll(self):
         pool = self._pool()
         self._tick(pool, 0)
         pool.snapshot.diff_signature(self.urls[1], "sha-2")
         self._tick(pool, 61)
         first = pool.snapshot.diff_signature(self.urls[1], "sha-2")
         pool.github._signatures[(self.urls[1], "sha-2")] = "late"
-        pool.snapshot.diff_signature(self.urls[1], "sha-2")
         self._tick(pool, 122)
 
-        self.assertIsInstance(first, ReadFailure)
-        self.assertNotIsInstance(first, NotYetRead)
-        self.assertEqual(pool.snapshot.diff_signature(self.urls[1], "sha-2"), first)
+        self.assertIsInstance(first, NotYetRead)
+        self.assertEqual(pool.snapshot.diff_signature(self.urls[1], "sha-2"), "late")
+        self.assertEqual(pool.names().count("diff_signature"), 2)
