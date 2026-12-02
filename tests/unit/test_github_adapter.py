@@ -25,6 +25,17 @@ def _compare(paths, base_tree="basetree", previous=None):
     return json.dumps({"count": len(paths), "paths": listed, "base_tree": base_tree})
 
 
+def _signed(files, base_tree="basetree", paths=None):
+    names = paths if paths is not None else [f["filename"] for f in files]
+    return json.dumps({
+        "count": len(files), "paths": names, "base_tree": base_tree, "files": files,
+    })
+
+
+def _signed_names(names, base_tree="basetree"):
+    return _signed([{"filename": n, "patch": "+1", "sha": "s"} for n in names], base_tree)
+
+
 def _tree(entries, truncated=False):
     return json.dumps({
         "truncated": truncated,
@@ -579,10 +590,22 @@ class TestDiffSignature(unittest.TestCase):
 
     def _signature(self, files):
         pr_view = _proc(json.dumps({"baseRefName": "main"}))
-        compare = _proc(json.dumps(files))
+        compare = _proc(_signed(files))
         with patch("lightcycle.adapters.github.run_in_group",
                    MagicMock(side_effect=[pr_view, compare])):
             return self.adapter.diff_signature(_PR, "abc123")
+
+    def _over_cap(self, before, after, compared=None, **kw):
+        names = compared if compared is not None else ["f%d" % i for i in range(300)]
+        mock_run, calls = _by_url(_signed_names(names), _tree(before), _tree(after), **kw)
+        with patch("lightcycle.adapters.github.run_in_group", mock_run):
+            result = self.adapter.diff_signature(_PR, "sha1", "main")
+        return result, calls
+
+    def _assert_differ(self, a, b):
+        self.assertIsInstance(a, str)
+        self.assertIsInstance(b, str)
+        self.assertNotEqual(a, b)
 
     def test_patches_differing_only_in_hunk_headers_are_equal(self):
         a = [{"filename": "a.py", "patch": "@@ -1,2 +1,3 @@\n x\n+y", "sha": "b1"}]
@@ -620,12 +643,149 @@ class TestDiffSignature(unittest.TestCase):
         self.assertEqual(result, ReadFailure(1, "gh: boom"))
 
     def test_an_explicit_base_skips_the_base_lookup(self):
-        mock_run = MagicMock(side_effect=[_proc("[]")])
+        mock_run = MagicMock(side_effect=[_proc(_signed([], base_tree=""))])
         with patch("lightcycle.adapters.github.run_in_group", mock_run):
             self.adapter.diff_signature(_PR, "abc123", "trunk")
 
         self.assertEqual(mock_run.call_count, 1)
         self.assertIn("/repos/x/y/compare/trunk...abc123", mock_run.call_args.args[0])
+
+    def test_under_the_cap_the_signature_is_unchanged(self):
+        files = [{"filename": "a.py", "patch": "@@ -1,2 +1,3 @@\n x\n+y", "sha": "b1"}]
+        with patch("lightcycle.adapters.github.run_in_group",
+                   return_value=_proc(_signed(files))) as run:
+            result = self.adapter.diff_signature(_PR, "sha1", "main")
+
+        self.assertEqual(
+            result, "109e16f40cd0276bb6766f31747bb98b72b6c3c11b747bf273e1301e7cc831af",
+        )
+        self.assertEqual(run.call_count, 1)
+
+    def test_299_entries_sign_in_one_call(self):
+        names = ["f%d" % i for i in range(299)]
+        with patch("lightcycle.adapters.github.run_in_group",
+                   return_value=_proc(_signed_names(names))) as run:
+            result = self.adapter.diff_signature(_PR, "sha1", "main")
+
+        self.assertIsInstance(result, str)
+        self.assertEqual(run.call_count, 1)
+
+    def test_a_change_past_the_300th_file_changes_the_signature(self):
+        names = ["f%d" % i for i in range(305)]
+        before = _blobs(names)
+        first_head = _blobs(names, sha="s1")
+        second_head = {**first_head, "f304": ("100644", "s2")}
+
+        first, _ = self._over_cap(before, first_head)
+        second, _ = self._over_cap(before, second_head)
+
+        self._assert_differ(first, second)
+
+    def test_300_entries_read_the_trees(self):
+        names = ["f%d" % i for i in range(300)]
+
+        result, calls = self._over_cap(_blobs(names), _blobs(names, sha="s1"))
+
+        self.assertIsInstance(result, str)
+        self.assertEqual(
+            [c[2] for c in calls if "/git/commits/" in c[2]], ["/repos/x/y/git/commits/sha1"],
+        )
+        trees = [c[2] for c in calls if "/git/trees/" in c[2]]
+        self.assertEqual(len(trees), 2)
+        self.assertTrue(all(t.endswith("?recursive=1") for t in trees))
+
+    def _rebase_read_one(self):
+        names = ["f%d" % i for i in range(305)]
+        before = {**_blobs(names), "base_only.py": ("100644", "x0")}
+        after = {**_blobs(names, sha="s1"), "base_only.py": ("100644", "x0")}
+        return before, after
+
+    def test_a_rebase_that_leaves_the_prs_files_alone_signs_equal(self):
+        before, after = self._rebase_read_one()
+        moved = {"u.py": ("100644", "u"), "base_only.py": ("100644", "x1")}
+
+        first, _ = self._over_cap(before, after)
+        second, _ = self._over_cap({**before, **moved}, {**after, **moved})
+
+        self.assertIsInstance(first, str)
+        self.assertEqual(first, second)
+
+    def test_a_rebase_over_a_shared_file_signs_as_a_change(self):
+        before, after = self._rebase_read_one()
+
+        first, _ = self._over_cap(before, after)
+        second, _ = self._over_cap(
+            {**before, "f0": ("100644", "b9")}, {**after, "f0": ("100644", "m9")},
+        )
+
+        self._assert_differ(first, second)
+
+    def test_a_deleted_path_is_signed(self):
+        names = ["f%d" % i for i in range(305)]
+        before = _blobs(names)
+        after = _blobs(names, sha="s1")
+        without = {p: e for p, e in after.items() if p != "f10"}
+
+        first, _ = self._over_cap(before, after)
+        second, _ = self._over_cap(before, without)
+
+        self._assert_differ(first, second)
+
+    def test_a_mode_only_change_past_the_cap_changes_the_signature(self):
+        names = ["f%d" % i for i in range(300)]
+        before = {**_blobs(names), "run.sh": ("100644", "r0")}
+        after = _blobs(names, sha="s1")
+
+        first, _ = self._over_cap(before, {**after, "run.sh": ("100644", "r1")})
+        second, _ = self._over_cap(before, {**after, "run.sh": ("100755", "r1")})
+
+        self._assert_differ(first, second)
+
+    def test_a_truncated_tree_is_a_read_failure(self):
+        names = ["f%d" % i for i in range(300)]
+        mock_run, _ = _by_url(
+            _signed_names(names), _tree(_blobs(names)),
+            _tree(_blobs(names, sha="s1"), truncated=True),
+        )
+        with patch("lightcycle.adapters.github.run_in_group", mock_run):
+            result = self.adapter.diff_signature(_PR, "sha1", "main")
+
+        self.assertIsInstance(result, ReadFailure)
+
+    def test_a_tree_diff_missing_a_compared_path_is_a_read_failure(self):
+        names = ["f%d" % i for i in range(299)] + ["x.py"]
+        before = {**_blobs(names[:299]), "x.py": ("100644", "same")}
+        after = {**_blobs(names[:299], sha="s1"), "x.py": ("100644", "same")}
+
+        result, _ = self._over_cap(before, after, compared=names)
+
+        self.assertIsInstance(result, ReadFailure)
+
+    def test_a_failed_tree_read_is_a_read_failure(self):
+        names = ["f%d" % i for i in range(300)]
+
+        result, _ = self._over_cap(_blobs(names), _blobs(names, sha="s1"), fail_after=1)
+
+        self.assertEqual(result, ReadFailure(1, "gh: boom"))
+
+    def test_an_empty_merge_base_tree_is_a_read_failure(self):
+        names = ["f%d" % i for i in range(300)]
+        mock_run, calls = _by_url(
+            _signed_names(names, base_tree=""), _tree(_blobs(names)),
+            _tree(_blobs(names, sha="s1")),
+        )
+        with patch("lightcycle.adapters.github.run_in_group", mock_run):
+            result = self.adapter.diff_signature(_PR, "sha1", "main")
+
+        self.assertIsInstance(result, ReadFailure)
+        self.assertFalse([c for c in calls if "/git/trees/" in c[2]])
+
+    def test_a_list_shaped_compare_reply_is_a_read_failure(self):
+        reply = json.dumps([{"filename": "a.py", "patch": "+1", "sha": "s"}])
+        with patch("lightcycle.adapters.github.run_in_group", return_value=_proc(reply)):
+            result = self.adapter.diff_signature(_PR, "sha1", "main")
+
+        self.assertIsInstance(result, ReadFailure)
 
 
 class TestChangedFiles(unittest.TestCase):
