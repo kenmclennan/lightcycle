@@ -52,6 +52,7 @@ class LinkArtifactUseCase:
                 "clear a blank artifact" % (input.atype, input.item)
             )
         if self._store.default_kind_for(input.atype) == "filepath":
+            self._refuse_context_artifact_on_step(input)
             self._validate_spec(input.item, input.value)
         if input.atype in RUN_FIELDS:
             self._route_to_run(input)
@@ -310,6 +311,15 @@ class LinkArtifactUseCase:
             if getattr(child, "type", None) == "step" and child.state != State.DONE:
                 return self._flow.phase_for(child)
         return None
+
+    def _refuse_context_artifact_on_step(self, input):
+        if self._store.type_of(input.item) != "step":
+            return
+        item = self._store.get_node(input.item).item
+        raise UseCaseError(
+            "'%s' is a step; '%s' is a context artifact and attaches to its item - pass '%s'"
+            % (input.item, input.atype, item)
+        )
 
     def _validate_spec(self, item, value):
         if has_worktrees_component(value):

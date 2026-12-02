@@ -556,7 +556,7 @@ class TestSqliteStoreLegacyArtifactTypeMigration(unittest.TestCase):
             "SELECT count(*) FROM artifacts WHERE atype = ?", (atype,)
         ).fetchone()[0]
 
-    def test_reopening_deletes_brief_design_and_backlog_artifacts_only(self):
+    def test_reopening_a_schema_2_store_deletes_brief_design_and_backlog_artifacts_only(self):
         s = make_sqlite_store()
         config = s._config
         item = s.create_item("an item", "a description", shortcode="GRID")
@@ -565,6 +565,7 @@ class TestSqliteStoreLegacyArtifactTypeMigration(unittest.TestCase):
                 "INSERT INTO artifacts (item_id, atype, value) VALUES (?, ?, ?)",
                 (item, atype, "v"),
             )
+        s._conn.execute("PRAGMA user_version = 2")
         s._conn.commit()
         s.release()
 
@@ -573,6 +574,34 @@ class TestSqliteStoreLegacyArtifactTypeMigration(unittest.TestCase):
         for atype in ("brief", "design", "backlog"):
             self.assertEqual(self._count(reopened, atype), 0)
         self.assertEqual(self._count(reopened, "pr"), 1)
+        self.assertEqual(reopened._conn.execute("PRAGMA user_version").fetchone()[0], 3)
+
+    def test_a_brief_attached_at_schema_3_survives_reopening(self):
+        s = make_sqlite_store()
+        config = s._config
+        item = s.create_item("an item", "a description", shortcode="GRID")
+        s.add_artifact(item, "brief", "lightcycle/X-brief.md")
+        s.release()
+        first = SqliteStore(config)
+        first.release()
+
+        second = SqliteStore(config)
+
+        briefs = [a for a in second.item_artifacts(item) if a.type == "brief"]
+        self.assertEqual([a.value for a in briefs], ["lightcycle/X-brief.md"])
+
+    def test_reopening_a_schema_3_store_keeps_design_and_backlog_artifacts(self):
+        s = make_sqlite_store()
+        config = s._config
+        item = s.create_item("an item", "a description", shortcode="GRID")
+        s.add_artifact(item, "design", "d")
+        s.add_artifact(item, "backlog", "b")
+        s.release()
+
+        reopened = SqliteStore(config)
+
+        self.assertEqual(self._count(reopened, "design"), 1)
+        self.assertEqual(self._count(reopened, "backlog"), 1)
 
 
 class TestSqliteStoreAbandonedDispositionMigration(unittest.TestCase):

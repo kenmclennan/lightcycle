@@ -211,6 +211,35 @@ class TestEditNode(unittest.TestCase):
 
 
 class TestLinkArtifact(unittest.TestCase):
+    def test_a_context_artifact_on_a_step_id_is_refused_naming_its_item(self):
+        s = FakeStore()
+        item = s.create_item("st", "a description")
+        step = s.create_step(stage="spec-writer", role="agent", item=item)
+
+        with self.assertRaises(UseCaseError) as caught:
+            LinkArtifactUseCase(s, FakeGitHub(), flow=None).execute(
+                LinkArtifactInput(item=step, atype="spec", value="lightcycle/x.md")
+            )
+
+        message = str(caught.exception)
+        self.assertIn(step, message)
+        self.assertIn("'spec'", message)
+        self.assertIn("pass '%s'" % item, message)
+        self.assertEqual(s.item_artifacts(step), [])
+        self.assertEqual(s.item_artifacts(item), [])
+
+    def test_a_text_artifact_on_a_step_id_still_attaches(self):
+        s = FakeStore()
+        item = s.create_item("st", "a description")
+        step = s.create_step(stage="spec-writer", role="agent", item=item)
+
+        LinkArtifactUseCase(s, FakeGitHub(), flow=None).execute(
+            LinkArtifactInput(item=step, atype="deferred-findings", value="- x")
+        )
+
+        arts = [a for a in s.item_artifacts(step) if a.type == "deferred-findings"]
+        self.assertEqual(len(arts), 1)
+
     def test_appends_artifact(self):
         s = FakeStore()
         sid = s.create_item("st", "a description")
