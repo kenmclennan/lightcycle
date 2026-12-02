@@ -376,8 +376,8 @@ class FakeStore(StorePort):
             return None
 
     def get_item(self, tid):
-        record = self._get(tid)
-        if record.get("type") != "item":
+        record = self._records.get(tid)
+        if record is None or record.get("type") != "item":
             raise NodeNotFoundError("unknown item '%s'" % tid)
         return self._to_item(record)
 

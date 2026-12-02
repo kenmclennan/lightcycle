@@ -252,6 +252,18 @@ class TestLinkArtifact(unittest.TestCase):
 
                 self.assertEqual(str(caught.exception), "unknown node '%s'" % unknown)
 
+    def test_a_context_artifact_on_an_unknown_id_is_refused_naming_it_a_node(self):
+        for unknown in ("TST-9", "TST-9.1"):
+            with self.subTest(unknown=unknown):
+                s = FakeStore()
+
+                with self.assertRaises(UseCaseError) as caught:
+                    LinkArtifactUseCase(s, FakeGitHub(), flow=None).execute(
+                        LinkArtifactInput(item=unknown, atype="spec", value="lightcycle/x.md")
+                    )
+
+                self.assertEqual(str(caught.exception), "unknown node '%s'" % unknown)
+
     def test_a_replace_on_an_unknown_id_is_refused(self):
         s = FakeStore()
 
