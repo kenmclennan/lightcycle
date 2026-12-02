@@ -1240,7 +1240,7 @@ class TestResolveCiOverAStack(unittest.TestCase):
         self.assertIn("layer 2 of 3 (PR https://github.com/acme/widget/pull/2)", node.report)
         self.assertTrue(node.report.startswith("CI failed on sha-2: check 'build'"))
 
-    def test_a_red_layer_one_names_layer_one(self):
+    def test_two_red_layers_are_named_in_stack_order(self):
         rig = _StackedCiRig(checks={
             1: [_check("build", "failure")],
             2: [_check("build", "failure")],
@@ -1249,7 +1249,70 @@ class TestResolveCiOverAStack(unittest.TestCase):
 
         rig.uc.execute()
 
-        self.assertIn("layer 1 of 3", rig.node().report)
+        node = rig.node()
+        self.assertEqual(node.outcome, "failed")
+        self.assertEqual(
+            node.report,
+            "CI failed on sha-1: check 'build' https://x/build, layer 1 of 3 "
+            "(PR https://github.com/acme/widget/pull/1). "
+            "CI failed on sha-2: check 'build' https://x/build, layer 2 of 3 "
+            "(PR https://github.com/acme/widget/pull/2).")
+
+    def test_a_failed_and_a_timed_out_layer_are_both_named(self):
+        from tests.support.stacked import layer_url
+
+        rig = _StackedCiRig(checks={
+            1: [_check("build", None, status="in_progress")],
+            2: [_check("build", None, status="in_progress")],
+            3: [_check("build", "success")],
+        })
+        rig.uc._ci_ceiling_seconds = lambda: 1
+        rig.clock = [1000.0]
+        rig.uc._wall_clock = lambda: rig.clock[0]
+
+        rig.uc.execute()
+        self.assertIsNone(rig.node().outcome)
+
+        rig.github._check_runs_by_sha[(layer_url(1), "sha-1")] = (_check("build", "failure"),)
+        rig.clock[0] = 9000.0
+        rig.uc.execute()
+
+        node = rig.node()
+        self.assertEqual(node.outcome, "failed")
+        self.assertEqual(
+            node.report,
+            "CI failed on sha-1: check 'build' https://x/build, layer 1 of 3 "
+            "(PR https://github.com/acme/widget/pull/1). "
+            "CI timed out on sha-2: check 'build' https://x/build still in progress after 8000s, "
+            "past the ceiling of 1s (ci-check-ceiling-seconds), layer 2 of 3 "
+            "(PR https://github.com/acme/widget/pull/2).")
+
+    def test_a_moved_head_on_any_red_layer_holds_the_step(self):
+        from tests.support.stacked import layer_url
+
+        rig = _StackedCiRig(checks={
+            1: [_check("build", "failure")],
+            2: [_check("build", "failure")],
+            3: [_check("build", "success")],
+        })
+        real_head_sha = rig.github.head_sha
+        layer_two_reads = [0]
+
+        def head_sha(pr):
+            if pr == layer_url(2):
+                layer_two_reads[0] += 1
+                if layer_two_reads[0] >= 2:
+                    return "sha-2-moved"
+            return real_head_sha(pr)
+
+        rig.github.head_sha = head_sha
+
+        rig.uc.execute()
+
+        node = rig.node()
+        self.assertNotEqual(node.state, State.DONE)
+        self.assertIsNone(node.outcome)
+        self.assertEqual(layer_two_reads[0], 2)
 
     def test_a_timed_out_layer_fails_the_stack_naming_the_layer(self):
         rig = _StackedCiRig(checks={
