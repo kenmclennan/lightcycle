@@ -41,6 +41,7 @@ class SchemaVersionRefused(StoreUnreadableError):
 
 
 _SCHEMA_VERSION = 3
+_LEGACY_ARTIFACT_TYPES_DROPPED_BELOW = 3
 BUSY_TIMEOUT_MS = 30000
 _LEGACY_LOG_TYPE = "log"
 _LAST_VERSION_ABLE_TO_MIGRATE_PRE_FLOOR_STORES = "0.2.27"
@@ -366,7 +367,8 @@ class SqliteStore(
         self._migrate_drop_step_title_column()
         self._migrate_abandoned_disposition_value()
         self._migrate_rename_knowledge_project()
-        self._migrate_drop_legacy_artifact_types()
+        if version < _LEGACY_ARTIFACT_TYPES_DROPPED_BELOW:
+            self._migrate_drop_legacy_artifact_types()
         if version == 1:
             self._migrate_schema_1_to_2()
         self._migrate_drop_goal_tables()
