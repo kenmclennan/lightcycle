@@ -1632,13 +1632,21 @@ class TestResolveCiPathFilteredLayers(unittest.TestCase):
 
         self.assertEqual(len(rig.artifacts("ci-not-run")), 1)
 
-    def test_a_diff_of_300_files_stays_expected(self):
-        files = {"sensors/f%d" % i for i in range(300)}
+    def test_a_diff_of_3001_files_stays_expected(self):
+        files = {"sensors/f%d" % i for i in range(3001)}
         rig = self._rig([_paths_workflow("app.yml", paths=["app/**"])], {2: files})
 
         self._run(rig)
 
         self.assertEqual(len(rig.artifacts("ci-not-run")), 1)
+
+    def test_a_diff_of_300_files_that_misses_the_filter_is_not_expected(self):
+        files = {"sensors/f%d" % i for i in range(300)}
+        rig = self._rig([_paths_workflow("app.yml", paths=["app/**"])], {2: files})
+
+        self._run(rig)
+
+        self.assertEqual(rig.artifacts("ci-not-run"), [])
 
     def test_a_workflow_sources_read_failure_leaves_the_step_unresolved(self):
         rig = self._rig([_paths_workflow("app.yml", paths=["app/**"])], {2: {"sensors/a"}})
