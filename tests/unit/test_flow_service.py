@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 
 from lightcycle.application.flow.flow_check import FlowCheckInput, FlowCheckUseCase
 from lightcycle.application.flow.engine_steps import AUDIT_STEP, FINDINGS_STEP
@@ -261,6 +262,37 @@ class TestPhaseFor(unittest.TestCase):
     def test_is_none_when_the_step_declares_no_phase(self):
         service, step = self._step({"coder": {"model": "sonnet", "step": "build"}})
         self.assertIsNone(service.phase_for(step))
+
+
+class TestProvidedTypes(unittest.TestCase):
+    def _step(self, store, workflow):
+        item = store.create_item("st", "a description", workflow=workflow)
+        return store.get_node(store.create_step(stage="build", role="agent", item=item))
+
+    def test_the_library_spec_driven_workflow_provides_spec(self):
+        store = FakeStore()
+        text = Path("tests/support/library/workflows/spec-driven.md").read_text()
+        step = self._step(store, "spec-driven")
+        service = FlowService(FakeFs({}, workflow=text), store)
+        self.assertEqual(service.provided_types(step), frozenset({"spec"}))
+
+    def test_a_workflow_without_provides_provides_nothing(self):
+        store = FakeStore()
+        step = self._step(store, "w")
+        self.assertEqual(FlowService(FakeFs(METAS), store).provided_types(step), frozenset())
+
+    def test_an_item_with_no_workflow_has_none(self):
+        store = FakeStore()
+        step = self._step(store, None)
+        self.assertIsNone(FlowService(FakeFs(METAS), store).provided_types(step))
+
+    def test_a_workflow_that_cannot_be_loaded_has_none(self):
+        store = FakeStore()
+        step = self._step(store, "ghost/whatever")
+        service = FlowService(
+            FakeFs(METAS), store, config=_RefCfg(), workflow_source=_WFSource(["a"], sha=None)
+        )
+        self.assertIsNone(service.provided_types(step))
 
 
 class TestDisplayFor(unittest.TestCase):

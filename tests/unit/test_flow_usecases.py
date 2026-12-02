@@ -33,7 +33,7 @@ from lightcycle.application.flow.next_step import NextStepResolver
 from lightcycle.application.services.flow import FlowService
 from lightcycle.domain.work import State, compose_step_title
 from lightcycle.ports.workers import RegistryUnreadable
-from tests.support.fake_fs import FakeFs
+from tests.support.fake_fs import FakeFs, graph_text_from_metas
 from tests.support.fake_spin import FakeSpinPort
 from tests.support.fake_store import FakeStore
 from tests.support.sqlite_store_factory import make_sqlite_store
@@ -86,6 +86,10 @@ SPEC_METAS = {
 
 def flow_for(metas, store):
     return FlowService(FakeFs(metas), store)
+
+
+def spec_flow_for(metas, store):
+    return FlowService(FakeFs(metas, workflow=graph_text_from_metas(metas, provides={"spec"})), store)
 
 
 class _BrokenSelectorFlow:
@@ -1352,7 +1356,7 @@ class TestClaimWorkspaceGuard(unittest.TestCase):
 class TestClaimTask(unittest.TestCase):
     def _uc(self, store, config=None):
         return ClaimStepUseCase(
-            store, flow_for(METAS, store), FakeWorktrees(), FakeWorkers(), config or FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub()))
+            store, spec_flow_for(METAS, store), FakeWorktrees(), FakeWorkers(), config or FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub()))
 
     def test_claims_ready_task(self):
         s = FakeStore()
@@ -1484,7 +1488,7 @@ class TestClaimTask(unittest.TestCase):
         x = s.create_step(stage="build", role="agent", item=item)
         self._inprogress(s, x, "sp1")
         uc = ClaimStepUseCase(
-            s, flow_for(SPEC_METAS, s),
+            s, spec_flow_for(SPEC_METAS, s),
             FakeWorktrees(sync_specs_error=RuntimeError("net")),
             FakeWorkers(assigned={"sp1": x}), FakeConfig(spawn="sp1"), FakeGithubBudget(), StackLayers(FakeGitHub()))
         with self.assertRaises(RuntimeError):
@@ -1498,7 +1502,7 @@ class TestClaimTask(unittest.TestCase):
         s.add_artifact(item, "spec", "specs/X.md")
         x = s.create_step(stage="build", role="agent", item=item)
         uc = ClaimStepUseCase(
-            s, flow_for(SPEC_METAS, s),
+            s, spec_flow_for(SPEC_METAS, s),
             FakeWorktrees(sync_specs_error=RuntimeError("net")),
             FakeWorkers(), FakeConfig(spawn="sp1"), FakeGithubBudget(), StackLayers(FakeGitHub()))
         with self.assertRaises(RuntimeError):
@@ -1681,7 +1685,7 @@ class TestClaimTask(unittest.TestCase):
         worktrees = FakeWorktrees()
 
         ClaimStepUseCase(
-            s, flow_for(METAS, s), worktrees, FakeWorkers(), FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub())).execute(ClaimInput(role="agent"))
+            s, spec_flow_for(METAS, s), worktrees, FakeWorkers(), FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub())).execute(ClaimInput(role="agent"))
 
         self.assertEqual(worktrees.sync_specs_calls, 1)
 
@@ -1695,13 +1699,33 @@ class TestClaimTask(unittest.TestCase):
 
         self.assertEqual(worktrees.sync_specs_calls, 0)
 
+    def test_a_brief_attached_before_the_spec_is_not_read_as_the_spec(self):
+        s = FakeStore()
+        item = s.create_item("st", "a description", workflow="spec-driven", shortcode="GRID")
+        s.add_artifact(item, "brief", "specs/X-brief.md", kind="filepath")
+        s.add_artifact(item, "spec", "specs/X.md", kind="filepath")
+        s.create_step(stage="build", role="agent", item=item)
+        resp = self._uc(s).execute(ClaimInput(role="agent"))
+        self.assertEqual(resp.spec_path, os.path.join("/specs", "specs/X.md"))
+
+    def test_no_spec_path_when_the_workflow_provides_nothing(self):
+        s = FakeStore()
+        item = s.create_item("st", "a description", workflow="spec-driven", shortcode="GRID")
+        s.add_artifact(item, "spec", "specs/X.md", kind="filepath")
+        s.create_step(stage="build", role="agent", item=item)
+        worktrees = FakeWorktrees()
+        resp = ClaimStepUseCase(
+            s, flow_for(METAS, s), worktrees, FakeWorkers(), FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub())).execute(ClaimInput(role="agent"))
+        self.assertIsNone(resp.spec_path)
+        self.assertEqual(worktrees.sync_specs_calls, 0)
+
     def test_sync_specs_failure_reclaims_the_step_and_propagates(self):
         s = FakeStore()
         item = s.create_item("st", "a description", workflow="spec-driven", shortcode="GRID")
         s.add_artifact(item, "spec", "specs/X.md")
         bid = s.create_step(stage="build", role="agent", item=item)
         uc = ClaimStepUseCase(
-            s, flow_for(METAS, s), FakeWorktrees(sync_specs_error=RuntimeError("boom")),
+            s, spec_flow_for(METAS, s), FakeWorktrees(sync_specs_error=RuntimeError("boom")),
             FakeWorkers(), FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub()))
 
         with self.assertRaises(RuntimeError):

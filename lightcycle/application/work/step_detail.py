@@ -1,5 +1,6 @@
 from lightcycle.application.work.callout_hold import callout_runs_of
 from lightcycle.application.work.step_run import StepRunInput, StepRunUseCase
+from lightcycle.domain.work.artifact import provided_path
 from lightcycle.domain.work.detail import (
     CI_CHECKS_ROW,
     CI_JUDGED_SHA,
@@ -34,9 +35,9 @@ class StepDetail:
         has_run = bool(pr or run.branch)
         names = step_def.detail or default_detail(has_run, step_def.presents)
         spec_run = self._spec_run(run)
-        spec = next(
-            (a.value for a in self._store.item_artifacts(step.item) if a.kind == "filepath"),
-            None,
+        spec = provided_path(
+            self._store.item_artifacts(step.item),
+            self._flow.provided_types(step) or frozenset(),
         )
         ci_sha = self._latest_artifact(step.id, CI_JUDGED_SHA) or (
             self._latest_artifact(step.previous_step, CI_JUDGED_SHA)

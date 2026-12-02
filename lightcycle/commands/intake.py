@@ -385,9 +385,13 @@ def cmd_attach(argv):
         sys.stderr.write("--clear applies only to 'stack', not '%s'\n" % a.type)
         return 1
     if a.type in _REFLECTION_TYPES:
-        ReflectUseCase(container().store, container().fs, _worktrees()).execute(
-            ReflectInput(step=a.id, feedback=value)
-        )
+        try:
+            ReflectUseCase(container().store, container().fs, _worktrees(), _flow()).execute(
+                ReflectInput(step=a.id, feedback=value)
+            )
+        except UseCaseError as e:
+            sys.stderr.write("%s\n" % e)
+            return 1
         return 0
     try:
         result = LinkArtifactUseCase(container().store, container().github, _flow()).execute(

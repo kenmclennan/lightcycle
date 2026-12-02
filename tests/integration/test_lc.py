@@ -242,7 +242,7 @@ def write_workflow_from_steps(root, name="spec-driven"):
     write_workflow(root, metas, name)
 
 
-def write_steps(root, roles=("coder", "reviewer", "pr-watcher", "driver")):
+def write_steps(root, roles=("coder", "reviewer", "pr-watcher", "driver"), provides=None):
     adir = _steps_dir(root)
     adir.mkdir(parents=True, exist_ok=True)
     metas = {}
@@ -263,7 +263,7 @@ def write_steps(root, roles=("coder", "reviewer", "pr-watcher", "driver")):
         fm += ["---", "# %s" % r, "stub"]
         (adir / ("%s.md" % r)).write_text("\n".join(fm) + "\n")
         metas[r] = meta
-    write_workflow(root, metas, entry="build")
+    write_workflow(root, metas, entry="build", provides=provides)
 
 
 _CONTRACT_SPECS = {
@@ -2419,7 +2419,7 @@ class TestNamedRepo(unittest.TestCase):
     def setUpClass(cls):
         cls.projects = tempfile.mkdtemp()
         cls.engine = make_repo(cls.projects, "engine")
-        write_steps(cls.engine)
+        write_steps(cls.engine, provides={"spec"})
         cls.app = make_repo(cls.projects, "app")
 
     def setUp(self):
@@ -3115,6 +3115,7 @@ class TestReflect(unittest.TestCase):
         self.store.update_metadata(
             sid, {"artifacts": [{"type": "spec", "value": spec.name, "kind": "filepath"}]}
         )
+        write_workflow(self.root, {}, provides={"spec"})
         call(_cli_mod.cmd_attach, tid, "feedback", "ok")
         data = json.loads(
             next(a for a in self.store.item_artifacts(tid) if a.type == "reflection").value
@@ -3138,6 +3139,17 @@ class TestReflect(unittest.TestCase):
         rc, out, err = call(_cli_mod.cmd_attach, tid, "feedback", "--file", str(f))
         self.assertEqual(rc, 1)
         self.assertIn(str(f), err)
+        refs = [a for a in self.store.item_artifacts(tid) if a.type == "reflection"]
+        self.assertEqual(refs, [])
+
+    def test_reflect_refuses_an_item_with_no_pinned_workflow(self):
+        sid = self.store.create_item("loose", "a description")
+        tid = self.store.create_step(stage="build", role="agent", item=sid)
+        rc, out, err = call(_cli_mod.cmd_attach, tid, "feedback", "fb")
+        self.assertEqual(rc, 1)
+        self.assertIn(sid, err)
+        self.assertIn("no pinned workflow", err)
+        self.assertIsNotNone(self.store.get_node(tid))
         refs = [a for a in self.store.item_artifacts(tid) if a.type == "reflection"]
         self.assertEqual(refs, [])
 
@@ -3204,14 +3216,14 @@ class TestRetro(unittest.TestCase):
         self.assertIn("duration=unknown", out)
 
     def test_retro_pending_gathers_feedback_across_projects_and_projectless_items(self):
-        saga = self.store.create_item("saga work", "a description")
+        saga = self.store.create_item("saga work", "a description", workflow="lightcycle/spec-driven")
         self.store.complete_node(saga, "merged")
         self.store.add_artifact(saga, "repo", "saga")
         k1 = self.store.create_step(stage="build", role="agent", item=saga)
         self.store.complete_node(k1, "done")
         call(_cli_mod.cmd_attach, k1, "feedback", "saga friction")
 
-        orphan = self.store.create_item("orphan work", "a description")
+        orphan = self.store.create_item("orphan work", "a description", workflow="lightcycle/spec-driven")
         self.store.complete_node(orphan, "merged")
         k2 = self.store.create_step(stage="build", role="agent", item=orphan)
         self.store.complete_node(k2, "done")

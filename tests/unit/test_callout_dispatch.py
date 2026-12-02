@@ -643,6 +643,9 @@ class _DetailFlow:
         from lightcycle.domain.flow.step_def import StepDef
         return Flow({"gate": StepDef(presents="pr", phase="code")})
 
+    def provided_types(self, node):
+        return frozenset()
+
     def phase_for(self, node):
         return None
 

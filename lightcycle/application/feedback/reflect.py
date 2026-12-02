@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from lightcycle.application.errors import UseCaseError
 from lightcycle.domain.feedback import Reflection
+from lightcycle.domain.work.artifact import provided_path
 
 
 @dataclass(frozen=True)
@@ -18,17 +19,27 @@ class ReflectResponse:
 
 
 class ReflectUseCase:
-    def __init__(self, store, fs, worktrees):
+    def __init__(self, store, fs, worktrees, flow):
         self._store = store
         self._fs = fs
         self._worktrees = worktrees
+        self._flow = flow
 
     def _spec_hash(self, tid):
         t = self._store.get_node(tid)
         item = t.item or tid
-        spec = next(
-            (a.value for a in self._store.item_artifacts(item) if a.kind == "filepath"), None
-        )
+        workflow = self._flow.workflow_for(t)
+        if workflow is None:
+            raise UseCaseError(
+                "item %s has no pinned workflow, so its spec cannot be identified" % item
+            )
+        provided = self._flow.provided_types(t)
+        if provided is None:
+            raise UseCaseError(
+                "item %s's workflow %s could not be loaded, so its spec cannot be identified"
+                % (item, workflow)
+            )
+        spec = provided_path(self._store.item_artifacts(item), provided)
         if spec is None:
             return "unknown"
         path = spec
