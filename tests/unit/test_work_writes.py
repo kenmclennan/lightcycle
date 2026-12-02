@@ -240,6 +240,49 @@ class TestLinkArtifact(unittest.TestCase):
         arts = [a for a in s.item_artifacts(step) if a.type == "deferred-findings"]
         self.assertEqual(len(arts), 1)
 
+    def test_a_text_artifact_on_an_unknown_id_is_refused_naming_it(self):
+        for unknown in ("TST-9", "TST-9.1"):
+            with self.subTest(unknown=unknown):
+                s = FakeStore()
+
+                with self.assertRaises(UseCaseError) as caught:
+                    LinkArtifactUseCase(s, FakeGitHub(), flow=None).execute(
+                        LinkArtifactInput(item=unknown, atype="brief", value="x")
+                    )
+
+                self.assertEqual(str(caught.exception), "unknown node '%s'" % unknown)
+
+    def test_a_replace_on_an_unknown_id_is_refused(self):
+        s = FakeStore()
+
+        with self.assertRaises(UseCaseError) as caught:
+            LinkArtifactUseCase(s, FakeGitHub(), flow=None).execute(
+                LinkArtifactInput(item="TST-9", atype="brief", value="x", replace=True)
+            )
+
+        self.assertEqual(str(caught.exception), "unknown node 'TST-9'")
+
+    def test_a_repo_on_an_unknown_id_is_refused(self):
+        s = FakeStore()
+
+        with self.assertRaises(UseCaseError) as caught:
+            LinkArtifactUseCase(s, FakeGitHub(), flow=None).execute(
+                LinkArtifactInput(item="TST-9", atype="repo", value="widget")
+            )
+
+        self.assertEqual(str(caught.exception), "unknown node 'TST-9'")
+
+    def test_an_unknown_id_is_refused_while_a_known_item_still_attaches(self):
+        s = FakeStore()
+        item = s.create_item("st", "a description")
+        use_case = LinkArtifactUseCase(s, FakeGitHub(), flow=None)
+
+        use_case.execute(LinkArtifactInput(item=item, atype="brief", value="x"))
+        with self.assertRaises(UseCaseError):
+            use_case.execute(LinkArtifactInput(item="TST-9", atype="brief", value="y"))
+
+        self.assertEqual([(a.type, a.value) for a in s.item_artifacts(item)], [("brief", "x")])
+
     def test_appends_artifact(self):
         s = FakeStore()
         sid = s.create_item("st", "a description")

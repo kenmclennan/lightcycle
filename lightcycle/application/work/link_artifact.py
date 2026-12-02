@@ -71,6 +71,8 @@ class LinkArtifactUseCase:
         if input.atype == REWORK_DECISION:
             self._record_rework_decision(input)
             return
+        if self._store.type_of(input.item) is None:
+            raise UseCaseError("unknown node '%s'" % input.item)
         if input.replace:
             self._store.replace_artifact(
                 input.item, input.atype, input.value, input.label,
