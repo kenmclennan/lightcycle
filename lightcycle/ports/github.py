@@ -57,6 +57,14 @@ class CheckRun:
 
 
 @dataclass(frozen=True)
+class WorkflowRun:
+    name: str
+    workflow_file: str
+    status: str
+    url: str = ""
+
+
+@dataclass(frozen=True)
 class WorkflowFile:
     name: str
     text: Optional[str]
@@ -177,6 +185,10 @@ class GitHubEventsPort(ABC):
 
     @abstractmethod
     def workflow_runs(self, pr: str, sha: str) -> Union[int, ReadFailure]:
+        pass
+
+    @abstractmethod
+    def pr_workflow_runs(self, pr: str, sha: str) -> Union[Tuple[WorkflowRun, ...], ReadFailure]:
         pass
 
     @abstractmethod

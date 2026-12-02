@@ -292,6 +292,9 @@ class ScriptedGitHub(GitHubEventsPort):
     def workflow_runs(self, pr, sha):
         return 0
 
+    def pr_workflow_runs(self, pr, sha):
+        return ()
+
     def pr_sync_state(self, pr):
         hit = pr in self._conflicted
         self._conflicted.discard(pr)

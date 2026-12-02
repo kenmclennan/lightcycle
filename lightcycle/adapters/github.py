@@ -10,7 +10,7 @@ from typing import Optional, Tuple, Union
 from lightcycle.adapters.process_group import run_in_group
 from lightcycle.ports.github import (
     CheckRun, Comment, GitHubEventsPort, ListedPr, PrSync, PrView, RateLimit, ReadFailure, Review,
-    StackLayer, WorkflowFile,
+    StackLayer, WorkflowFile, WorkflowRun,
 )
 
 _PR_URL_RE = re.compile(r"https://github\.com/([^/]+)/([^/]+)/pull/(\d+)")
@@ -692,6 +692,31 @@ class GitHubEventsAdapter(GitHubEventsPort):
             except ValueError:
                 return ReadFailure(-1, "could not parse gh api total_count for workflow runs")
         return total
+
+    def pr_workflow_runs(self, pr: str, sha: str) -> Union[Tuple[WorkflowRun, ...], ReadFailure]:
+        parts = _repo_parts(pr)
+        if not parts:
+            return ReadFailure(-1, "pr is not a parseable GitHub PR URL: %r" % pr)
+        owner, repo, _number = parts
+        listed = []
+        for event in ("pull_request", "pull_request_target"):
+            rows = self._gh_api_lines(
+                "repos/%s/%s/actions/runs?head_sha=%s&event=%s&per_page=100" % (owner, repo, sha, event),
+                ".workflow_runs[] | {name, path, status, url: .html_url}",
+                paginate=True,
+            )
+            if isinstance(rows, ReadFailure):
+                return rows
+            for r in rows:
+                if not isinstance(r, dict):
+                    continue
+                listed.append(WorkflowRun(
+                    name=r.get("name") or "",
+                    workflow_file=os.path.basename(r.get("path") or ""),
+                    status=r.get("status") or "",
+                    url=r.get("url") or "",
+                ))
+        return tuple(listed)
 
     def reviews(self, pr: str, since: float):
         parts = _repo_parts(pr)

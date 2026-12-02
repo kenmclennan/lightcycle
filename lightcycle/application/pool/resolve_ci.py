@@ -16,7 +16,7 @@ from lightcycle.application.work.close_item import (
 from lightcycle.domain.pool import stack_shape
 from lightcycle.domain.pool import (
     MISSING_STATUS, cancelled_check, check_label, ci_outcome, failing_checks, judged_checks, pr_workflows_expected, status_mismatch,
-    timed_out_check, unrun_checks,
+    timed_out_check, unfinished_runs, unrun_checks,
 )
 from lightcycle.domain.pool.sleep import awake_elapsed
 from lightcycle.domain.work import State
@@ -72,6 +72,12 @@ class _Verdict:
     base: str
     unrun: tuple = ()
     sleeps: tuple = ()
+    unfinished: tuple = ()
+
+
+def _run_label(run):
+    url = " %s" % run.url if run.url else ""
+    return "%s (%s, %s)%s" % (run.name, run.workflow_file, run.status, url)
 
 
 def _reason(call, failure):
@@ -109,6 +115,7 @@ class ResolveCiUseCase:
         self._cancel_parked = {}
         self._lagging = {}
         self._expected = {}
+        self._unfinished_since = {}
         self._stack_expected = {}
         self._retarget_since = {}
         self._gate_hold = GateHold(store)
@@ -232,6 +239,26 @@ class ResolveCiUseCase:
             tried="Listed workflow runs for the head on every poll for %ds." % elapsed,
         ))
 
+    def _park_unfinished(self, step, where, sha, window, runs, elapsed):
+        labels = ", ".join(_run_label(r) for r in runs)
+        ParkStepUseCase(self._store).execute(ParkInput(
+            step=step.id,
+            observation=(
+                "Every reported check passed on %s, but workflow run(s) %s had not finished within "
+                "%ds (ci-start-window-seconds), %s."
+            ) % (sha, labels, window, where),
+            decision=(
+                "Open each run on the PR's Actions tab and find out why it has not started or "
+                "finished (a saturated or offline runner pool leaves a run queued with no jobs). "
+                "Re-run or cancel it, then unblock this step; unblocking restarts the wait for a "
+                "fresh window."
+            ),
+            tried=(
+                "Listed the head's pull_request and pull_request_target workflow runs on every "
+                "poll for %ds." % elapsed
+            ),
+        ))
+
     def _park_cancelled(self, step, where, sha, check):
         url = " (%s)" % check.url if check.url else ""
         ParkStepUseCase(self._store).execute(ParkInput(
@@ -349,10 +376,38 @@ class ResolveCiUseCase:
             quiet_wait=self._ci_no_workflows_wait_seconds(),
         )
         outcome = self._hold_stale_cancel(key, sha, outcome, judged, now, ceiling, since, ctx)
+        pending_runs = ()
+        if outcome == "success" and judged and required is None:
+            listed = self._github.pr_workflow_runs(pr_value, sha)
+            if isinstance(listed, ReadFailure):
+                self._note_unread(
+                    step, _reason("workflow-run-list", listed), listed, ctx.still_unread, ctx.ci_unread, key)
+                return None
+            pending_runs = unfinished_runs(listed)
+            outcome = self._hold_unfinished(step, pr_value, key, sha, pending_runs, now, ctx, outcome)
         return _Verdict(
             pr_value, key, sha, outcome, checks, judged, required, since, now, runs, expectation,
-            base, sleeps=ctx.sleeps,
+            base, sleeps=ctx.sleeps, unfinished=pending_runs,
         )
+
+    def _hold_unfinished(self, step, pr_value, key, sha, pending_runs, now, ctx, outcome):
+        if not pending_runs:
+            self._unfinished_since.pop(key, None)
+            return outcome
+        held = self._unfinished_since.get(key)
+        if held is None or held[0] != sha:
+            held = (sha, now)
+            self._unfinished_since[key] = held
+            self._store.note_condition(
+                step.id,
+                "poll-ci is holding CI for %s: every reported check passed on %s, but workflow "
+                "run(s) %s have not finished"
+                % (pr_value, sha, ", ".join(_run_label(r) for r in pending_runs)),
+            )
+        window = self._ci_start_window_seconds()
+        if window is not None and awake_elapsed(held[1], now, ctx.sleeps) > window:
+            return "stalled"
+        return "pending"
 
     def _hold_stale_cancel(self, key, sha, outcome, judged, now, ceiling, since, ctx):
         entry = self._cancel_parked.get(key)
@@ -377,12 +432,20 @@ class ResolveCiUseCase:
         if v.outcome == "stalled":
             if not self._head_still(v):
                 return False
-            self._park_stalled(
-                step, where, v.sha, self._ci_start_window_seconds(), v.base, v.expectation,
-                int(awake_elapsed(v.since, v.now, v.sleeps)),
-            )
+            if v.unfinished:
+                start = self._unfinished_since.get(v.key, (v.sha, v.now))[1]
+                self._park_unfinished(
+                    step, where, v.sha, self._ci_start_window_seconds(), v.unfinished,
+                    int(awake_elapsed(start, v.now, v.sleeps)),
+                )
+            else:
+                self._park_stalled(
+                    step, where, v.sha, self._ci_start_window_seconds(), v.base, v.expectation,
+                    int(awake_elapsed(v.since, v.now, v.sleeps)),
+                )
             self._first_judged.pop(v.key, None)
             self._expected.pop(v.key, None)
+            self._unfinished_since.pop(v.key, None)
             return True
         if not self._head_still(v):
             return False
@@ -894,6 +957,8 @@ class ResolveCiUseCase:
             del self._lagging[key]
         for key in [k for k in self._expected if k not in ctx.seen]:
             del self._expected[key]
+        for key in [k for k in self._unfinished_since if k not in ctx.seen]:
+            del self._unfinished_since[key]
         for key in [k for k in self._stack_expected if k not in ctx.seen]:
             del self._stack_expected[key]
         for key in list(self._cancel_parked):

@@ -1,7 +1,7 @@
 import unittest
 
-from lightcycle.domain.pool import cancelled_check, check_label, ci_outcome, failing_checks, judged_checks, running_check_under_ceiling, timed_out_check, unrun_checks
-from lightcycle.ports.github import CheckRun
+from lightcycle.domain.pool import cancelled_check, check_label, ci_outcome, failing_checks, judged_checks, running_check_under_ceiling, timed_out_check, unfinished_runs, unrun_checks
+from lightcycle.ports.github import CheckRun, WorkflowRun
 
 
 def _run(name="build", status="completed", conclusion="success", started_at=0.0, completed_at=0.0):
@@ -359,3 +359,14 @@ class TestAwakeTime(unittest.TestCase):
         self.assertEqual(ci_outcome((), now=5000.0, **kwargs), "success")
         self.assertEqual(
             ci_outcome((), now=5000.0, sleeps=((1000.0, 4990.0),), **kwargs), "pending")
+
+
+class TestUnfinishedRuns(unittest.TestCase):
+    def test_keeps_every_status_but_completed(self):
+        statuses = ("queued", "pending", "waiting", "requested", "in_progress", "", "completed")
+        runs = tuple(WorkflowRun("w%d" % i, "w%d.yml" % i, status) for i, status in enumerate(statuses))
+
+        self.assertEqual(unfinished_runs(runs), runs[:-1])
+
+    def test_no_runs_is_empty(self):
+        self.assertEqual(unfinished_runs(()), ())
