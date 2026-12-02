@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from lightcycle.adapters.github import GitHubEventsAdapter
 from lightcycle.ports.github import (
-    CheckRun, PrSync, RateLimit, ReadFailure, StackLayer, WorkflowFile,
+    CheckRun, PrSync, RateLimit, ReadFailure, StackLayer, WorkflowFile, WorkflowRun,
 )
 
 _PR = "https://github.com/x/y/pull/7"
@@ -2013,6 +2013,39 @@ class TestWorkflowRuns(unittest.TestCase):
         with patch("lightcycle.adapters.github.run_in_group", return_value=_proc("", 1, "boom")):
             result = GitHubEventsAdapter().workflow_runs(_PR, "sha1")
         self.assertEqual(result, ReadFailure(1, "boom"))
+
+
+class TestPrWorkflowRuns(unittest.TestCase):
+    def test_lists_the_runs_of_both_pull_request_events(self):
+        rows = [
+            _proc(json.dumps({"name": "check", "path": ".github/workflows/check.yml", "status": "queued", "url": "u1"}) + "\n"),
+            _proc(json.dumps({"name": "t", "path": ".github/workflows/t.yml", "status": "completed", "url": "u2"}) + "\n"),
+        ]
+        with patch("lightcycle.adapters.github.run_in_group", side_effect=rows) as run:
+            result = GitHubEventsAdapter().pr_workflow_runs(_PR, "sha1")
+
+        self.assertEqual(result, (
+            WorkflowRun("check", "check.yml", "queued", "u1"),
+            WorkflowRun("t", "t.yml", "completed", "u2"),
+        ))
+        argvs = [c.args[0] for c in run.call_args_list]
+        self.assertIn("head_sha=sha1&event=pull_request&per_page=100", " ".join(argvs[0]))
+        self.assertIn("head_sha=sha1&event=pull_request_target&per_page=100", " ".join(argvs[1]))
+        for argv in argvs:
+            self.assertIn("--paginate", argv)
+
+    def test_a_failed_call_is_a_read_failure(self):
+        with patch("lightcycle.adapters.github.run_in_group", return_value=_proc("", 1, "boom")):
+            result = GitHubEventsAdapter().pr_workflow_runs(_PR, "sha1")
+
+        self.assertEqual(result, ReadFailure(1, "boom"))
+
+    def test_a_missing_status_reads_as_unfinished(self):
+        row = _proc(json.dumps({"name": "check", "path": ".github/workflows/check.yml", "url": "u1"}) + "\n")
+        with patch("lightcycle.adapters.github.run_in_group", side_effect=[row, _proc("")]):
+            result = GitHubEventsAdapter().pr_workflow_runs(_PR, "sha1")
+
+        self.assertEqual(result, (WorkflowRun("check", "check.yml", "", "u1"),))
 
 
 _STACK_URL = "https://github.com/acme/widget/stack/3"

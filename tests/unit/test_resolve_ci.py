@@ -1179,6 +1179,24 @@ class TestResolveCiNotRunLayers(unittest.TestCase):
 
 
 class TestResolveCiOverAStack(unittest.TestCase):
+    def test_an_unfinished_run_on_one_layer_holds_the_stack(self):
+        from lightcycle.ports.github import WorkflowRun
+
+        rig = _StackedCiRig(checks={n: [_check("build", "success")] for n in (1, 2, 3)})
+        layer2 = rig.layers[1]
+        key = (layer2.url, layer2.head_sha)
+        rig.github._pr_runs_by_sha[key] = (WorkflowRun("check", "check.yml", "queued", "https://x/runs/1"),)
+
+        rig.uc.execute()
+
+        self.assertNotEqual(rig.node().state, State.DONE)
+        self.assertEqual(rig.artifacts("ci-judged-layers"), [])
+
+        rig.github._pr_runs_by_sha[key] = (WorkflowRun("check", "check.yml", "completed", "https://x/runs/1"),)
+        rig.uc.execute()
+
+        self.assertEqual(rig.node().outcome, "succeeded")
+
     def test_every_layer_green_completes_success_listing_each_layer(self):
         rig = _StackedCiRig(checks={n: [_check("build", "success")] for n in (1, 2, 3)})
 
@@ -2288,6 +2306,23 @@ class _GateRig(_StackedCiRig):
 
 
 class TestResolveCiStackGate(unittest.TestCase):
+    def test_an_unfinished_run_after_a_retarget_holds_the_gate_quietly(self):
+        from lightcycle.ports.github import WorkflowRun
+
+        rig = _GateRig(count=2, merged=(1,), checks={2: [_check("build", "success")]}, judged=2)
+        layer2 = rig.layers[1]
+        rig.github._pr_runs_by_sha[(layer2.url, layer2.head_sha)] = (
+            WorkflowRun("check", "check.yml", "queued", "https://x/runs/1"),)
+
+        rig.uc.execute()
+
+        node = rig.gate_node()
+        self.assertEqual(rig.gate_values("merge-next"), [])
+        self.assertEqual(rig.gate_values("layer-ci-merged"), [])
+        self.assertIsNone(node.park.reason)
+        self.assertNotEqual(node.state, State.DONE)
+        self.assertEqual(rig.github.calls.count(("pr_workflow_runs", layer2.url, layer2.head_sha)), 1)
+
     def test_a_dissolved_stack_at_the_gate_parks_the_gate(self):
         from tests.support.stacked import STACK_URL
 

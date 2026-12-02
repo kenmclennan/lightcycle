@@ -132,3 +132,7 @@ def failing_checks(checks):
 
 def cancelled_check(checks):
     return next((c for c in checks if c.conclusion == _CANCELLED), None)
+
+
+def unfinished_runs(runs):
+    return tuple(r for r in runs if r.status != "completed")

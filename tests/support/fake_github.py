@@ -9,7 +9,8 @@ class FakeGitHub(GitHubEventsPort):
                  behind_prs=(), strict_bases=(), base_keys=None, login="operator",
                  updated_ats=None, failing_prs=(), required_by_base=None,
                  update_pushed_at=None, workflows_by_sha=None, runs_by_sha=None, stacks=None,
-                 signatures=None, files_by_pr=None, lagging_prs=(), branch_shas=None, draft_prs=()):
+                 signatures=None, files_by_pr=None, lagging_prs=(), branch_shas=None, draft_prs=(),
+                 pr_runs_by_sha=None):
         self._login = login
         self._stacks = dict(stacks or {})
         self._signatures = dict(signatures or {})
@@ -31,6 +32,7 @@ class FakeGitHub(GitHubEventsPort):
         self._check_runs_by_sha = check_runs_by_sha or {}
         self._workflows_by_sha = workflows_by_sha or {}
         self._runs_by_sha = runs_by_sha or {}
+        self._pr_runs_by_sha = dict(pr_runs_by_sha or {})
         self._failing_calls = set(failing_calls)
         self._failing_prs = set(failing_prs)
         self._issue_states = issue_states or {}
@@ -248,6 +250,12 @@ class FakeGitHub(GitHubEventsPort):
         if "workflow_runs" in self._failing_calls:
             return ReadFailure(1, "boom")
         return self._runs_by_sha.get((pr, sha), 0)
+
+    def pr_workflow_runs(self, pr, sha):
+        self._record("pr_workflow_runs", pr, sha)
+        if "pr_workflow_runs" in self._failing_calls:
+            return ReadFailure(1, "boom")
+        return tuple(self._pr_runs_by_sha.get((pr, sha), ()))
 
     def pr_sync_state(self, pr):
         self.sync_calls.append(pr)

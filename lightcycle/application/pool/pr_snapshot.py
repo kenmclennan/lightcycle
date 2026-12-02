@@ -187,6 +187,9 @@ class PrSnapshot(GitHubEventsPort):
     def workflow_runs(self, pr, sha):
         return self._github.workflow_runs(pr, sha)
 
+    def pr_workflow_runs(self, pr, sha):
+        return self._github.pr_workflow_runs(pr, sha)
+
     def issue_state(self, url):
         return self._github.issue_state(url)
 
