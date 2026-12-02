@@ -20,6 +20,9 @@ class PhasedFlow:
     def flow_for(self, node):
         return self._flow
 
+    def provided_types(self, node):
+        return frozenset()
+
     def phase_for(self, node):
         return self._phases.get(node.stage)
 

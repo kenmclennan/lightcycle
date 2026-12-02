@@ -180,6 +180,12 @@ class FlowService:
                 self._graph_for_cache[selection] = None
         return self._graph_for_cache[selection]
 
+    def provided_types(self, node):
+        if self.workflow_for(node) is None:
+            return None
+        graph = self.graph_for(node)
+        return graph.provides if graph is not None else None
+
     def flow_for(self, node):
         selection = self.workflow_for(node)
         if selection not in self._flow_for_cache:

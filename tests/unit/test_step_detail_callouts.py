@@ -14,6 +14,9 @@ class _Flow:
     def flow_for(self, node):
         return Flow({"gate": StepDef(presents="pr", detail=("outcome", "report"), phase="code")})
 
+    def provided_types(self, node):
+        return frozenset()
+
     def phase_for(self, node):
         return None
 

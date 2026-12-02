@@ -13,6 +13,12 @@ def default_kind_for(atype: str, context_types=frozenset()) -> str:
     return _KIND_DEFAULTS.get(atype, "text")
 
 
+def provided_path(artifacts, provided_types):
+    return next(
+        (a.value for a in artifacts if a.kind == "filepath" and a.type in provided_types), None
+    )
+
+
 def type_label(artifact) -> str:
     return "%s (%s)" % (artifact.type, artifact.label) if artifact.label else artifact.type
 

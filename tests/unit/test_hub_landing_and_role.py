@@ -26,6 +26,9 @@ class _FlowStub:
     def workflow_for(self, node):
         return "w"
 
+    def provided_types(self, node):
+        return frozenset()
+
     def phase_for(self, node):
         return None
 

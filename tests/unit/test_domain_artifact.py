@@ -1,6 +1,7 @@
 import unittest
 
 from lightcycle.domain.work import Artifact, default_kind_for, type_label
+from lightcycle.domain.work.artifact import provided_path
 
 
 class TestArtifact(unittest.TestCase):
@@ -65,3 +66,20 @@ class TestTypeLabel(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestProvidedPath(unittest.TestCase):
+    def test_a_filepath_of_a_type_not_provided_is_skipped(self):
+        artifacts = [
+            Artifact(type="brief", value="x-brief.md", kind="filepath"),
+            Artifact(type="spec", value="x.md", kind="filepath"),
+        ]
+        self.assertEqual(provided_path(artifacts, {"spec"}), "x.md")
+
+    def test_a_provided_type_of_text_kind_is_not_a_path(self):
+        artifacts = [Artifact(type="spec", value="x.md", kind="text")]
+        self.assertIsNone(provided_path(artifacts, {"spec"}))
+
+    def test_nothing_provided_matches_nothing(self):
+        artifacts = [Artifact(type="spec", value="x.md", kind="filepath")]
+        self.assertIsNone(provided_path(artifacts, frozenset()))

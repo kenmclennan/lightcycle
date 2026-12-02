@@ -18,6 +18,9 @@ class FlowStub:
     def flow_for(self, node):
         return self._flow
 
+    def provided_types(self, node):
+        return frozenset({"spec"})
+
     def phase_for(self, node):
         return self._phase
 
@@ -82,6 +85,13 @@ class TestLeadingRunRows(unittest.TestCase):
         store.add_artifact(item, "spec", "lightcycle/x.md")
         entries = resolve(store, step, flow)
         self.assertEqual(keys(entries)[3], "spec")
+        self.assertEqual(values(entries)["spec"], "lightcycle/x.md")
+
+    def test_a_brief_attached_before_the_spec_is_not_the_spec_row(self):
+        store, item, step, flow = build()
+        store.add_artifact(item, "brief", "lightcycle/x-brief.md", kind="filepath")
+        store.add_artifact(item, "spec", "lightcycle/x.md", kind="filepath")
+        entries = resolve(store, step, flow)
         self.assertEqual(values(entries)["spec"], "lightcycle/x.md")
 
     def test_a_ci_judged_sha_on_the_step_adds_the_checks_url(self):

@@ -14,6 +14,7 @@ from lightcycle.application.work.step_inputs import StepInputs
 from lightcycle.config import ConfigError
 from lightcycle.domain.contracts import StepContract
 from lightcycle.domain.work import NodeView, State
+from lightcycle.domain.work.artifact import provided_path
 from lightcycle.domain.workflows.identity import parse_pin
 from lightcycle.domain.workflows.lifecycle import declared_config_values, parse_lifecycle
 from lightcycle.ports.store import ProjectResolutionError
@@ -240,7 +241,7 @@ class ClaimStepUseCase:
         branch = self._worktrees.item_branch(t)
         if not self._workspace_agrees(t, ws, branch):
             return None
-        spec = next((a.value for a in view.item_artifacts if a.kind == "filepath"), None)
+        spec = provided_path(view.item_artifacts, self._flow.provided_types(t) or frozenset())
         spec_path = None
         if spec:
             self._worktrees.sync_context()

@@ -22,7 +22,7 @@ from lightcycle.application.feedback.retro_scope import (
 from lightcycle.application.services.flow import FlowService
 from lightcycle.application.work.pending_reflections import pending_reflection_count
 from lightcycle.domain.feedback import UNLABELED_MODEL, Reflection
-from tests.support.fake_fs import FakeFs
+from tests.support.fake_fs import FakeFs, graph_text_from_metas
 from tests.support.fake_store import FakeStore
 from tests.support.step_factory import create_owned_step
 
@@ -42,6 +42,32 @@ class FakeWorktrees:
 
 def _flow(store):
     return FlowService(FakeFs(_METAS), store)
+
+
+class _RefCfg:
+    def default_origin(self):
+        return "lightcycle"
+
+
+class _WFSource:
+    def __init__(self, names, sha="abc"):
+        self._names = names
+        self._sha = sha
+
+    def current_sha(self, origin):
+        return self._sha
+
+    def workflow_names(self, origin, sha):
+        return list(self._names)
+
+    def pinned_bundle(self, origin, sha):
+        return "/bundle"
+
+
+def _spec_flow(store):
+    return FlowService(
+        FakeFs(_METAS, workflow=graph_text_from_metas(_METAS, provides={"spec"})), store
+    )
 
 
 def _add_reflection(store, node_id, feedback):
@@ -113,11 +139,11 @@ class TestRetroLayerFigures(unittest.TestCase):
 class TestReflect(unittest.TestCase):
     def test_records_reflection_on_the_task_with_spec_hash(self):
         s = FakeStore()
-        item = s.create_item("st", "a description")
+        item = s.create_item("st", "a description", workflow="w")
         s.add_artifact(item, "spec", "/specs/x.md")
         k = s.create_step(stage="build", role="agent", item=item)
         fs = FakeFs(files={"/specs/x.md": b"spec body"})
-        resp = ReflectUseCase(s, fs, FakeWorktrees()).execute(
+        resp = ReflectUseCase(s, fs, FakeWorktrees(), _spec_flow(s)).execute(
             ReflectInput(step=k, feedback="went well")
         )
         self.assertEqual(resp.reflection.step, k)
@@ -128,27 +154,33 @@ class TestReflect(unittest.TestCase):
 
     def test_unknown_spec_hash_when_no_spec(self):
         s = FakeStore()
-        k = create_owned_step(s, "loose step", role="human")
-        ReflectUseCase(s, FakeFs(), FakeWorktrees()).execute(ReflectInput(step=k, feedback="fb"))
+        item = s.create_item("st", "a description", workflow="w")
+        k = s.create_step(stage="build", role="human", item=item)
+        ReflectUseCase(s, FakeFs(), FakeWorktrees(), _spec_flow(s)).execute(
+            ReflectInput(step=k, feedback="fb")
+        )
         refl = json.loads(s.item_artifacts(k)[0].value)
         self.assertEqual(refl["spec_hash"], "unknown")
 
     def test_reflection_artifact_is_internal(self):
         s = FakeStore()
-        k = create_owned_step(s, "loose step", role="human")
-        ReflectUseCase(s, FakeFs(), FakeWorktrees()).execute(ReflectInput(step=k, feedback="fb"))
+        item = s.create_item("st", "a description", workflow="w")
+        k = s.create_step(stage="build", role="human", item=item)
+        ReflectUseCase(s, FakeFs(), FakeWorktrees(), _spec_flow(s)).execute(
+            ReflectInput(step=k, feedback="fb")
+        )
         arts = [a for a in s.item_artifacts(k) if a.type == "reflection"]
         self.assertTrue(arts[0].internal)
 
     def test_relative_spec_path_resolves_against_specs_path(self):
         s = FakeStore()
-        item = s.create_item("st", "a description")
+        item = s.create_item("st", "a description", workflow="w")
         s.add_artifact(item, "spec", "lightcycle/x.md")
         k = s.create_step(stage="build", role="agent", item=item)
         fs = FakeFs(files={"/specs-root/lightcycle/x.md": b"spec body"})
-        resp = ReflectUseCase(s, fs, FakeWorktrees(specs_path="/specs-root")).execute(
-            ReflectInput(step=k, feedback="went well")
-        )
+        resp = ReflectUseCase(
+            s, fs, FakeWorktrees(specs_path="/specs-root"), _spec_flow(s)
+        ).execute(ReflectInput(step=k, feedback="went well"))
         refl = json.loads(s.item_artifacts(k)[0].value)
         self.assertNotEqual(refl["spec_hash"], "unknown")
         self.assertEqual(refl["spec_hash"], Reflection.spec_hash_of(b"spec body"))
@@ -156,16 +188,53 @@ class TestReflect(unittest.TestCase):
 
     def test_specs_path_resolution_failure_falls_back_to_unknown(self):
         s = FakeStore()
-        item = s.create_item("st", "a description")
+        item = s.create_item("st", "a description", workflow="w")
         s.add_artifact(item, "spec", "lightcycle/x.md")
         k = s.create_step(stage="build", role="agent", item=item)
         worktrees = FakeWorktrees(specs_path_error=UseCaseError("not registered"))
-        resp = ReflectUseCase(s, FakeFs(), worktrees).execute(
+        resp = ReflectUseCase(s, FakeFs(), worktrees, _spec_flow(s)).execute(
             ReflectInput(step=k, feedback="fb")
         )
         refl = json.loads(s.item_artifacts(k)[0].value)
         self.assertEqual(refl["spec_hash"], "unknown")
         self.assertEqual(resp.reflection.spec_hash, "unknown")
+
+    def test_a_brief_attached_before_the_spec_is_not_hashed_as_the_spec(self):
+        s = FakeStore()
+        item = s.create_item("st", "a description", workflow="w")
+        s.add_artifact(item, "brief", "/specs/x-brief.md", kind="filepath")
+        s.add_artifact(item, "spec", "/specs/x.md", kind="filepath")
+        k = s.create_step(stage="build", role="agent", item=item)
+        fs = FakeFs(files={"/specs/x-brief.md": b"brief body", "/specs/x.md": b"spec body"})
+        resp = ReflectUseCase(s, fs, FakeWorktrees(), _spec_flow(s)).execute(
+            ReflectInput(step=k, feedback="fb")
+        )
+        self.assertEqual(resp.reflection.spec_hash, Reflection.spec_hash_of(b"spec body"))
+
+    def test_refuses_an_item_with_no_pinned_workflow(self):
+        s = FakeStore()
+        k = create_owned_step(s, "loose step", role="human")
+        with self.assertRaises(UseCaseError):
+            ReflectUseCase(s, FakeFs(), FakeWorktrees(), _spec_flow(s)).execute(
+                ReflectInput(step=k, feedback="fb")
+            )
+        self.assertIsNotNone(s.get_node(k))
+        self.assertEqual([a for a in s.item_artifacts(k) if a.type == "reflection"], [])
+
+    def test_refuses_an_item_whose_workflow_cannot_be_loaded(self):
+        s = FakeStore()
+        item = s.create_item("st", "a description", workflow="ghost/whatever")
+        k = s.create_step(stage="build", role="agent", item=item)
+        flow = FlowService(
+            FakeFs(_METAS), s, config=_RefCfg(), workflow_source=_WFSource(["a"], sha=None)
+        )
+        with self.assertRaises(UseCaseError) as caught:
+            ReflectUseCase(s, FakeFs(), FakeWorktrees(), flow).execute(
+                ReflectInput(step=k, feedback="fb")
+            )
+        self.assertIn("ghost/whatever", str(caught.exception))
+        self.assertIsNotNone(s.get_node(k))
+        self.assertEqual([a for a in s.item_artifacts(k) if a.type == "reflection"], [])
 
 
 class TestRetroItemScope(unittest.TestCase):
