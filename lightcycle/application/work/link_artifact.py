@@ -315,7 +315,10 @@ class LinkArtifactUseCase:
         return None
 
     def _refuse_context_artifact_on_step(self, input):
-        if self._store.type_of(input.item) != "step":
+        node_type = self._store.type_of(input.item)
+        if node_type is None:
+            raise UseCaseError("unknown node '%s'" % input.item)
+        if node_type != "step":
             return
         item = self._store.get_node(input.item).item
         raise UseCaseError(

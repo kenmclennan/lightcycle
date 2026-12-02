@@ -369,6 +369,22 @@ class StoreContractBase:
         with self.assertRaises(NodeNotFoundError):
             s.note_condition("does-not-exist", "gh read failed")
 
+    def test_get_node_on_an_unknown_id_names_it_a_node(self):
+        s = self.make_store()
+        for unknown in ("TST-9", "TST-9.1"):
+            with self.subTest(unknown=unknown):
+                with self.assertRaises(NodeNotFoundError) as caught:
+                    s.get_node(unknown)
+
+                self.assertEqual(str(caught.exception), "unknown node '%s'" % unknown)
+
+    def test_get_item_on_an_unknown_id_still_names_it_an_item(self):
+        s = self.make_store()
+        with self.assertRaises(NodeNotFoundError) as caught:
+            s.get_item("TST-9")
+
+        self.assertEqual(str(caught.exception), "unknown item 'TST-9'")
+
     def test_task_without_deps_is_ready(self):
         s = self.make_store()
         tid = self._step(s, "t", role="agent")

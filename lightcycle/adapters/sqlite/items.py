@@ -146,7 +146,10 @@ class ItemsAggregate:
         rows = self._select_steps("id = ?", (tid,))
         if rows:
             return rows[0]
-        return self.get_item(tid)
+        try:
+            return self.get_item(tid)
+        except NodeNotFoundError:
+            raise NodeNotFoundError("unknown node '%s'" % tid) from None
 
     def find_node(self, tid):
         try:
