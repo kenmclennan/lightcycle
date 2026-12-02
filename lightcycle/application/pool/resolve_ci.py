@@ -467,22 +467,22 @@ class ResolveCiUseCase:
 
     def _finish_stacked(self, step, sd, labelled, ci_resolved):
         verdicts = [v for _, v in labelled if v is not None]
-        for name, v in labelled:
-            if v is None:
-                continue
-            where = "%s (PR %s)" % (name, v.pr)
-            if v.outcome in ("failure", "timeout") and sd.ci_failure:
-                if not self._head_still(v):
-                    return
-                self._record_judged(step, verdicts)
-                note = (self._failure_note(v, where) if v.outcome == "failure"
-                        else self._timeout_note(v, where))
-                if self._already_closed(step):
-                    return
-                self._complete.execute(
-                    CompleteInput(step=step.id, outcome=sd.ci_failure, note=note))
-                ci_resolved.append(step.item)
+        red = [(name, v) for name, v in labelled
+               if v is not None and v.outcome in ("failure", "timeout")]
+        if red and sd.ci_failure:
+            if not all(self._head_still(v) for _, v in red):
                 return
+            self._record_judged(step, verdicts)
+            note = " ".join(
+                self._failure_note(v, "%s (PR %s)" % (name, v.pr)) if v.outcome == "failure"
+                else self._timeout_note(v, "%s (PR %s)" % (name, v.pr))
+                for name, v in red)
+            if self._already_closed(step):
+                return
+            self._complete.execute(
+                CompleteInput(step=step.id, outcome=sd.ci_failure, note=note))
+            ci_resolved.append(step.item)
+            return
         for name, v in labelled:
             if v is not None and v.outcome in ("cancelled", "stalled"):
                 self._park_for(step, v, "%s (PR %s)" % (name, v.pr))
