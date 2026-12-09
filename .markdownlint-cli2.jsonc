@@ -5,5 +5,10 @@
     "MD049": { "style": "underscore" },
     "MD060": false
   },
-  "ignores": ["**/.worktrees/**", "**/node_modules/**"]
+  "ignores": [
+    "**/.worktrees/**",
+    "**/node_modules/**",
+    // Include snippets pulled into other prompts; they open without a heading, so MD041 cannot apply.
+    "lightcycle/prompts/fragments/**"
+  ]
 }
