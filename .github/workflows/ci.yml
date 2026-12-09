@@ -41,7 +41,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: npx --yes prettier --check --prose-wrap=never $(git ls-files '*.md')
-      - run: npx --yes markdownlint-cli2 README.md METHODOLOGY.md 'docs/**/*.md'
+      - run: git ls-files -z '*.md' | xargs -0 npx --yes markdownlint-cli2
 
   unit-feature:
     runs-on: ubuntu-latest
