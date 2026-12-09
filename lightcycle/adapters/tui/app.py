@@ -46,7 +46,9 @@ from lightcycle.adapters.tui.footer import DashboardFooter, ShortcutBar, StatusB
 from lightcycle.adapters.tui.hub import NodeHubScreen
 from lightcycle.adapters.tui.priority_list import assemble_rows, build_priority_rows_from_selection
 from lightcycle.adapters.tui.row_grid import (
+    ATOMIC_FIELD_GAP,
     GLYPH_WIDTHS,
+    STEP_PHRASE_BUDGET,
     apply_widths,
     compute_layout,
     floor_message,
@@ -55,7 +57,7 @@ from lightcycle.adapters.tui.row_grid import (
     pad_field_right,
     render_screen_row_budget,
     screen_row_budget_for,
-    stacked_cell,
+    wrap_continuation,
 )
 from lightcycle.application.pool import (
     BreakerStatusUseCase,
@@ -1366,7 +1368,7 @@ class LightcycleApp(App):
         atomic_values = {
             "id": [row.id for row in rows],
             "project": [row.project for row in rows],
-            "step": [row.step for row in rows],
+            "step": [row.step[:STEP_PHRASE_BUDGET] for row in rows],
             "cost": [row.cost for row in rows],
             "time": [row.time for row in rows],
         }
@@ -1405,7 +1407,7 @@ class LightcycleApp(App):
         project_cell = Text(row.project, style=COLOURS["cyan"]) if row.project else Text("")
         project_field = pad_atomic_field(project_cell, layout.atomic_widths["project"])
         step_field = pad_atomic_field(
-            Text(row.step, style=COLOURS[row.step_colour]), layout.atomic_widths["step"]
+            Text(self._step_lines(row, layout)[0], style=COLOURS[row.step_colour]), layout.atomic_widths["step"]
         )
         cost_field = pad_atomic_field(
             Text(row.cost, style=COLOURS["dim"]) if row.cost else Text(""), layout.atomic_widths["cost"]
@@ -1415,10 +1417,25 @@ class LightcycleApp(App):
         time_area = max(0, row_budget - len(content_so_far.plain))
         return content_so_far + pad_field_right(time_cell, time_area)
 
+    def _step_lines(self, row, layout):
+        return wrap_continuation(row.step, layout.atomic_widths["step"])
+
+    def _stacked_step_offset(self, layout):
+        widths = layout.atomic_widths
+        return (
+            GLYPH_WIDTHS["cursor"] + GLYPH_WIDTHS["icon"]
+            + sum(widths[name] + ATOMIC_FIELD_GAP for name in ("id", "project"))
+        )
+
     def _row_cells(self, row, layout, row_budget, cursor=False, icon_override=None):
         if layout.stacked:
             first_line = self._stacked_first_line(row, cursor, layout, row_budget, icon_override)
-            cell = stacked_cell(first_line, PRIORITY_CONTINUATION_INDENT, row.title, row_budget)
+            cell = first_line
+            offset = self._stacked_step_offset(layout)
+            for line in self._step_lines(row, layout)[1:]:
+                cell = cell + Text("\n" + " " * offset) + Text(line, style=COLOURS[row.step_colour])
+            for line in wrap_continuation(row.title, row_budget - PRIORITY_CONTINUATION_INDENT):
+                cell = cell + Text("\n" + " " * PRIORITY_CONTINUATION_INDENT) + Text(line)
             return (cell + Text(ROW_SPACER),)
         cursor_cell = Text(CURSOR_GLYPH.glyph, style=COLOURS[CURSOR_GLYPH.colour]) if cursor else ""
         icon_cell = Text(icon_override if icon_override is not None else row.icon, style=COLOURS[row.icon_colour])
@@ -1426,7 +1443,7 @@ class LightcycleApp(App):
             icon_cell = icon_cell + Text(
                 row.dependency_icon, style=COLOURS[DEPENDENCY_BLOCKED_EXTRA_GLYPH.colour]
             )
-        step_cell = Text(row.step, style=COLOURS[row.step_colour])
+        step_cell = Text("\n".join(self._step_lines(row, layout)), style=COLOURS[row.step_colour])
         project_cell = Text(row.project, style=COLOURS["cyan"]) if row.project else ""
         cost_cell = Text(row.cost, style=COLOURS["dim"]) if row.cost else ""
         time_cell = Text(row.time, style=COLOURS["dim"]) if row.time else ""

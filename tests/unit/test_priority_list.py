@@ -12,7 +12,6 @@ from lightcycle.adapters.tui.priority_list import (
     build_priority_rows_from_selection,
     assemble_rows,
 )
-from lightcycle.adapters.tui.row_grid import STEP_PHRASE_BUDGET, truncate_field
 from lightcycle.application.flow.engine_steps import AUDIT_STEP, FINDINGS_STEP
 from lightcycle.application.work.priority_rows import select_priority_rows
 from tests.support.fake_fs import flow_from_metas
@@ -213,7 +212,7 @@ class TestAttentionRowHeld(unittest.TestCase):
         self.assertEqual(
             _attention_row(store, store.get_node(held), _FLOW).step, "held · stack")
 
-    def test_a_long_note_is_truncated_to_the_step_budget(self):
+    def test_a_long_note_is_kept_whole(self):
         store = FakeStore()
         held = create_owned_step(store, "held", stage="ready-merge", role="human")
         note = "n" * 200
@@ -221,7 +220,7 @@ class TestAttentionRowHeld(unittest.TestCase):
 
         self.assertEqual(
             _attention_row(store, store.get_node(held), _FLOW).step,
-            truncate_field("held · %s" % note, STEP_PHRASE_BUDGET))
+            "held · %s" % note)
 
     def test_an_escalation_keeps_stuck_even_when_held(self):
         store = FakeStore()
@@ -307,7 +306,7 @@ class TestEngineStepDisplayPhrase(unittest.TestCase):
 
         row = _attention_row(store, node, _FLOW)
 
-        self.assertEqual(row.step, truncate_field("Review the findings", STEP_PHRASE_BUDGET))
+        self.assertEqual(row.step, "Review the findings")
 
     def test_an_active_audit_shows_the_engine_phrase(self):
         store = FakeStore()
@@ -316,7 +315,7 @@ class TestEngineStepDisplayPhrase(unittest.TestCase):
 
         row = _active_row(store, node, _FLOW)
 
-        self.assertEqual(row.step, truncate_field("Auditing recent work", STEP_PHRASE_BUDGET))
+        self.assertEqual(row.step, "Auditing recent work")
 
     def test_a_queued_audit_shows_the_engine_phrase(self):
         store = FakeStore()
@@ -325,7 +324,7 @@ class TestEngineStepDisplayPhrase(unittest.TestCase):
 
         row = _queued_row(store, node, _FLOW)
 
-        self.assertEqual(row.step, truncate_field("Auditing recent work", STEP_PHRASE_BUDGET))
+        self.assertEqual(row.step, "Auditing recent work")
 
 
 class FixedFlowService:

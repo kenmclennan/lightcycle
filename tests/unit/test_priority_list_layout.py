@@ -2,7 +2,6 @@ import unittest
 
 from lightcycle.adapters.tui.app import BacklogTable, PriorityTable
 from lightcycle.adapters.tui.hub import ArtifactListTable, NodeHubScreen
-from lightcycle.adapters.tui.row_grid import STEP_PHRASE_BUDGET
 from tests.support.fake_fs import FakeFs
 from tests.support.fake_store import FakeStore
 from tests.support.tui_harness import launch, make_test_container
@@ -123,24 +122,53 @@ def _rendered_cell_text(table, row_id, column_key):
     raise AssertionError("column %r not found" % column_key)
 
 
-class TestPriorityListStepColumnTruncation(unittest.TestCase):
-    def test_a_phrase_longer_than_the_budget_is_shown_with_a_trailing_ellipsis(self):
+class TestPriorityListStepColumnWrapping(unittest.TestCase):
+    def _launch(self, store, fs, size):
+        session = launch(make_test_container(store=store, fs=fs), size=size)
+        self.addCleanup(session.close)
+        return session
+
+    def _step_fs(self, display):
+        return FakeFs(metas={"coder": {"model": "sonnet", "step": "build", "display": display}})
+
+    def test_a_long_phrase_wraps_within_the_step_column_without_an_ellipsis(self):
         store = FakeStore()
         step = create_owned_step(store, "build it", stage="build", role="agent")
-        fs = FakeFs(metas={
-            "coder": {
-                "model": "sonnet", "step": "build",
-                "display": "A phrase far longer than the budget allows",
-            },
-        })
-
-        session = launch(make_test_container(store=store, fs=fs), size=(160, 24))
-        self.addCleanup(session.close)
+        session = self._launch(store, self._step_fs("Review the findings"), (160, 24))
 
         table = session.app.query_one(PriorityTable)
-        text = _rendered_cell_text(table, store.get_step(step).item, "step").strip()
-        self.assertTrue(text.endswith("…"))
-        self.assertEqual(len(text), STEP_PHRASE_BUDGET)
+        item = store.get_step(step).item
+        text = _rendered_cell_text(table, item, "step")
+        rows = session.app._last_priority_rows
+        cell = session.app._row_cells(rows[0], session.app._priority_layout_cache, 160)[5]
+        self.assertEqual(cell.plain.split("\n"), ["Review the", "findings"])
+        self.assertNotIn("…", text)
+
+    def test_a_long_phrase_wraps_in_the_stacked_layout(self):
+        store = FakeStore()
+        create_owned_step(store, "build it", stage="build", role="agent")
+        session = self._launch(store, self._step_fs("Review the findings"), (60, 24))
+
+        row = session.app._last_priority_rows[0]
+        layout = session.app._priority_layout_cache
+        self.assertTrue(layout.stacked)
+        plain = session.app._row_cells(row, layout, session.app._priority_row_budget_cache)[0].plain
+        lines = plain.split("\n")
+        self.assertIn("Review the", lines[0])
+        self.assertEqual(lines[1].strip(), "findings")
+        self.assertNotIn("…", plain)
+
+    def test_a_held_phrase_longer_than_the_width_wraps(self):
+        store = FakeStore()
+        held = create_owned_step(store, "held", stage="ready-merge", role="human")
+        store.add_artifact(held, "gate-hold", "a long reason to wait", internal=True)
+        session = self._launch(store, FakeFs(), (160, 24))
+
+        row = session.app._last_priority_rows[0]
+        cell = session.app._row_cells(row, session.app._priority_layout_cache, 160)[5]
+        self.assertGreater(len(cell.plain.split("\n")), 1)
+        self.assertNotIn("…", cell.plain)
+        self.assertEqual(" ".join(cell.plain.split()), "held · a long reason to wait")
 
     def test_a_phrase_within_the_budget_is_shown_in_full(self):
         store = FakeStore()

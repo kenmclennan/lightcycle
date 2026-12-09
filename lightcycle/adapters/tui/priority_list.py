@@ -4,7 +4,6 @@ from lightcycle.adapters.tui.design_system import (
     DEPENDENCY_BLOCKED_EXTRA_GLYPH, HUMAN_STEP_GLYPH, STATE_GLYPHS,
 )
 from lightcycle.adapters.tui.hub import _item_cost_text
-from lightcycle.adapters.tui.row_grid import STEP_PHRASE_BUDGET, truncate_field
 from lightcycle.application.flow.engine_steps import engine_display_of
 from lightcycle.application.work.behind_reason import behind_reason
 from lightcycle.application.work.gate_hold import GateHold
@@ -39,7 +38,7 @@ def _resolved_step(node, flow):
     if not node.stage:
         return ""
     phrase = flow.step_def(node.stage).display or engine_display_of(node.stage)
-    return truncate_field(phrase, STEP_PHRASE_BUDGET) if phrase else node.stage
+    return phrase if phrase else node.stage
 
 
 def _attention_row(store, node, flow):
@@ -59,7 +58,7 @@ def _attention_row(store, node, flow):
         title="",
         step=(
             "stuck · %s" % step if escalation
-            else truncate_field("held · %s" % held, STEP_PHRASE_BUDGET) if held
+            else "held · %s" % held if held
             else "behind · %s" % step if behind else step
         ),
         step_colour="amber",

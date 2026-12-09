@@ -634,7 +634,7 @@ class TestQueuedGroup(unittest.TestCase):
 
         session = self._launch(store)
 
-        self.assertEqual(_cell(session, blocked, "step"), "blocked · %s" % blocker)
+        self.assertEqual(_cell(session, blocked, "step"), "blocked ·\n%s" % blocker)
         table = session.app.query_one(DataTable)
         icon = table.get_cell(row_key(session, blocked), "icon")
         self.assertIn(STATE_GLYPHS["queued"].glyph, icon.plain)
