@@ -10,6 +10,7 @@ from lightcycle.application.feedback.review_yield import ReviewYieldUseCase
 from lightcycle.application.flow import CompleteStepUseCase
 from lightcycle.application.flow.complete_step import CompleteInput
 from lightcycle.application.flow.escapes import EscapeRecorder
+from lightcycle.application.flow.refuse_unexplained_send_back import RefuseUnexplainedSendBackUseCase
 from lightcycle.application.pool.dispatch_pr_feedback import DispatchPrFeedbackUseCase
 from lightcycle.application.work.link_artifact import LinkArtifactInput, LinkArtifactUseCase
 from lightcycle.application.work.link_source import LinkSourceUseCase
@@ -594,3 +595,35 @@ class TestLayerFigures(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDoneRefusesUnexplainedSendBack(unittest.TestCase):
+    def _rig(self):
+        store = FakeStore()
+        item = store.create_item("f", "d")
+        flow = flow_from_metas({
+            "w": {"model": "sonnet", "step": "write-code", "routes": {"done": "await-merge"},
+                  "phase": "code"},
+            "g": {"step": "await-merge", "phase": "code", "sends-back": "changes",
+                  "routes": {"changes": "write-code", "merged": "cleanup"}},
+        })
+        gate = store.create_step(stage="await-merge", role="human", item=item)
+        return RefuseUnexplainedSendBackUseCase(store, _FlowAdapter(flow)), store, gate
+
+    def test_a_send_back_outcome_with_no_note_is_refused_and_leaves_the_step_open(self):
+        use_case, store, gate = self._rig()
+        for note in (None, "", "   "):
+            with self.assertRaises(UseCaseError) as ctx:
+                use_case.execute(gate, "changes", note)
+            self.assertIn("await-merge", str(ctx.exception))
+            self.assertIn("changes", str(ctx.exception))
+            self.assertIn("--note", str(ctx.exception))
+        self.assertNotEqual(store.get_node(gate).state.value, "done")
+
+    def test_a_send_back_outcome_with_a_note_is_accepted(self):
+        use_case, _store, gate = self._rig()
+        use_case.execute(gate, "changes", "tighten the retry")
+
+    def test_an_outcome_outside_sends_back_needs_no_note(self):
+        use_case, _store, gate = self._rig()
+        use_case.execute(gate, "merged", None)
