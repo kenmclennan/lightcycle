@@ -10,7 +10,7 @@ class TestTickEventLinesOrphans(unittest.TestCase):
     def test_orphan_kill_fail_and_left_lines_are_rendered(self):
         monitor = SimpleNamespace(
             merged=[], abandoned=[], reworked=[], conflicted=[], head_moved=[],
-            shape_changed=[], ci_resolved=[], ci_unread=[])
+            ci_resolved=[], ci_unread=[])
         sweep = SweepResponse(
             swept=[], killed=[], pruned=0,
             orphans_ended=[OrphanProcess(11, "/w/a")],

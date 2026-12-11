@@ -1,6 +1,5 @@
 from dataclasses import dataclass
 
-from lightcycle.domain.pool import stack_shape
 from lightcycle.ports.github import ReadFailure
 
 
@@ -21,12 +20,3 @@ def read_stack(github, url) -> StackRead:
     if not layers:
         return StackRead(dissolved=True)
     return StackRead(layers=layers)
-
-
-def rebaseline(store, github, run):
-    stack = read_stack(github, run.stack)
-    if not stack.layers:
-        store.set_stack_seen(run.id, None)
-        return
-    store.set_stack_seen(
-        run.id, stack_shape.encode(stack_shape.record_of(stack.layers, {}, None)))
