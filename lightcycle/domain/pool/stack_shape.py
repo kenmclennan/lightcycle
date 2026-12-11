@@ -84,15 +84,6 @@ def out_of_order_merges(layers) -> list:
     return found
 
 
-def closed_layer_labels(layers) -> list:
-    total = len(layers)
-    return [
-        label(position, total, layer.url)
-        for position, layer in enumerate(layers, start=1)
-        if layer.state == "closed"
-    ]
-
-
 def record_of(layers, observed_bases, previous) -> list:
     carried = {e["number"]: e.get("base") for e in (previous or [])}
     record = []
