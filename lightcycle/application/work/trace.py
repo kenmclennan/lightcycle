@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from typing import List, Optional
 
 from lightcycle.application.errors import UseCaseError
-from lightcycle.domain.feedback import layers
+from lightcycle.domain.runs import prs_merged_of, prs_of
 from lightcycle.domain.work import Artifact, Item, session_dicts, worker_log_filename
 
 
@@ -88,5 +88,5 @@ class TraceUseCase:
         runs = self._store.runs_of(input.item)
         return TraceResponse(
             item=item, artifacts=artifacts, steps=steps,
-            prs=layers.prs_of(runs), prs_merged=layers.prs_merged_of(runs),
+            prs=prs_of(runs), prs_merged=prs_merged_of(runs),
         )

@@ -140,6 +140,7 @@ class TestReviewYieldCommand(unittest.TestCase):
             rc, out, err = call(cli.cmd_review_yield)
         self.assertEqual(rc, 0, err)
         self.assertIn("review-code: 1 verdicts (1 pass, 0 reject)", out)
+        self.assertRegex(out, r"(?m)review-code: .* \d+ PRs$")
         self.assertIn("unattributed escapes: 0", out)
         self.assertIn("undeclared steps: 0", out)
 

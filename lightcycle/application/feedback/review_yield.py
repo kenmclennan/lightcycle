@@ -9,7 +9,6 @@ from lightcycle.application.flow.engine_steps import (
     MATERIAL_AUDIT_STEP,
     TRIAGE_HELD_COMMENT_STEP,
 )
-from lightcycle.domain.feedback import layers
 from lightcycle.domain.feedback.review_yield import (
     CAUSED_BY,
     FOUND_BY,
@@ -17,6 +16,7 @@ from lightcycle.domain.feedback.review_yield import (
     latest_passing_verdict,
 )
 from lightcycle.domain.money import Cost
+from lightcycle.domain.runs import prs_of
 from lightcycle.domain.work import State
 from lightcycle.domain.workflows.identity import parse_pin
 from lightcycle.ports.store import NodeNotFoundError
@@ -47,13 +47,6 @@ class _Stage:
         for row in self.escape_rows:
             key = row["source"] if row["kind"] == REWORK else POST_MERGE
             by_source[key] = by_source.get(key, 0) + 1
-        layer_rejections = 0
-        findings_by_layer = {}
-        for row in self.verdict_rows:
-            for key, n in layers.findings_by_layer(row["findings"]).items():
-                findings_by_layer[key] = findings_by_layer.get(key, 0) + n
-            if row["outcome"] not in self.pass_outcomes:
-                layer_rejections += sum(layers.layer_rejections(row["findings"]).values())
         cost = Cost()
         for row in self.verdict_rows:
             cost = cost + Cost.from_usd(row["cost_usd"])
@@ -66,8 +59,6 @@ class _Stage:
             "rejections": len(self.verdict_rows) - passes,
             "items": len(self.items),
             "prs": self.prs,
-            "layer_rejections": layer_rejections,
-            "findings_by_layer": findings_by_layer,
             "cost_usd": cost.to_usd(),
             "findings": {
                 "verdicts_with_findings": sum(1 for r in reported if r["findings"]),
@@ -146,12 +137,11 @@ class ReviewYieldUseCase:
             "step": step.id, "item": step.item, "pass": step.pass_id,
             "phase": definition.phase, "outcome": step.outcome, "closed_at": step.closed_at,
             "cost_usd": step.usage_cost_usd.to_usd(), "findings": findings,
-            "layers": layers.verdict_layers(findings),
             "effort": step.effort,
         })
         if step.item not in group.items:
             group.items.add(step.item)
-            group.prs += layers.prs_of(
+            group.prs += prs_of(
                 r for r in self._store.runs_of(step.item) if r.phase == definition.phase
             )
 

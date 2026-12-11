@@ -169,7 +169,7 @@ class TestTrace(unittest.TestCase):
         s.close_run(rid, "merged")
         resp = TraceUseCase(s, _Workers([]), FakeFs(), _Config()).execute(TraceInput(item=sid))
         item = resp.as_dict()["item"]
-        self.assertEqual((item["prs"], item["prs_merged"]), (3, 3))
+        self.assertEqual((item["prs"], item["prs_merged"]), (1, 1))
 
     def test_step_artifacts_appear_under_their_step_in_the_trace(self):
         s = FakeStore()

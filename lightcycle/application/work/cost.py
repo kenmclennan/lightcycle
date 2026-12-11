@@ -1,6 +1,6 @@
 from dataclasses import dataclass, replace
 
-from lightcycle.domain.feedback import layers
+from lightcycle.domain.runs import prs_merged_of, prs_of
 from lightcycle.domain.work.cost import item_cost, step_cost
 
 
@@ -19,6 +19,6 @@ class CostUseCase:
             runs = self._store.runs_of(node.id)
             return replace(
                 item_cost(self._store.children(node.id)),
-                prs=layers.prs_of(runs), prs_merged=layers.prs_merged_of(runs),
+                prs=prs_of(runs), prs_merged=prs_merged_of(runs),
             )
         return step_cost(node, self._store.tool_usage_for(node.id))
