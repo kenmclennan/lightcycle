@@ -56,11 +56,11 @@ def cmd_workflow(argv):
         return 2
     if a.sub == "check":
         if a.dir:
-            return _workflow_check_dir(a.dir, a.workflow, a.json)
+            return _workflow_check_dir(a.dir, a.workflow, a.json, a.graph)
         if a.workflow is None:
             sys.stderr.write("lc workflow check: pass a workflow or --dir <bundle-dir>\n")
             return 1
-        return _workflow_check_pinned(a.workflow, a.json)
+        return _workflow_check_pinned(a.workflow, a.json, a.graph)
     if a.sub == "describe":
         return _workflow_describe(a.workflow, a.mermaid)
     if a.sub == "simulate":
@@ -149,7 +149,11 @@ def cmd_workflow(argv):
         return 1
 
 
-def _workflow_check_dir(directory, name, as_json):
+def _result_line(name, failed):
+    return "%s: %s" % (name, "FAILED" if failed else "ok")
+
+
+def _workflow_check_dir(directory, name, as_json, graph=False):
     c = container()
     try:
         resp = CheckWorkflowDirUseCase(
@@ -165,10 +169,10 @@ def _workflow_check_dir(directory, name, as_json):
     multi = len(resp.names) > 1
     json_out = {}
     for n in resp.names:
-        if multi and not as_json:
+        if multi and graph and not as_json:
             print("== %s ==" % n)
         buf = io.StringIO()
-        with contextlib.redirect_stdout(buf if as_json else sys.stdout):
+        with contextlib.redirect_stdout(sys.stdout if graph and not as_json else buf):
             wf_rc = _workflow_check(format_pin(DIR_ORIGIN, n, DIR_SHA), as_json, flow)
         for message in resp.lifecycle_problems.get(n, []):
             sys.stderr.write("%s: %s\n" % (n, message))
@@ -178,31 +182,36 @@ def _workflow_check_dir(directory, name, as_json):
             wf_rc = 1
         if as_json and buf.getvalue():
             json_out[n] = json.loads(buf.getvalue())
-        if multi and not as_json:
-            print("%s: %s" % (n, "ok" if wf_rc == 0 else "FAILED"))
+        if not as_json and (multi or not graph):
+            print(_result_line(n, wf_rc or (resp.problems and not graph)))
         rc = rc or wf_rc
     if as_json and json_out:
         print(json.dumps(next(iter(json_out.values())) if not multi else json_out, indent=2))
     return rc
 
 
-def _workflow_check_pinned(selector, as_json):
-    rc = _workflow_check(selector, as_json)
+def _workflow_check_pinned(selector, as_json, graph=False):
+    shows_check_output = as_json or graph
+    with contextlib.redirect_stdout(sys.stdout if shows_check_output else io.StringIO()):
+        rc = _workflow_check(selector, as_json)
     c = container()
     try:
         pin = _flow().resolve_selection(selector)
     except ValueError:
         return rc
+    name = selector
     parsed = parse_pin(pin)
-    if parsed is None:
-        return rc
-    origin, name, sha = parsed
-    directory = c.workflow_source.pinned_bundle(origin, sha)
-    problems = directory_lifecycle_problems(c.workflow_bundle, c.fs, directory, name)
-    problems = problems + WorkflowScripts(c.workflow_bundle, c.fs, c.config).problems(directory, name)
-    for message in problems:
-        sys.stderr.write("%s: %s\n" % (name, message))
-    return 1 if problems else rc
+    if parsed is not None:
+        origin, name, sha = parsed
+        directory = c.workflow_source.pinned_bundle(origin, sha)
+        problems = directory_lifecycle_problems(c.workflow_bundle, c.fs, directory, name)
+        problems = problems + WorkflowScripts(c.workflow_bundle, c.fs, c.config).problems(directory, name)
+        for message in problems:
+            sys.stderr.write("%s: %s\n" % (name, message))
+        rc = 1 if problems else rc
+    if not shows_check_output:
+        print(_result_line(name, rc))
+    return rc
 
 
 def _workflow_check(selector, as_json, flow=None):

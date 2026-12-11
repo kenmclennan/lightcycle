@@ -93,6 +93,7 @@ COMMANDS = {
         "list": CommandSpec(prog="lc workflow list"),
         "check": CommandSpec(prog="lc workflow check", args=(
             Arg("workflow", nargs="?"), Arg("--json", action="store_true"), Arg("--dir"),
+            Arg("--graph", action="store_true"),
         )),
         "describe": CommandSpec(prog="lc workflow describe", args=(
             Arg("workflow"), Arg("--mermaid", action="store_true"),

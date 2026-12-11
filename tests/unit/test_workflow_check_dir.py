@@ -261,6 +261,47 @@ class TestWorkflowCheckDir(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertNotIn("FAILED", out)
 
+    def test_a_passing_check_prints_only_the_result_line(self):
+        rc, out, err = run_check("--dir", _bundle(self.tmp), "spec-driven")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(out, "spec-driven: ok\n")
+
+    def test_a_passing_check_of_several_workflows_prints_one_line_each(self):
+        _bundle(self.tmp)
+        shutil.copy(
+            os.path.join(self.tmp, "workflows", "spec-driven.md"),
+            os.path.join(self.tmp, "workflows", "other.md"),
+        )
+        rc, out, err = run_check("--dir", self.tmp)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(out, "other: ok\nspec-driven: ok\n")
+
+    def test_graph_prints_the_graph(self):
+        rc, out, err = run_check("--dir", _bundle(self.tmp), "spec-driven", "--graph")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("entry steps:", out)
+        self.assertIn("-> ", out)
+        self.assertNotIn("spec-driven: ok", out)
+
+    def test_graph_of_several_workflows_prints_headers_and_results(self):
+        _bundle(self.tmp)
+        shutil.copy(
+            os.path.join(self.tmp, "workflows", "spec-driven.md"),
+            os.path.join(self.tmp, "workflows", "other.md"),
+        )
+        rc, out, err = run_check("--dir", self.tmp, "--graph")
+        self.assertEqual(rc, 0, err)
+        self.assertIn("== other ==", out)
+        self.assertIn("entry steps:", out)
+        self.assertIn("spec-driven: ok", out)
+
+    def test_a_bundle_problem_fails_the_result_line_and_is_written_to_stderr(self):
+        _break(_bundle(self.tmp))
+        rc, out, err = run_check("--dir", self.tmp, "spec-driven")
+        self.assertEqual(rc, 1)
+        self.assertEqual(out, "spec-driven: FAILED\n")
+        self.assertIn("nonexistent-frag", err)
+
     def test_json_for_one_workflow_keeps_the_pinned_shape(self):
         rc, out, _err = run_check("--dir", _bundle(self.tmp), "spec-driven", "--json")
         self.assertEqual(rc, 0)

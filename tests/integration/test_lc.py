@@ -1987,8 +1987,13 @@ class TestFlowFromAgents(unittest.TestCase):
     def test_flow_next_unknown_outcome_is_none(self):
         self.assertIsNone(self._flow().flow_next("build", "banana"))
 
-    def test_flow_command_lists_steps_and_human_terminal(self):
+    def test_check_of_a_selector_prints_only_the_result_line(self):
         rc, out, err = call(_cli_mod.cmd_workflow, "check", "lightcycle/spec-driven")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(out, "spec-driven: ok\n")
+
+    def test_flow_command_lists_steps_and_human_terminal(self):
+        rc, out, err = call(_cli_mod.cmd_workflow, "check", "lightcycle/spec-driven", "--graph")
         self.assertEqual(rc, 0, err)
         self.assertIn("build", out)
         self.assertIn("review", out)
@@ -2067,7 +2072,7 @@ class TestArtifactContracts(unittest.TestCase):
         self.assertIn("branch", err)
 
     def test_flow_reports_composition_ok(self):
-        rc, out, err = call(_cli_mod.cmd_workflow, "check", "lightcycle/spec-driven")
+        rc, out, err = call(_cli_mod.cmd_workflow, "check", "lightcycle/spec-driven", "--graph")
         self.assertEqual(rc, 0, err)
         self.assertIn("branch", out)
 
@@ -2079,6 +2084,7 @@ class TestArtifactContracts(unittest.TestCase):
         write_contract_steps(self.root, specs)
         rc, out, err = call(_cli_mod.cmd_workflow, "check", "lightcycle/spec-driven")
         self.assertEqual(rc, 1)
+        self.assertEqual(out, "spec-driven: FAILED\n")
         self.assertIn("design", err)
 
     def test_flow_flags_incomplete_phase_block(self):
