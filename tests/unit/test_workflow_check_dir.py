@@ -362,6 +362,32 @@ class TestWorkerMayCheckDir(unittest.TestCase):
         self.assertIn("workflow check --dir", worker_refusal_message("rm"))
 
 
+class TestWorkflowCheckDirRetiredStackShapeHook(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        cli.set_container(_Container())
+        self.addCleanup(cli.set_container, None)
+        self.root = _bundle(self.tmp)
+
+    def test_a_bundle_declaring_the_retired_stack_shape_hook_passes(self):
+        path = os.path.join(self.root, "workflows", "spec-driven.md")
+        with open(path) as f:
+            body = f.read()
+        body = body.replace(
+            "edges:\n", "edges:\n  code-await-merge  stack-shape  review-conflict\n", 1)
+        body = body.replace(
+            "hooks:\n", "hooks:\n  pr_stack_shape  code-await-merge  stack-shape\n", 1)
+        self.assertIn("code-await-merge  stack-shape  review-conflict", body)
+        self.assertIn("pr_stack_shape  code-await-merge  stack-shape", body)
+        with open(path, "w") as f:
+            f.write(body)
+
+        rc, out, err = run_check("--dir", self.root)
+
+        self.assertEqual(rc, 0, err)
+        self.assertIn("spec-driven: ok", out)
+
 if __name__ == "__main__":
     unittest.main()
 

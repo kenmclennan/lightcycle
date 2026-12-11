@@ -2,9 +2,7 @@ import unittest
 
 from lightcycle.domain.work import State
 from tests.support.fake_github import FakeGitHub
-from tests.support.stacked import build_stack, with_state
 from tests.unit import test_detect_head_moved as head_moved
-from tests.unit import test_detect_stack_shape as stack_shape
 from tests.unit import test_dispatch_pr_feedback as feedback
 from tests.unit.test_gate_hold_watchers import _held_lines, _hold, _release
 
@@ -128,39 +126,3 @@ class TestHeadMovedHeld(unittest.TestCase):
         self.assertEqual(head_moved._value(h.store, gate, head_moved.PR_HEAD_SHA), "aaa")
         _release(h.store, gate)
         self.assertEqual(h.run().head_moved, [item])
-
-
-class TestStackShapeHeld(unittest.TestCase):
-    def _changed(self):
-        rig = stack_shape._Rig(build_stack(3))
-        rig.tick()
-        rig.change(with_state(rig.layers, 2, "closed"))
-        return rig
-
-    def test_a_shape_change_on_a_held_gate_is_noted_once_and_not_routed(self):
-        rig = self._changed()
-        _hold(rig.store, rig.step)
-        seen = rig.store.get_run(rig.rid).stack_seen
-
-        first = rig.tick()
-        notes = rig.notes()
-        rig.tick()
-
-        self.assertEqual(first.shape_changed, [])
-        self.assertNotEqual(rig.store.get_node(rig.step).state, State.DONE)
-        self.assertEqual(rig.store.get_run(rig.rid).stack_seen, seen)
-        self.assertEqual(
-            [l.split(" (x")[0] for l in _held_lines(rig.store, rig.step)],
-            ["held: stack shape changed (would route to review-stack)"])
-        self.assertEqual(rig.notes(), notes)
-
-    def test_release_lets_the_next_tick_route_the_change(self):
-        rig = self._changed()
-        _hold(rig.store, rig.step)
-        rig.tick()
-
-        _release(rig.store, rig.step)
-        result = rig.tick()
-
-        self.assertEqual(result.shape_changed, [rig.item])
-        self.assertEqual(_held_lines(rig.store, rig.step), [])
