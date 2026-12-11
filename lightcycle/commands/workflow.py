@@ -183,7 +183,7 @@ def _workflow_check_dir(directory, name, as_json, graph=False):
         if as_json and buf.getvalue():
             json_out[n] = json.loads(buf.getvalue())
         if not as_json and (multi or not graph):
-            print(_result_line(n, wf_rc or (resp.problems and not graph)))
+            print(_result_line(n, wf_rc or resp.problems))
         rc = rc or wf_rc
     if as_json and json_out:
         print(json.dumps(next(iter(json_out.values())) if not multi else json_out, indent=2))
