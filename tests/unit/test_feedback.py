@@ -115,6 +115,13 @@ class TestRetroLayerFigures(unittest.TestCase):
             row.layers,
             [{"layer": str(n), "rejections": 1, "findings": 1} for n in (1, 2, 3)])
 
+    def test_a_listed_pass_outcome_is_not_a_layer_rejection(self):
+        s, item = self._rig("merged")
+        metas = {"reviewer": dict(_LAYER_METAS["reviewer"], review="done, rejected")}
+        row = RetroUseCase(s, FlowService(FakeFs(metas), s)).execute(
+            RetroInput(subject=item)).item_signals[0]
+        self.assertEqual([figure["rejections"] for figure in row.layers], [0, 0, 0])
+
     def test_an_abandoned_stack_has_prs_but_none_merged(self):
         s, item = self._rig("abandoned")
         row = self._row(s, item)

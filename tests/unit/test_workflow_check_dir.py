@@ -576,6 +576,18 @@ class TestOutcomeMarkerKeyChecks(unittest.TestCase):
             "--dir", self._build("review-code", "review: done"), "spec-driven")
         self.assertEqual(rc, 0, err)
 
+    def test_several_review_outcomes_the_stage_can_emit_report_nothing(self):
+        rc, _out, err = run_check(
+            "--dir", self._build("review-code", "review: done, rejected"), "spec-driven")
+        self.assertEqual(rc, 0, err)
+
+    def test_an_unbound_outcome_among_several_is_reported(self):
+        rc, _out, err = run_check(
+            "--dir", self._build("review-code", "review: done, nope"), "spec-driven")
+        self.assertEqual(rc, 1)
+        self.assertIn("declares review: nope, which is not an outcome", err)
+        self.assertNotIn("review: done,", err)
+
     def test_a_terminal_outcome_written_without_a_target_counts(self):
         rc, _out, err = run_check(
             "--dir", self._build("await-merge", "sends-back: changes, merged"), "spec-driven")

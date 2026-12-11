@@ -101,6 +101,26 @@ _REVIEW_FLOW = flow_from_metas(
 )
 
 
+_SEVERAL_FLOW = flow_from_metas(
+    {
+        "reviewer": {
+            "step": "ready-merge",
+            "routes": {"merged": "cleanup", "changes": "build"},
+            "on_pr_merge": "merged",
+            "on_pr_close": "abandoned",
+            "on_pr_feedback": "handle-feedback",
+        },
+        "handle-feedback": {"step": "handle-feedback", "routes": {"rework": "build"}},
+        "review-code": {
+            "step": "review-code",
+            "review": "next, complete",
+            "routes": {"next": "build", "complete": "ready-merge", "rejected": "build"},
+        },
+    },
+    disposition={"merged": "completed", "abandoned": "abandoned"},
+)
+
+
 def close_review(store, item, outcome):
     review = store.create_step(stage="review-code", role="agent", item=item)
     store.complete_node(review, outcome)
@@ -841,7 +861,7 @@ class TestMonitorPrsContentPin(unittest.TestCase):
         self.assertIn("b.py", node.notes)
 
     def _review_move(self, comment, outcomes=("rejected",), before=("a.py", "b.py"),
-                     after=("a.py",), comments_failing=False):
+                     after=("a.py",), comments_failing=False, flow=_REVIEW_FLOW):
         gh = FakeGitHub(
             head_shas={self._URL: "sha1"},
             files_by_sha={
@@ -850,7 +870,7 @@ class TestMonitorPrsContentPin(unittest.TestCase):
             },
             timed_comments=[(100.0, comment)] if comment is not None else [],
         )
-        store, item, step, uc = self._setup(gh, flow=_REVIEW_FLOW)
+        store, item, step, uc = self._setup(gh, flow=flow)
         uc.execute()
         for outcome in outcomes:
             close_review(store, item, outcome)
@@ -886,6 +906,16 @@ class TestMonitorPrsContentPin(unittest.TestCase):
         for name, (comment, outcomes) in cases.items():
             with self.subTest(name):
                 store, item, step = self._review_move(comment, outcomes=outcomes)
+
+                node = store.get_node(step)
+                self.assertEqual(node.role, "human")
+                self.assertIn("b.py", node.notes)
+
+    def test_any_listed_pass_outcome_is_not_a_rejection(self):
+        for outcome in ("next", "complete"):
+            with self.subTest(outcome):
+                store, _item, step = self._review_move(
+                    verdict("sha1"), outcomes=(outcome,), flow=_SEVERAL_FLOW)
 
                 node = store.get_node(step)
                 self.assertEqual(node.role, "human")

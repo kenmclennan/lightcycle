@@ -44,8 +44,8 @@ class EscapeRecorder:
             if child.pass_id != run.pass_id:
                 continue
             definition = flow.step_def(child.stage)
-            if definition.review is None or definition.phase != run.phase:
+            if not definition.review or definition.phase != run.phase:
                 continue
-            if child.outcome == definition.review:
+            if child.outcome in definition.review:
                 passed.append(child)
         return latest_passing_verdict(passed)

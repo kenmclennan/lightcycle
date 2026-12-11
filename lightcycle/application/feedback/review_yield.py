@@ -31,17 +31,17 @@ REWORK = "rework"
 
 
 class _Stage:
-    def __init__(self, workflow, stage, pass_outcome):
+    def __init__(self, workflow, stage, pass_outcomes):
         self.workflow = workflow
         self.stage = stage
-        self.pass_outcome = pass_outcome
+        self.pass_outcomes = pass_outcomes
         self.prs = 0
         self.items = set()
         self.verdict_rows = []
         self.escape_rows = []
 
     def as_dict(self):
-        passes = sum(1 for r in self.verdict_rows if r["outcome"] == self.pass_outcome)
+        passes = sum(1 for r in self.verdict_rows if r["outcome"] in self.pass_outcomes)
         reported = [r for r in self.verdict_rows if r["findings"] is not None]
         by_source = {}
         for row in self.escape_rows:
@@ -52,7 +52,7 @@ class _Stage:
         for row in self.verdict_rows:
             for key, n in layers.findings_by_layer(row["findings"]).items():
                 findings_by_layer[key] = findings_by_layer.get(key, 0) + n
-            if row["outcome"] != self.pass_outcome:
+            if row["outcome"] not in self.pass_outcomes:
                 layer_rejections += sum(layers.layer_rejections(row["findings"]).values())
         cost = Cost()
         for row in self.verdict_rows:
@@ -60,7 +60,7 @@ class _Stage:
         return {
             "workflow": self.workflow,
             "stage": self.stage,
-            "pass_outcome": self.pass_outcome,
+            "pass_outcome": ", ".join(self.pass_outcomes),
             "verdicts": len(self.verdict_rows),
             "passes": passes,
             "rejections": len(self.verdict_rows) - passes,
@@ -95,7 +95,7 @@ class ReviewYieldUseCase:
             definition = self._definition(step)
             if definition is None:
                 undeclared += 1
-            elif definition.review is not None:
+            elif definition.review:
                 self._verdict_row(stages, step, definition)
         unattributed = []
         for escape in self._store.escapes_since(floor):
@@ -161,7 +161,7 @@ class ReviewYieldUseCase:
         except (KeyError, NodeNotFoundError):
             return None
         definition = self._definition(verdict)
-        if definition is None or definition.review is None:
+        if definition is None or not definition.review:
             return None
         return self._group(stages, verdict, definition)
 
@@ -171,7 +171,7 @@ class ReviewYieldUseCase:
             if getattr(child, "type", None) != "step" or child.state != State.DONE:
                 continue
             definition = self._definition(child)
-            if definition is not None and child.outcome == definition.review:
+            if definition is not None and child.outcome in definition.review:
                 passed.append(child)
         return latest_passing_verdict(passed)
 

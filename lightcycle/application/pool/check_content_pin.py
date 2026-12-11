@@ -35,7 +35,7 @@ class CheckContentPinUseCase:
             if self._flow_service.phase_for(step) != phase:
                 continue
             review = self._flow_service.flow_for(step).step_def(step.stage).review
-            if review is None:
+            if not review:
                 continue
             at = parse_timestamp(step.closed_at)
             if latest is None or at >= latest[0]:
@@ -43,7 +43,7 @@ class CheckContentPinUseCase:
         if latest is None:
             return False
         outcome = latest[1].outcome
-        return outcome is not None and outcome != latest[2]
+        return outcome is not None and outcome not in latest[2]
 
     def _keep_paths(self, body):
         kept = set()
