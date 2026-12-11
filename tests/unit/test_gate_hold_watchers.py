@@ -4,7 +4,6 @@ from lightcycle.application.work.gate_hold import GateHold
 from lightcycle.application.work.release_gate import ReleaseGateInput, ReleaseGateUseCase
 from lightcycle.domain.work import State
 from tests.support.fake_github import FakeGitHub
-from tests.support.stacked import build_stack
 from tests.unit import test_resolve_merged_prs as merged
 from tests.unit import test_update_behind_prs as behind
 
@@ -103,41 +102,6 @@ class TestResolveMergedPrsHeld(unittest.TestCase):
         self.assertNotEqual(store.get_node(item).state, State.DONE)
         self.assertNotEqual(store.get_node(step).state, State.DONE)
         self.assertEqual(len(_held_lines(store, step)), 1)
-
-
-class TestResolveMergedPrsHeldOverAStack(unittest.TestCase):
-    def _rig(self):
-        return merged.TestResolveMergedPrsOverAStack()._rig(
-            build_stack(3, states={1: "merged", 2: "merged", 3: "merged"}))
-
-    def test_a_merged_stack_on_a_held_gate_is_noted_once_and_left_unrecorded(self):
-        store, item, step, _, uc = self._rig()
-        _hold(store, step)
-
-        first = uc.execute()
-        notes = store.get_node(step).notes
-        uc.execute()
-
-        self.assertEqual(first.merged, [])
-        self.assertNotEqual(store.get_node(item).state, State.DONE)
-        self.assertNotEqual(store.get_node(step).state, State.DONE)
-        self.assertEqual(
-            [l.split(" (x")[0] for l in _held_lines(store, step)],
-            ["held: PR merged (would close the item)"])
-        self.assertEqual(store.get_node(step).notes, notes)
-        self.assertIsNone(store.current_run(item, None).stack_seen)
-
-    def test_release_lets_the_next_tick_apply_the_stack_merge(self):
-        store, item, step, _, uc = self._rig()
-        _hold(store, step)
-        uc.execute()
-
-        _release(store, step)
-        result = uc.execute()
-
-        self.assertEqual(result.merged, [item])
-        self.assertEqual(store.get_node(item).state, State.DONE)
-        self.assertEqual(_held_lines(store, step), [])
 
 
 _TWO_MERGE_GATES = (

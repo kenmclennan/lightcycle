@@ -13,13 +13,11 @@ from lightcycle.application.pool.pr_lookups import (
     latest_step,
     skip_unpinned,
 )
-from lightcycle.application.pool.stack_reads import read_stack, record_final_stack
 from lightcycle.application.work.gate_hold import GateHold
 from lightcycle.application.work.close_item import (
     RELEASE_PENDING_LABEL, CloseItemInput, CloseItemUseCase, TeardownRefused,
 )
 from lightcycle.domain.flow.hooks import PR_CLOSE, PR_MERGE
-from lightcycle.domain.pool import stack_shape
 from lightcycle.domain.runs import RunState
 from lightcycle.ports.git import GitReadError
 
@@ -180,21 +178,7 @@ class ResolveMergedPrsUseCase:
                 self._check_content_pin.execute(item, pr_value, phase)
                 merge_outcome = sd.pr_merge
                 close_outcome = sd.pr_close
-                stacked = bool(run.stack)
-                if stacked:
-                    stack = read_stack(self._github, run.stack)
-                    if not stack.layers:
-                        continue
-                    for layer in stack.layers:
-                        if layer.state == "merged":
-                            merged_by_pr[layer.url] = True
-                    if merge_outcome:
-                        merged_by_pr[pr_value] = stack_shape.merge_blocker(stack.layers, pr_value) is None
-                        gate = active_step_at(self._store, item.id, stage)
-                        if merged_by_pr[pr_value] and not (
-                                gate is not None and self._gate_hold.is_held(gate.id)):
-                            run = record_final_stack(self._store, run, stack)
-                elif merge_outcome and pr_value not in merged_by_pr:
+                if merge_outcome and pr_value not in merged_by_pr:
                     merged_by_pr[pr_value] = false_on_failure(self._github.is_merged(pr_value))
                 if merge_outcome and merged_by_pr[pr_value]:
                     nxt = flow.next(stage, merge_outcome)
@@ -236,13 +220,8 @@ class ResolveMergedPrsUseCase:
                             break
                         resolved = True
                         merged.append(item.id)
-                elif close_outcome and (
-                        stack_shape.abandoned(stack.layers, pr_value) if stacked
-                        else false_on_failure(self._github.is_closed_unmerged(pr_value))):
-                    if stacked:
-                        gate = active_step_at(self._store, item.id, stage)
-                        if not (gate is not None and self._gate_hold.is_held(gate.id)):
-                            run = record_final_stack(self._store, run, stack)
+                elif close_outcome and false_on_failure(
+                        self._github.is_closed_unmerged(pr_value)):
                     nxt = flow.next(stage, close_outcome)
                     if nxt and nxt.to_stage and not nxt.to_terminal:
                         step, via = self._routed_step(item, flow, stage, phase, PR_CLOSE)

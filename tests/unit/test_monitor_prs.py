@@ -457,7 +457,7 @@ class TestOutOfOrderStackMerge(unittest.TestCase):
 
 
     def test_closing_every_layer_between_ticks_abandons_the_item_and_fires_no_shape_route(self):
-        from tests.support.stacked import STACK_URL, build_stack
+        from tests.support.stacked import STACK_URL, build_stack, layer_url
 
         abandoning = flow_from_metas(
             {
@@ -477,6 +477,7 @@ class TestOutOfOrderStackMerge(unittest.TestCase):
         store, item, step, worktrees, uc = self._rig(flow=abandoning)
         uc._github.script_stack(
             STACK_URL, build_stack(3, states={1: "closed", 2: "closed", 3: "closed"}))
+        uc._github._closed.add(layer_url(3))
 
         result = uc.execute()
 
