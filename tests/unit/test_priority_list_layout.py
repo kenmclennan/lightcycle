@@ -141,7 +141,7 @@ class TestPriorityListStepColumnWrapping(unittest.TestCase):
         text = _rendered_cell_text(table, item, "step")
         rows = session.app._last_priority_rows
         cell = session.app._row_cells(rows[0], session.app._priority_layout_cache, 160)[5]
-        self.assertEqual(cell.plain.split("\n"), ["Review the", "findings"])
+        self.assertEqual(cell.plain.split("\n"), ["Review the", "findings", " "])
         self.assertNotIn("…", text)
 
     def test_a_long_phrase_wraps_in_the_stacked_layout(self):

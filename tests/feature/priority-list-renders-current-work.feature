@@ -135,6 +135,19 @@ Feature: Priority list renders current work
       | active          |
       | queued          |
 
+  Scenario Outline: A row carries exactly one spacer line below its taller cell, title or step
+    Given the store has a queued step with a title on <title lines> lines and a step phrase on <step lines> lines
+    When I launch the dashboard
+    Then that step's title renders on <title lines> lines and its step phrase on <step lines> lines
+    And that step's row renders at a height of <height>, its content lines plus one blank spacer line
+
+    Examples:
+      | title lines | step lines | height |
+      | 1           | 1          | 2      |
+      | 1           | 2          | 3      |
+      | 2           | 1          | 3      |
+      | 2           | 2          | 3      |
+
   Scenario Outline: The id column widens to fit the longest id in the list, whatever produced it, without truncating or wrapping it
     Given the store has a queued step with id "<id>" (<id source>)
     When I launch the dashboard

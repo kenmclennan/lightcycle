@@ -390,6 +390,21 @@ def _g_long_title_step(ctx, group):
 
 @given(
     parsers.parse(
+        "the store has a queued step with a title on {title_lines:d} lines and a step phrase on "
+        "{step_lines:d} lines"
+    )
+)
+def _g_title_and_step_lines(ctx, title_lines, step_lines):
+    store = FakeStore()
+    title = {1: "short title", 2: ("word " * 20).strip()}[title_lines]
+    phrase = {1: "Coding", 2: "Review the findings"}[step_lines]
+    ctx["store"] = store
+    ctx["target_id"] = create_owned_step(store, title, stage="build", role="agent")
+    ctx["fs"] = FakeFs(metas={"coder": {"model": "sonnet", "step": "build", "display": phrase}})
+
+
+@given(
+    parsers.parse(
         "the store has a step in the blocked lane, an active step, and a queued step, each "
         'belonging to the registered project "{project}"'
     )
@@ -962,6 +977,33 @@ def _t_wrapped_row_height_is_three(ctx):
     table = ctx["session"].app.query_one(DataTable)
     row = next(r for r in table.ordered_rows if r.key.value == _row_key(ctx["session"], ctx["target_id"]))
     assert row.height == 3
+
+
+@then(
+    parsers.parse(
+        "that step's title renders on {title_lines:d} lines and its step phrase on {step_lines:d} lines"
+    )
+)
+def _t_title_and_step_line_counts(ctx, title_lines, step_lines):
+    table = ctx["session"].app.query_one(DataTable)
+    strips = _row_lines(ctx["session"], ctx["target_id"])
+    for column, expected in (("title", title_lines), ("step", step_lines)):
+        painted = [_rendered_cell_text_at(table, strip, column).strip() for strip in strips]
+        assert len([text for text in painted if text]) == expected, (column, painted)
+
+
+@then(
+    parsers.parse(
+        "that step's row renders at a height of {height:d}, its content lines plus one blank spacer line"
+    )
+)
+def _t_row_height_with_blank_spacer(ctx, height):
+    painted = [
+        "".join(segment.text for segment in strip).strip()
+        for strip in _row_lines(ctx["session"], ctx["target_id"])
+    ]
+    assert len(painted) == height, painted
+    assert all(painted[:-1]) and not painted[-1], painted
 
 
 @then(parsers.parse('every row shows "{project}" as its project'))
