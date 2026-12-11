@@ -130,43 +130,6 @@ class TestHeadMovedHeld(unittest.TestCase):
         self.assertEqual(h.run().head_moved, [item])
 
 
-class TestHeadMovedHeldOverAStack(unittest.TestCase):
-    def _pushed(self):
-        h = head_moved._StackedHarness()
-        h.sign(2, "sha-2", "before")
-        h.run()
-        h.move(2, "sha-2-pushed")
-        h.sign(2, "sha-2-pushed", "after")
-        return h
-
-    def test_a_pushed_layer_on_a_held_gate_is_noted_once_and_not_routed(self):
-        h = self._pushed()
-        _hold(h.store, h.gate)
-        before = head_moved._value(h.store, h.gate, "pr-layer-heads")
-
-        first = h.run()
-        notes = h.store.get_node(h.gate).notes
-        h.run()
-
-        self.assertEqual(first.head_moved, [])
-        self.assertNotEqual(h.base.state(h.gate), "done")
-        self.assertEqual(len(_held_lines(h.store, h.gate)), 1)
-        self.assertTrue(_held_lines(h.store, h.gate)[0].startswith("held: PR head moved (would route to "))
-        self.assertEqual(h.store.get_node(h.gate).notes, notes)
-        self.assertEqual(head_moved._value(h.store, h.gate, "pr-layer-heads"), before)
-
-    def test_release_lets_the_next_tick_route_the_push(self):
-        h = self._pushed()
-        _hold(h.store, h.gate)
-        h.run()
-
-        _release(h.store, h.gate)
-        result = h.run()
-
-        self.assertEqual(result.head_moved, [h.item])
-        self.assertEqual(_held_lines(h.store, h.gate), [])
-
-
 class TestStackShapeHeld(unittest.TestCase):
     def _changed(self):
         rig = stack_shape._Rig(build_stack(3))

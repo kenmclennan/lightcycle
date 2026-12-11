@@ -1,28 +1,18 @@
-import json
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, List, Optional
 
 from lightcycle.application.flow.complete_step import CompleteInput
 from lightcycle.application.flow.park_step import ParkInput, ParkStepUseCase
 from lightcycle.application.pool.pr_lookups import (
-    flow_for, latest_artifact, latest_judged_artifact, run_of, skip_unpinned,
+    flow_for, run_of, skip_unpinned,
 )
 from lightcycle.application.pool.skip_idle_ci_watch import SkipIdleCiWatchUseCase
-from lightcycle.application.pool.stack_reads import read_stack, record_final_stack
-from lightcycle.application.work.gate_hold import GateHold, route_name
-from lightcycle.application.work.close_item import (
-    CloseItemInput, TeardownRefused,
-)
-from lightcycle.domain.pool import stack_shape
 from lightcycle.domain.pool import (
     MISSING_STATUS, cancelled_check, check_label, ci_outcome, failing_checks, judged_checks, pr_workflows_expected, status_mismatch,
-    timed_out_check, unfinished_runs, unrun_checks,
+    timed_out_check, unfinished_runs,
 )
 from lightcycle.domain.pool.sleep import awake_elapsed
 from lightcycle.domain.work import State
-from lightcycle.domain.work.layer_ci_wait import (
-    LAYER_CI_MERGED, LAYER_CI_MOVED, LAYER_CI_WAIT, MERGE_NEXT,
-)
 from lightcycle.ports.github import NotYetRead, PrSync, ReadFailure
 
 
@@ -37,9 +27,6 @@ class CiUnread:
 class ResolveCiResponse:
     ci_resolved: List[str] = field(default_factory=list)
     ci_unread: List[CiUnread] = field(default_factory=list)
-
-
-_OWN = object()
 
 
 @dataclass
@@ -70,7 +57,6 @@ class _Verdict:
     runs: Optional[int]
     expectation: Any
     base: str
-    unrun: tuple = ()
     sleeps: tuple = ()
     unfinished: tuple = ()
 
@@ -87,7 +73,7 @@ def _reason(call, failure):
 
 class ResolveCiUseCase:
     def __init__(
-        self, store, github, flow_service, complete, *, close_item, clock, poll_seconds, ci_ceiling_seconds,
+        self, store, github, flow_service, complete, *, clock, poll_seconds, ci_ceiling_seconds,
         ci_start_window_seconds, ci_no_workflows_wait_seconds, wall_clock, views, trusted_authors,
         review_bots, ci_unconfirmed_note_polls,
     ):
@@ -95,7 +81,6 @@ class ResolveCiUseCase:
         self._github = github
         self._flow_service = flow_service
         self._complete = complete
-        self._close_item = close_item
         self._clock = clock
         self._poll_seconds = poll_seconds
         self._ci_ceiling_seconds = ci_ceiling_seconds
@@ -116,9 +101,6 @@ class ResolveCiUseCase:
         self._lagging = {}
         self._expected = {}
         self._unfinished_since = {}
-        self._stack_expected = {}
-        self._retarget_since = {}
-        self._gate_hold = GateHold(store)
         self._mismatch_noted = set()
         ci_ceiling_seconds()
         ci_start_window_seconds()
@@ -136,7 +118,7 @@ class ResolveCiUseCase:
             run_since = now
         self._unread_run[key] = (reason, run_since)
         if now - run_since > self._ci_ceiling_seconds() and self._store.get_node(step.id).role == "engine":
-            self._park_unread(step, key, reason, failure, int(now - run_since))
+            self._park_unread(step, reason, failure, int(now - run_since))
             self._unread_run.pop(key, None)
             return
         if now - since > self._poll_seconds() and reason != logged:
@@ -144,11 +126,8 @@ class ResolveCiUseCase:
             ci_unread.append(CiUnread(step.id, reason, getattr(failure, "stderr", "") or ""))
         self._unread[key] = (since, reason, logged)
 
-    def _park_unread(self, step, key, reason, failure, elapsed):
-        if "@" in key:
-            pr_value = key.partition("@")[2]
-        else:
-            pr_value = run_of(self._store, self._flow_service, step).pr
+    def _park_unread(self, step, reason, failure, elapsed):
+        pr_value = run_of(self._store, self._flow_service, step).pr
         text = getattr(failure, "stderr", "") or "none reported"
         ParkStepUseCase(self._store).execute(ParkInput(
             step=step.id,
@@ -311,7 +290,7 @@ class ResolveCiUseCase:
     def _already_closed(self, step):
         return self._store.get_node(step.id).state == State.DONE
 
-    def _judge(self, step, pr_value, key, required, ctx):
+    def _judge(self, step, pr_value, key, ctx):
         epoch = self._first_epoch.setdefault(key, self._views.poll_epoch())
         ctx.seen.add(key)
         ctx.awaited.add(pr_value)
@@ -341,11 +320,10 @@ class ResolveCiUseCase:
             self._note_unread(
                 step, _reason("checks", checks), checks, ctx.still_unread, ctx.ci_unread, key)
             return None
-        if required is _OWN:
-            required, reason, failure = self._required(pr_value)
-            if reason is not None:
-                self._note_unread(step, reason, failure, ctx.still_unread, ctx.ci_unread, key)
-                return None
+        required, reason, failure = self._required(pr_value)
+        if reason is not None:
+            self._note_unread(step, reason, failure, ctx.still_unread, ctx.ci_unread, key)
+            return None
         ceiling = self._ci_ceiling_seconds()
         now = self._wall_clock()
         judged_sha, since = self._first_judged.get(key, (None, now))
@@ -484,13 +462,7 @@ class ResolveCiUseCase:
         ) or "check 'unknown'"
         return "CI failed on %s: %s, %s." % (v.sha, clauses, where)
 
-    def _record_judged(self, step, verdicts):
-        self._store.add_artifact(step.id, "ci-judged-sha", verdicts[-1].sha, internal=True)
-        self._store.add_artifact(
-            step.id, "ci-judged-layers",
-            json.dumps({v.pr: v.sha for v in verdicts}, sort_keys=True), internal=True)
-
-    def _finish_unstacked(self, step, sd, v, ci_resolved):
+    def _finish(self, step, sd, v, ci_resolved):
         where = "PR %s" % v.pr
         if v.outcome == "pending":
             return
@@ -528,397 +500,6 @@ class ResolveCiUseCase:
             self._complete.execute(CompleteInput(step=step.id, outcome=sd.ci_failure, note=note))
             ci_resolved.append(step.item)
 
-    def _finish_stacked(self, step, sd, labelled, ci_resolved):
-        verdicts = [v for _, v in labelled if v is not None]
-        red = [(name, v) for name, v in labelled
-               if v is not None and v.outcome in ("failure", "timeout")]
-        if red and sd.ci_failure:
-            if not all(self._head_still(v) for _, v in red):
-                return
-            self._record_judged(step, verdicts)
-            note = " ".join(
-                self._failure_note(v, "%s (PR %s)" % (name, v.pr)) if v.outcome == "failure"
-                else self._timeout_note(v, "%s (PR %s)" % (name, v.pr))
-                for name, v in red)
-            if self._already_closed(step):
-                return
-            self._complete.execute(
-                CompleteInput(step=step.id, outcome=sd.ci_failure, note=note))
-            ci_resolved.append(step.item)
-            return
-        for name, v in labelled:
-            if v is not None and v.outcome in ("cancelled", "stalled"):
-                self._park_for(step, v, "%s (PR %s)" % (name, v.pr))
-                return
-        if len(verdicts) != len(labelled) or any(v.outcome != "success" for v in verdicts):
-            return
-        if not sd.ci_success or not all(self._head_still(v) for v in verdicts):
-            return
-        self._record_judged(step, verdicts)
-        note = "CI succeeded on %s." % "; ".join(
-            "%s (%s) %s" % (name, v.pr, v.sha) for name, v in labelled)
-        unrun = [(name, v) for name, v in labelled if v.unrun]
-        if unrun:
-            note += " " + " ".join(
-                "CI not run on %s (%s): %s." % (name, v.pr, ", ".join(v.unrun)) for name, v in unrun)
-            self._store.add_artifact(
-                step.id, "ci-not-run",
-                "\n".join("%s %s: %s" % (name, v.pr, ", ".join(v.unrun)) for name, v in unrun))
-        if self._already_closed(step):
-            return
-        self._complete.execute(CompleteInput(step=step.id, outcome=sd.ci_success, note=note))
-        ci_resolved.append(step.item)
-
-    def _stack_expectation(self, step, v, bottom_pr, ctx):
-        cached = self._stack_expected.get(v.key)
-        bottom_sync = self._github.pr_sync_state(bottom_pr)
-        if isinstance(bottom_sync, ReadFailure):
-            self._note_unread(step, _reason("sync", bottom_sync), bottom_sync, ctx.still_unread, ctx.ci_unread, v.key)
-            return None
-        bottom_base = bottom_sync.base_key.partition("@")[2]
-        if cached and cached[0] == v.sha and cached[1] == bottom_base:
-            return cached[2]
-        sources = self._github.workflow_sources(v.pr, v.sha)
-        if isinstance(sources, ReadFailure):
-            self._note_unread(
-                step, _reason("workflow-sources", sources), sources, ctx.still_unread, ctx.ci_unread, v.key)
-            return None
-        files = self._github.changed_files(v.pr, v.sha)
-        if isinstance(files, ReadFailure):
-            self._note_unread(
-                step, _reason("changed-files", files), files, ctx.still_unread, ctx.ci_unread, v.key)
-            return None
-        expectation = pr_workflows_expected(sources, bottom_base, files)
-        self._stack_expected[v.key] = (v.sha, bottom_base, expectation)
-        return expectation
-
-    def _mark_unrun(self, step, labelled, ctx):
-        bottom = labelled[0][1]
-        if bottom is None:
-            return labelled
-        required = bottom.required
-        files_by_label = {}
-        required_labels = set()
-        for c in bottom.checks:
-            label = check_label(c)
-            if files_by_label.get(label, "") == "":
-                files_by_label[label] = c.workflow_file
-            if required is not None and c.name in required:
-                required_labels.add(label)
-        expected = set(files_by_label)
-        window = self._ci_start_window_seconds()
-        marked = [labelled[0]]
-        for name, v in labelled[1:]:
-            if v is not None and v.outcome == "success":
-                unrun = unrun_checks(expected, v.checks)
-                required_unrun = tuple(label for label in unrun if label in required_labels)
-                other_unrun = tuple(label for label in unrun if label not in required_labels)
-                if other_unrun:
-                    expectation = self._stack_expectation(step, v, bottom.pr, ctx)
-                    if expectation is None:
-                        v = replace(v, outcome="pending")
-                        marked.append((name, v))
-                        continue
-                    other_unrun = tuple(
-                        label for label in other_unrun
-                        if not files_by_label[label] or files_by_label[label] in expectation.expected)
-                unrun = other_unrun + tuple(
-                    "%s (required by the base branch)" % label for label in required_unrun)
-                if unrun:
-                    if window is not None and awake_elapsed(v.since, v.now, v.sleeps) > window:
-                        v = replace(v, unrun=unrun)
-                    else:
-                        v = replace(v, outcome="pending")
-            marked.append((name, v))
-        return marked
-
-    def _settle_without_open_layer(self, step, run, stack):
-        closed = stack_shape.closed_layer_labels(stack.layers)
-        if closed:
-            ParkStepUseCase(self._store).execute_once(
-                ParkInput(
-                    step=step.id,
-                    observation="no layer is open and %s closed without merging" % ", ".join(closed),
-                    decision=(
-                        "reopen each closed layer with `gh pr reopen <url>`, or abandon the item"
-                    ),
-                )
-            )
-            return
-        if stack_shape.merge_blocker(stack.layers, run.pr) is not None:
-            return
-        flow = flow_for(self._flow_service, step)
-        outcome = self._merge_outcome(flow, flow.step_def(step.stage).phase)
-        if outcome is None:
-            ParkStepUseCase(self._store).execute_once(
-                ParkInput(
-                    step=step.id,
-                    observation=(
-                        "every layer merged, but the workflow declares no merge stage "
-                        "for phase '%s'" % flow.step_def(step.stage).phase
-                    ),
-                    decision=(
-                        "close the item with `lc close %s --outcome merged`, or add a stage "
-                        "with on_pr_merge to the workflow bundle" % step.item
-                    ),
-                )
-            )
-            return
-        disposition = flow.disposition_for(outcome)
-        if disposition is None:
-            ParkStepUseCase(self._store).execute_once(
-                ParkInput(
-                    step=step.id,
-                    observation=(
-                        "every layer merged, but the workflow does not declare a disposition "
-                        "for outcome '%s'" % outcome
-                    ),
-                    decision=(
-                        "declare 'disposition: %s completed' in the workflow bundle" % outcome
-                    ),
-                )
-            )
-            return
-        record_final_stack(self._store, run, stack)
-        merged_prs = frozenset([run.pr] + [layer.url for layer in stack.layers])
-        try:
-            self._close_item.execute(
-                CloseItemInput(
-                    item=step.item, reason=outcome, disposition=disposition, merged_prs=merged_prs
-                )
-            )
-        except TeardownRefused:
-            return
-
-    @staticmethod
-    def _merge_outcome(flow, phase):
-        for stage in flow.merge_stages():
-            sd = flow.step_def(stage)
-            if sd.phase == phase and sd.pr_merge:
-                return sd.pr_merge
-        return None
-
-    def _park_unworkable_stack(self, step, run, stack, settles_closed=False):
-        if stack.dissolved:
-            observation = (
-                "the stack %s is dissolved: GitHub no longer reports its layers" % run.stack)
-            decision = (
-                "re-create the stack and attach it with `lc attach %s stack <url>`, or abandon "
-                "the item, or, if every layer merged, close the item with "
-                "`lc close %s --outcome merged`; then unblock this step" % (step.item, step.item))
-            hold_text = "stack dissolved (would park)"
-        else:
-            closed = stack_shape.closed_layer_labels(stack.layers)
-            if not closed:
-                return False
-            if settles_closed and not any(layer.state == "open" for layer in stack.layers):
-                return False
-            observation = "%s closed without merging" % ", ".join(closed)
-            decision = (
-                "reopen each closed layer with `gh pr reopen <url>`, or abandon the item; "
-                "then unblock this step")
-            hold_text = "stack layer closed without merging (would park)"
-        if self._gate_hold.is_held(step.id):
-            self._gate_hold.observe(step, hold_text)
-            return True
-        ParkStepUseCase(self._store).execute_once(
-            ParkInput(step=step.id, observation=observation, decision=decision))
-        return True
-
-    def _judge_stack(self, step, sd, run, ctx, ci_resolved):
-        stack = read_stack(self._github, run.stack)
-        ctx.awaited.add(run.pr)
-        if self._park_unworkable_stack(step, run, stack, settles_closed=True):
-            return
-        if not stack.layers:
-            return
-        total = len(stack.layers)
-        open_layers = [
-            (position, layer) for position, layer in enumerate(stack.layers, start=1)
-            if layer.state == "open"
-        ]
-        if not open_layers:
-            self._settle_without_open_layer(step, run, stack)
-            return
-        labelled = []
-        for position, layer in open_layers:
-            key = "%s@%s" % (step.id, layer.url)
-            v = self._judge(step, layer.url, key, _OWN, ctx)
-            if self._store.get_node(step.id).role != "engine":
-                return
-            labelled.append(("layer %d of %d" % (position, total), v))
-        labelled = self._mark_unrun(step, labelled, ctx)
-        if self._store.get_node(step.id).role != "engine":
-            return
-        self._finish_stacked(step, sd, labelled, ci_resolved)
-
-    def _set_if_changed(self, step, atype, value):
-        if latest_artifact(self._store, step.id, atype) != value:
-            self._store.replace_artifact(step.id, atype, value, internal=True)
-
-    def _clear(self, step, *types):
-        present = {a.type for a in self._store.item_artifacts(step.id)}
-        for atype in types:
-            if atype in present:
-                self._store.remove_artifact(step.id, atype)
-
-    @staticmethod
-    def _decode_map(text):
-        try:
-            value = json.loads(text) if text else None
-        except (TypeError, ValueError):
-            return {}
-        return value if isinstance(value, dict) else {}
-
-    @staticmethod
-    def _decode_count(text):
-        try:
-            return int(text)
-        except (TypeError, ValueError):
-            return None
-
-    def _watch_gate_layers(self, ctx):
-        for step in self._store.all_nodes():
-            if step.type != "step" or step.state != State.WAITING or step.role != "human":
-                continue
-            if step.park.needs or skip_unpinned(self._store, self._flow_service, step):
-                continue
-            flow = flow_for(self._flow_service, step)
-            sd = flow.step_def(step.stage)
-            if sd.pr_merge is None:
-                continue
-            run = run_of(self._store, self._flow_service, step)
-            if run is None or not run.stack:
-                continue
-            self._watch_gate(step, flow, sd, run, ctx)
-
-    def _watch_gate(self, step, flow, sd, run, ctx):
-        stack = read_stack(self._github, run.stack)
-        if self._park_unworkable_stack(step, run, stack):
-            return
-        if not stack.layers:
-            return
-        held = self._gate_hold.is_held(step.id)
-        total = len(stack.layers)
-        open_layers = [
-            (position, layer) for position, layer in enumerate(stack.layers, start=1)
-            if layer.state == "open"
-        ]
-        if not open_layers:
-            if not held:
-                self._clear(step, LAYER_CI_WAIT, LAYER_CI_MOVED)
-            return
-        merged_now = sum(1 for layer in stack.layers if layer.state == "merged")
-        recorded_text = latest_artifact(self._store, step.id, LAYER_CI_MERGED)
-        recorded = self._decode_count(recorded_text)
-        keys_text = latest_judged_artifact(self._store, flow, step, "ci-judged-layers")
-        keys = self._decode_map(keys_text) if keys_text is not None else None
-        merge_trigger = False
-        if recorded is None and keys is None:
-            if merged_now > 0 and not held:
-                self._set_if_changed(step, LAYER_CI_MERGED, str(merged_now))
-        else:
-            derived = total - len(keys) if keys else 0
-            merge_trigger = merged_now > max(recorded or 0, derived)
-        open_urls = {layer.url for _, layer in open_layers}
-        moved = self._decode_map(latest_artifact(self._store, step.id, LAYER_CI_MOVED))
-        live_moved = {url: head for url, head in moved.items() if url in open_urls}
-        if live_moved != moved and not held:
-            if live_moved:
-                self._set_if_changed(
-                    step, LAYER_CI_MOVED, json.dumps(live_moved, sort_keys=True))
-            else:
-                self._clear(step, LAYER_CI_MOVED)
-        target = None
-        if merge_trigger:
-            target = open_layers[0]
-        else:
-            target = next(((p, l) for p, l in open_layers if l.url in live_moved), None)
-        if target is None:
-            if not held:
-                self._clear(step, LAYER_CI_WAIT)
-                self._set_if_changed(
-                    step, MERGE_NEXT, stack_shape.label(open_layers[0][0], total, open_layers[0][1].url))
-            return
-        position, layer = target
-        name = stack_shape.label(position, total, layer.url)
-        if not held:
-            self._set_if_changed(step, LAYER_CI_WAIT, name)
-            self._clear(step, MERGE_NEXT)
-        if merge_trigger and not self._retargeted(step, stack, layer, name, held, ctx):
-            return
-        v = self._judge(step, layer.url, "%s@%s" % (step.id, layer.url), _OWN, ctx)
-        if v is None or v.outcome == "pending":
-            return
-        where = "%s, after %s" % (
-            name, "its retarget" if merge_trigger else "its head moved")
-        if v.outcome in ("failure", "timeout"):
-            if not self._head_still(v):
-                return
-            note = (self._failure_note(v, where) if v.outcome == "failure"
-                    else self._timeout_note(v, where))
-            self._fail_gate(step, flow, sd, name, note, held)
-            return
-        if v.outcome in ("stalled", "cancelled"):
-            if not held:
-                self._park_for(step, v, where)
-            return
-        if v.outcome != "success" or held or not self._head_still(v):
-            return
-        if merge_trigger:
-            self._set_if_changed(step, LAYER_CI_MERGED, str(merged_now))
-        live_moved.pop(layer.url, None)
-        if live_moved:
-            self._set_if_changed(step, LAYER_CI_MOVED, json.dumps(live_moved, sort_keys=True))
-        else:
-            self._clear(step, LAYER_CI_MOVED)
-        self._clear(step, LAYER_CI_WAIT)
-        self._set_if_changed(
-            step, MERGE_NEXT, stack_shape.label(open_layers[0][0], total, open_layers[0][1].url))
-
-    def _retargeted(self, step, stack, layer, name, held, ctx):
-        key = "retarget@%s@%s" % (step.id, layer.url)
-        ctx.seen.add(key)
-        sync = self._github.pr_sync_state(layer.url)
-        if not isinstance(sync, PrSync):
-            return False
-        base = sync.base_key.partition("@")[2]
-        if base not in {l.head_ref for l in stack.layers}:
-            self._retarget_since.pop(key, None)
-            return True
-        now = self._clock()
-        since = self._retarget_since.setdefault(key, now)
-        window = self._ci_start_window_seconds()
-        if held or window is None or now - since <= window:
-            return False
-        ParkStepUseCase(self._store).execute_once(ParkInput(
-            step=step.id,
-            observation=(
-                "%s is still based on %s after the window; GitHub has not retargeted it "
-                "onto the trunk" % (name, base)),
-            decision=(
-                "retarget the layer onto the default branch on GitHub, then unblock this step"),
-        ))
-        return False
-
-    def _fail_gate(self, step, flow, sd, name, note, held):
-        if held:
-            route = route_name(flow, step, sd.pr_head_moved) if sd.pr_head_moved else "a park"
-            self._gate_hold.observe(
-                step, "layer CI failed on %s (would route to %s)" % (name, route))
-            return
-        if self._already_closed(step):
-            return
-        if sd.pr_head_moved:
-            self._clear(step, LAYER_CI_WAIT, LAYER_CI_MOVED)
-            self._complete.execute(CompleteInput(
-                step=step.id, outcome=sd.pr_head_moved, note=note))
-            return
-        ParkStepUseCase(self._store).execute_once(ParkInput(
-            step=step.id, observation=note,
-            decision="fix or re-run the check, then unblock this step",
-        ))
-
     def execute(self, sleeps=()) -> ResolveCiResponse:
         ci_resolved = []
         ctx = _Pass(sleeps=tuple(sleeps))
@@ -935,13 +516,9 @@ class ResolveCiUseCase:
             pr_value = run.pr if run else None
             if not pr_value:
                 continue
-            if run.stack:
-                self._judge_stack(step, sd, run, ctx, ci_resolved)
-                continue
-            v = self._judge(step, pr_value, step.id, _OWN, ctx)
+            v = self._judge(step, pr_value, step.id, ctx)
             if v is not None:
-                self._finish_unstacked(step, sd, v, ci_resolved)
-        self._watch_gate_layers(ctx)
+                self._finish(step, sd, v, ci_resolved)
         for key in [k for k in self._unread if k not in ctx.still_unread]:
             del self._unread[key]
         for key in [k for k in self._unread_run if k not in ctx.still_unread]:
@@ -959,13 +536,9 @@ class ResolveCiUseCase:
             del self._expected[key]
         for key in [k for k in self._unfinished_since if k not in ctx.seen]:
             del self._unfinished_since[key]
-        for key in [k for k in self._stack_expected if k not in ctx.seen]:
-            del self._stack_expected[key]
         for key in list(self._cancel_parked):
-            node = self._store.find_node(key.split("@")[0])
+            node = self._store.find_node(key)
             if node is None or node.state == State.DONE:
                 del self._cancel_parked[key]
-        for key in [k for k in self._retarget_since if k not in ctx.seen]:
-            del self._retarget_since[key]
         self._mismatch_noted &= ctx.seen
         return ResolveCiResponse(ci_resolved=ci_resolved, ci_unread=ctx.ci_unread)
