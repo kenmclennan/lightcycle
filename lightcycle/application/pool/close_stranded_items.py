@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from typing import List, Tuple
 
+from lightcycle.application.flow.closing_disposition import closing_disposition
 from lightcycle.application.flow.park_step import ParkInput, ParkStepUseCase
 from lightcycle.application.work.close_item import (
     CloseItemInput, CloseItemUseCase, TeardownRefused,
@@ -17,9 +18,10 @@ class CloseStrandedItemsResponse:
 
 
 class CloseStrandedItemsUseCase:
-    def __init__(self, store, worktrees):
+    def __init__(self, store, worktrees, flow):
         self._store = store
         self._worktrees = worktrees
+        self._flow = flow
         self._closer = CloseItemUseCase(store, worktrees)
 
     def _stranded_children(self, item):
@@ -32,8 +34,11 @@ class CloseStrandedItemsUseCase:
                 return None
         return children
 
+    def _closing_step(self, children):
+        return max(children, key=lambda c: (c.closed_at or "", c.id))
+
     def _repark(self, children, findings):
-        newest = max(children, key=lambda c: (c.closed_at or "", c.id))
+        newest = self._closing_step(children)
         ParkStepUseCase(self._store).execute_once(
             ParkInput(
                 step=newest.id,
@@ -52,9 +57,11 @@ class CloseStrandedItemsUseCase:
             children = self._stranded_children(item)
             if children is None:
                 continue
+            disposition = closing_disposition(
+                self._store, self._flow, item, self._closing_step(children).outcome)
             try:
                 self._closer.execute(CloseItemInput(
-                    item=item.id, reason=_RECOVERY_REASON, disposition="completed"))
+                    item=item.id, reason=_RECOVERY_REASON, disposition=disposition))
             except TeardownRefused as e:
                 self._repark(children, e.findings)
                 refused.append((item.id, "; ".join(e.findings)))

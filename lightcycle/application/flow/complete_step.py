@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from typing import FrozenSet, Optional
 
 from lightcycle.application.errors import RouteUnavailable, UseCaseError
+from lightcycle.application.flow.closing_disposition import closing_disposition
 from lightcycle.application.flow.escapes import EscapeRecorder
 from lightcycle.application.flow.engine_steps import (
     AUDIT_STEP, DAILY_SUMMARY_STEP, FINDINGS_STEP, HELD_COMMENT_ORIGIN_LABEL, HELD_COMMENT_STEP,
@@ -260,14 +261,8 @@ class CompleteStepUseCase:
             return None
         close = CloseItemInput(
             item=t.item, reason=_AUTO_CLOSE_REASON,
-            disposition=self._disposition_of(node, outcome))
+            disposition=closing_disposition(self._store, self._flow, node, outcome))
         return ClosePlan(close=close, findings=tuple(self._closer.teardown_findings(close)))
-
-    def _disposition_of(self, item, outcome):
-        declared = None
-        if self._store.item_workflow(item.id):
-            declared = self._flow.flow_for(item).disposition_for(outcome)
-        return declared or "completed"
 
     def _complete_workflow(self, t, input: CompleteInput, repair) -> CompleteResponse:
         name = self._flow.workflow_for(t)
