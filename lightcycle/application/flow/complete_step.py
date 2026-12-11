@@ -207,7 +207,7 @@ class CompleteStepUseCase:
         self, t, input: CompleteInput, spec=None, writes=None, ends_pass=False, enrol=None,
         repair=False,
     ) -> CompleteResponse:
-        plan = self._close_plan(t, spec is not None)
+        plan = self._close_plan(t, input.outcome, spec is not None)
         runs = []
         refusal = None
         closed = False
@@ -250,7 +250,7 @@ class CompleteStepUseCase:
         elif runs and released:
             self._store.label_remove(item, RELEASE_PENDING_LABEL)
 
-    def _close_plan(self, t, creates_next):
+    def _close_plan(self, t, outcome, creates_next):
         if creates_next or not t.item:
             return None
         node = self._store.get_node(t.item)
@@ -258,8 +258,16 @@ class CompleteStepUseCase:
             return None
         if any(c.state != State.DONE for c in self._store.children(t.item) if c.id != t.id):
             return None
-        close = CloseItemInput(item=t.item, reason=_AUTO_CLOSE_REASON, disposition="completed")
+        close = CloseItemInput(
+            item=t.item, reason=_AUTO_CLOSE_REASON,
+            disposition=self._disposition_of(node, outcome))
         return ClosePlan(close=close, findings=tuple(self._closer.teardown_findings(close)))
+
+    def _disposition_of(self, item, outcome):
+        declared = None
+        if self._store.item_workflow(item.id):
+            declared = self._flow.flow_for(item).disposition_for(outcome)
+        return declared or "completed"
 
     def _complete_workflow(self, t, input: CompleteInput, repair) -> CompleteResponse:
         name = self._flow.workflow_for(t)
