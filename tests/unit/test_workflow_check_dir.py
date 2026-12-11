@@ -302,6 +302,19 @@ class TestWorkflowCheckDir(unittest.TestCase):
         self.assertEqual(out, "spec-driven: FAILED\n")
         self.assertIn("nonexistent-frag", err)
 
+    def test_a_bundle_problem_fails_every_result_line_under_graph(self):
+        self._require(">=0.7.0")
+        shutil.copy(
+            os.path.join(self.tmp, "workflows", "spec-driven.md"),
+            os.path.join(self.tmp, "workflows", "other.md"),
+        )
+        rc, out, err = run_check("--dir", self.tmp, "--graph")
+        self.assertEqual(rc, 1)
+        self.assertIn("other: FAILED", out)
+        self.assertIn("spec-driven: FAILED", out)
+        self.assertNotIn(": ok", out)
+        self.assertIn(">=0.7.0", err)
+
     def test_json_for_one_workflow_keeps_the_pinned_shape(self):
         rc, out, _err = run_check("--dir", _bundle(self.tmp), "spec-driven", "--json")
         self.assertEqual(rc, 0)
