@@ -7,6 +7,7 @@ from lightcycle.application.services.flow import FlowService
 from lightcycle.application.work.close_item import (
     RELEASE_PENDING_LABEL, TEARDOWN_REFUSED_ARTIFACT, CloseItemInput, CloseItemUseCase,
 )
+from lightcycle.domain.flow.flow import Flow
 from lightcycle.domain.work import State
 from lightcycle.ports.git import GitReadError
 from tests.support.fake_fs import FakeFs
@@ -61,6 +62,16 @@ def _world(store=None, worktrees=None):
     store.update_state(step, State.RUNNING)
     store.assign(step, "sp-1")
     return store, worktrees or StubWorktrees(), item, step
+
+
+def _recover(store, worktrees, flow=None):
+    flow = flow or FlowService(FakeFs(METAS), store)
+    return CloseStrandedItemsUseCase(store, worktrees, flow).execute()
+
+
+class _DispositionFlow(FlowService):
+    def flow_for(self, node):
+        return Flow({}, disposition={"wontfix": "abandoned"})
 
 
 def _strand(store, item_title="stranded"):
@@ -170,7 +181,7 @@ class TestStrandedItems(unittest.TestCase):
         wt = StubWorktrees()
         item, _ = _strand(store)
 
-        resp = CloseStrandedItemsUseCase(store, wt).execute()
+        resp = _recover(store, wt)
 
         self.assertEqual(resp.closed, [item])
         self.assertEqual(store.get_node(item).state, State.DONE)
@@ -187,7 +198,7 @@ class TestStrandedItems(unittest.TestCase):
                 open_step = store.create_step(stage="next", role=role, item=item)
                 store.update_state(open_step, state)
 
-                resp = CloseStrandedItemsUseCase(store, wt).execute()
+                resp = _recover(store, wt)
 
                 self.assertEqual(resp.closed, [])
                 self.assertEqual(wt.guard_calls, [])
@@ -200,7 +211,7 @@ class TestStrandedItems(unittest.TestCase):
         store.complete_node(item, "done", "completed")
         store.reopen(item)
 
-        resp = CloseStrandedItemsUseCase(store, wt).execute()
+        resp = _recover(store, wt)
 
         self.assertEqual(resp.closed, [])
 
@@ -213,7 +224,7 @@ class TestStrandedItems(unittest.TestCase):
                 closed_at = store.get_node(step).closed_at
                 store._history[item] = [("done", _shift(closed_at, delta))]
 
-                resp = CloseStrandedItemsUseCase(store, wt).execute()
+                resp = _recover(store, wt)
 
                 self.assertEqual(resp.closed == [item], stranded)
 
@@ -222,7 +233,7 @@ class TestStrandedItems(unittest.TestCase):
         wt = StubWorktrees(["unmerged commits on feat/x"])
         item, step = _strand(store)
 
-        resp = CloseStrandedItemsUseCase(store, wt).execute()
+        resp = _recover(store, wt)
 
         self.assertEqual(resp.refused, [(item, "unmerged commits on feat/x")])
         parked = store.get_node(step)
@@ -230,7 +241,7 @@ class TestStrandedItems(unittest.TestCase):
         self.assertIn("unmerged commits on feat/x", parked.park.reason)
         self.assertIn("lc done %s" % step, parked.park.needs)
 
-        CloseStrandedItemsUseCase(store, wt).execute()
+        _recover(store, wt)
 
         self.assertEqual(wt.guard_calls, [item])
 
@@ -247,7 +258,7 @@ class TestStrandedItems(unittest.TestCase):
                 inner.guard_calls.append(item)
                 return ["dirty"] if item == refused else []
 
-        resp = CloseStrandedItemsUseCase(store, PerItem()).execute()
+        resp = _recover(store, PerItem())
 
         self.assertEqual(resp.closed, [good])
         self.assertEqual(resp.refused, [(refused, "dirty")])
@@ -260,7 +271,7 @@ class TestStrandedItems(unittest.TestCase):
         self.assertEqual(store.get_node(step).state, State.DONE)
         self.assertNotEqual(store.get_node(item).state, State.DONE)
 
-        refusal = CloseStrandedItemsUseCase(store, wt).execute()
+        refusal = _recover(store, wt)
 
         self.assertEqual(refusal.refused, [(item, "dirty")])
         self.assertEqual(store.get_node(step).state, State.WAITING)
@@ -269,6 +280,35 @@ class TestStrandedItems(unittest.TestCase):
         _complete(store, wt, step)
 
         self.assertEqual(store.get_node(item).state, State.DONE)
+
+
+class TestRecoveryDisposition(unittest.TestCase):
+    def _recovered_disposition(self, outcome, workflow="flows/story"):
+        store = FakeStore()
+        item = store.create_item("story", "a description", workflow=workflow)
+        step = store.create_step(stage="finalise", role="agent", item=item)
+        store.update_state(step, State.RUNNING)
+        store.assign(step, "sp-1")
+        wt = StubWorktrees(["dirty"])
+        flow = _DispositionFlow(FakeFs(METAS), store)
+        uc = CompleteStepUseCase(store, flow, wt, config=None)
+        uc.execute(CompleteInput(step=step, outcome=outcome))
+        self.assertNotEqual(store.get_node(item).state, State.DONE)
+
+        wt.findings = []
+        resp = _recover(store, wt, flow)
+
+        self.assertEqual(resp.closed, [item])
+        return store.get_node(item).disposition
+
+    def test_a_refused_close_on_a_mapped_outcome_is_recovered_with_the_mapping(self):
+        self.assertEqual(self._recovered_disposition("wontfix"), "abandoned")
+
+    def test_an_unmapped_outcome_is_recovered_as_completed(self):
+        self.assertEqual(self._recovered_disposition("done"), "completed")
+
+    def test_an_item_with_no_workflow_is_recovered_as_completed(self):
+        self.assertEqual(self._recovered_disposition("wontfix", workflow=None), "completed")
 
 
 class TestReleasePendingMarker(unittest.TestCase):

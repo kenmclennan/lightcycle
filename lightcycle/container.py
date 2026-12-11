@@ -282,7 +282,7 @@ class Container:
                 NoteReleaseHoldsUseCase(
                     self.store, ReleaseHolds(self.store, flow), self.monotonic,
                     self.config.release_hold_note_seconds)),
-            stranded_gate=CloseStrandedItemsUseCase(self.store, worktrees),
+            stranded_gate=CloseStrandedItemsUseCase(self.store, worktrees, flow),
             callout_gate=CalloutDispatchUseCase(
                 self.store, flow, self.config, self.script_runner, self.github, worktrees),
             config_reload=ReloadConfigUseCase(
