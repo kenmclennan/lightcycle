@@ -1443,7 +1443,9 @@ class LightcycleApp(App):
             icon_cell = icon_cell + Text(
                 row.dependency_icon, style=COLOURS[DEPENDENCY_BLOCKED_EXTRA_GLYPH.colour]
             )
-        step_cell = Text("\n".join(self._step_lines(row, layout)), style=COLOURS[row.step_colour])
+        step_lines = self._step_lines(row, layout)
+        step_spacer = ROW_SPACER if len(step_lines) > 1 else ""
+        step_cell = Text("\n".join(step_lines) + step_spacer, style=COLOURS[row.step_colour])
         project_cell = Text(row.project, style=COLOURS["cyan"]) if row.project else ""
         cost_cell = Text(row.cost, style=COLOURS["dim"]) if row.cost else ""
         time_cell = Text(row.time, style=COLOURS["dim"]) if row.time else ""
