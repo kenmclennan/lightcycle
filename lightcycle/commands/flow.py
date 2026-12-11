@@ -7,7 +7,6 @@ from lightcycle.cli_commands import COMMANDS, build_parser
 from lightcycle.domain.work import (
     DONE_FIELDS_BY_TYPE, refuse_fields,
 )
-from lightcycle.application.work.record_live_stacks import RecordLiveStacksUseCase
 from lightcycle.application.work.stack_layers import StackLayers
 from lightcycle.application.work.close_item import TeardownRefused
 from lightcycle.application.work import (
@@ -139,7 +138,6 @@ def cmd_done(argv):
             gate = RecordMergedGateRunUseCase(
                 container().store, container().github, _flow())
             gate_input = RecordMergedGateRunInput(step=a.id, outcome=a.outcome)
-            gate.refuse_unmerged_layer(gate_input)
             gate.execute(gate_input)
             merged_prs = gate.merged_prs_at_pass_end(gate_input)
             resp = CompleteStepUseCase(
@@ -165,7 +163,6 @@ def cmd_done(argv):
                 )
                 return 2
             RefuseHeldStepUseCase(container().store, container().workers).execute(a.id)
-            RecordLiveStacksUseCase(container().store, container().github).execute(a.id)
             CloseItemUseCase(container().store, _worktrees()).execute(
                 CloseItemInput(item=a.id, reason=a.outcome, disposition=disposition, note=note)
             )

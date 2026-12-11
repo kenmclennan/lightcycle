@@ -30,15 +30,3 @@ def rebaseline(store, github, run):
         return
     store.set_stack_seen(
         run.id, stack_shape.encode(stack_shape.record_of(stack.layers, {}, None)))
-
-
-def record_final_stack(store, run, stack):
-    previous = stack_shape.decode(run.stack_seen)
-    heads = tuple(dict.fromkeys(
-        l.head_ref for l in stack.layers if l.head_ref and l.head_ref != run.branch
-    ))
-    record = stack_shape.record_of(stack.layers, {}, previous)
-    if stack_shape.layer_branches(run) == heads and stack_shape.decode(run.stack_seen) == record:
-        return run
-    store.set_stack_seen(run.id, stack_shape.encode(record))
-    return store.get_run(run.id)
