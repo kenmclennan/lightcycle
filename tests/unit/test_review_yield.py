@@ -143,14 +143,11 @@ class TestParseFindings(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_findings(json.dumps([broken]))
 
-    def test_layer_accepts_positive_integer_or_null(self):
-        parse_findings(json.dumps([dict(self.good, layer=2)]))
-        parse_findings(json.dumps([dict(self.good, layer=None)]))
-
-    def test_layer_refuses_zero_bool_and_string(self):
-        self._refused(layer=0)
-        self._refused(layer=True)
-        self._refused(layer="2")
+    def test_a_layer_key_is_refused_as_an_unknown_key(self):
+        for layer in (2, None):
+            with self.assertRaises(ValueError) as ctx:
+                parse_findings(json.dumps([dict(self.good, layer=layer)]))
+            self.assertEqual(str(ctx.exception), "review-findings[0] has unknown key(s) layer")
 
     def test_not_an_array_or_not_json_is_refused(self):
         with self.assertRaises(ValueError):
@@ -418,7 +415,18 @@ class TestReviewYield(unittest.TestCase):
         self.assertEqual(stage["cost_usd"], sum(r["cost_usd"] for r in stage["verdict_rows"]))
         self.assertEqual(
             {k for k in stage["verdict_rows"][0]},
-            {"step", "item", "pass", "phase", "outcome", "closed_at", "cost_usd", "findings", "layers", "effort"})
+            {"step", "item", "pass", "phase", "outcome", "closed_at", "cost_usd", "findings", "effort"})
+
+    def test_a_stored_finding_with_a_layer_key_is_counted_and_returned_unchanged(self):
+        rig = _Rig()
+        rig.done("done")
+        stored = {"severity": "low", "kind": "style", "file": None, "line": None,
+                  "summary": "nit", "layer": 2}
+        rig.store.add_artifact(rig.current, "review-findings", json.dumps([stored]))
+        rig.done("rejected")
+        (stage,) = self._report(rig)["stages"]
+        self.assertEqual((stage["rejections"], stage["findings"]["count"]), (1, 1))
+        self.assertEqual([r["findings"] for r in stage["verdict_rows"]], [[stored]])
 
     def test_verdict_rows_carry_effort(self):
         rig, rejected, passed = self._setup()
@@ -525,8 +533,7 @@ class TestReviewYield(unittest.TestCase):
         self.assertEqual(
             set(report["stages"][0]),
             {"workflow", "stage", "pass_outcome", "verdicts", "passes", "rejections", "cost_usd",
-             "findings", "escapes", "verdict_rows", "escape_rows", "items", "prs",
-             "layer_rejections", "findings_by_layer"})
+             "findings", "escapes", "verdict_rows", "escape_rows", "items", "prs"})
         self.assertEqual(
             set(report["stages"][0]["findings"]),
             {"verdicts_with_findings", "verdicts_reporting_none", "count"})
@@ -552,14 +559,14 @@ class TestSeveralPassOutcomes(unittest.TestCase):
         self.assertEqual(stage["pass_outcome"], "next, complete")
         self.assertEqual((stage["verdicts"], stage["passes"], stage["rejections"]), (3, 2, 1))
 
-    def test_layer_findings_on_a_listed_outcome_are_not_rejections(self):
+    def test_findings_on_a_listed_outcome_are_not_rejections(self):
         rig, planned, rejected, completed = self._rig()
         for step in (planned, rejected, completed):
             rig.store.add_artifact(
-                step, "review-findings", json.dumps([_finding(layer=1)]), internal=True)
+                step, "review-findings", json.dumps([_finding()]), internal=True)
         (stage,) = ReviewYieldUseCase(
             rig.store, _FlowAdapter(_SEVERAL_FLOW)).execute(None)["stages"]
-        self.assertEqual(stage["layer_rejections"], 1)
+        self.assertEqual((stage["rejections"], stage["findings"]["count"]), (1, 3))
 
     def test_an_escape_names_the_latest_listed_pass(self):
         rig, _planned, _rejected, completed = self._rig()
@@ -578,22 +585,15 @@ class TestSeveralPassOutcomes(unittest.TestCase):
         self.assertEqual(row["verdict_step"], planned)
 
 
-def _finding(layer=None, **extra):
+def _finding(**extra):
     element = {"severity": "low", "kind": "style", "file": None, "line": None, "summary": "nit"}
-    if layer is not None:
-        element["layer"] = layer
     return dict(element, **extra)
 
 
-class TestLayerFigures(unittest.TestCase):
-    def _rig(self, layer_count=3, state="merged"):
+class TestPrFigures(unittest.TestCase):
+    def _rig(self):
         rig = _Rig()
-        record = [
-            {"number": n, "state": "merged", "head_ref": "layer-%d" % n, "base": None}
-            for n in range(1, layer_count + 1)
-        ]
-        rig.store.set_stack_seen(rig.rid, json.dumps(record))
-        rig.store.close_run(rig.rid, state)
+        rig.store.close_run(rig.rid, "merged")
         return rig
 
     def _verdict(self, rig, outcome, findings):
@@ -607,44 +607,18 @@ class TestLayerFigures(unittest.TestCase):
         (stage,) = report["stages"]
         return stage
 
-    def test_three_rejections_on_three_layers_are_three_prs_for_one_item(self):
+    def test_three_rejections_on_one_run_are_one_pr_for_one_item(self):
         rig = self._rig()
-        for n in (1, 2, 3):
-            self._verdict(rig, "rejected", [_finding(n)])
+        for _ in range(3):
+            self._verdict(rig, "rejected", [_finding()])
         stage = self._stage(rig)
-        self.assertEqual(
-            (stage["rejections"], stage["layer_rejections"], stage["prs"], stage["items"]),
-            (3, 3, 3, 1))
-
-    def test_one_rejection_naming_three_layers_counts_three_layer_rejections(self):
-        rig = self._rig()
-        self._verdict(rig, "rejected", [_finding(1), _finding(2), _finding(3)])
-        stage = self._stage(rig)
-        self.assertEqual((stage["rejections"], stage["layer_rejections"]), (1, 3))
-        self.assertEqual(stage["verdict_rows"][0]["layers"], [1, 2, 3])
-
-    def test_an_unstacked_rejection_without_layer_matches_rejections(self):
-        rig = self._rig(layer_count=0)
-        rig.store.set_stack_seen(rig.rid, None)
-        self._verdict(rig, "rejected", [_finding(), _finding()])
-        stage = self._stage(rig)
-        self.assertEqual((stage["rejections"], stage["layer_rejections"]), (1, 1))
-        self.assertEqual(stage["findings_by_layer"], {"unlayered": 2})
-        self.assertEqual(stage["prs"], 1)
-
-    def test_a_mixed_verdict_counts_against_the_layer_and_unlayered(self):
-        rig = self._rig()
-        self._verdict(rig, "rejected", [_finding(2), _finding()])
-        stage = self._stage(rig)
-        self.assertEqual(stage["layer_rejections"], 2)
-        self.assertEqual(stage["findings_by_layer"], {"2": 1, "unlayered": 1})
+        self.assertEqual((stage["rejections"], stage["prs"], stage["items"]), (3, 1, 1))
 
     def test_a_passing_verdict_adds_findings_but_no_rejection(self):
         rig = self._rig()
-        self._verdict(rig, "done", [_finding(1)])
+        self._verdict(rig, "done", [_finding()])
         stage = self._stage(rig)
-        self.assertEqual((stage["rejections"], stage["layer_rejections"]), (0, 0))
-        self.assertEqual(stage["findings_by_layer"], {"1": 1})
+        self.assertEqual((stage["rejections"], stage["findings"]["count"]), (0, 1))
 
 
 if __name__ == "__main__":

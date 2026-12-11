@@ -13,7 +13,6 @@ class ItemSignals:
     slow_steps: List[SlowStep] = field(default_factory=list)
     prs: int = 0
     prs_merged: int = 0
-    layers: List[Dict[str, object]] = field(default_factory=list)
 
     def total_duration(self) -> Optional[float]:
         known = [v for v in self.durations.values() if v is not None]

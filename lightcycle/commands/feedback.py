@@ -94,10 +94,9 @@ def cmd_review_yield(argv):
     print("window: since %s" % report["since"] if report["since"] else "window: all steps in the store")
     for g in report["stages"]:
         print("%s %s: %d verdicts (%d pass, %d reject), %d findings, %d escapes, $%.2f, "
-              "%d PRs, %d layer rejections" % (
+              "%d PRs" % (
             g["workflow"] or "-", g["stage"], g["verdicts"], g["passes"], g["rejections"],
-            g["findings"]["count"], g["escapes"]["count"], g["cost_usd"], g["prs"],
-            g["layer_rejections"]))
+            g["findings"]["count"], g["escapes"]["count"], g["cost_usd"], g["prs"]))
     print("unattributed escapes: %d" % len(report["unattributed_escapes"]))
     print("undeclared steps: %d" % report["undeclared_steps"])
     return 0
