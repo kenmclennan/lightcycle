@@ -67,12 +67,12 @@ class RetroUseCase:
                 if not flow.declared(step.stage):
                     continue
                 review = flow.step_def(step.stage).review
-                if review is None:
+                if not review:
                     continue
                 reported = self._findings_of(step)
                 for key, n in layers.findings_by_layer(reported).items():
                     findings[key] = findings.get(key, 0) + n
-                if step.outcome != review:
+                if step.outcome not in review:
                     for key, n in layers.layer_rejections(reported).items():
                         rejections[key] = rejections.get(key, 0) + n
             keys = sorted(set(rejections) | set(findings), key=_layer_order)

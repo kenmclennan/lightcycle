@@ -47,12 +47,22 @@ _TRUST = dict(trusted_authors=lambda: frozenset({"ken"}), review_bots=lambda: fr
               poll_epoch=lambda: 0, unread_note_polls=lambda: 3)
 
 
+_SEVERAL_FLOW = flow_from_metas(dict(
+    _METAS,
+    reviewer={"model": "sonnet", "step": "review-code", "phase": "code",
+              "review": "next, complete",
+              "routes": {"next": "write-code", "complete": "await-merge",
+                         "rejected": "write-code"}},
+))
+
+
 class _Rig:
-    def __init__(self):
+    def __init__(self, flow=_FLOW):
+        self.flow = flow
         self.store = FakeStore()
         self.item = self.store.create_item("feature", "d")
         self.rid = plant_pr(self.store, self.item, "https://github.com/x/y/pull/1", phase="code")
-        self.complete = CompleteStepUseCase(self.store, _FlowAdapter(_FLOW), worktrees=NoopWorktrees(), config=None)
+        self.complete = CompleteStepUseCase(self.store, _FlowAdapter(flow), worktrees=NoopWorktrees(), config=None)
         self.current = self.store.create_step(stage="write-code", role="agent", item=self.item)
 
     def done(self, outcome, note=None):
@@ -68,12 +78,12 @@ class _Rig:
 
 class TestFlowParsing(unittest.TestCase):
     def test_review_and_sends_back_are_read_onto_the_step_def(self):
-        self.assertEqual(_FLOW.step_def("review-code").review, "done")
+        self.assertEqual(_FLOW.step_def("review-code").review, ("done",))
         self.assertEqual(_FLOW.step_def("await-merge").sends_back, ("changes", "conflicted"))
 
-    def test_absent_keys_give_none_and_empty(self):
+    def test_absent_keys_give_empty(self):
         sd = _FLOW.step_def("write-code")
-        self.assertIsNone(sd.review)
+        self.assertEqual(sd.review, ())
         self.assertEqual(sd.sends_back, ())
 
     def test_two_stages_bound_to_one_step_file_both_inherit(self):
@@ -81,7 +91,7 @@ class TestFlowParsing(unittest.TestCase):
             "a": {"model": "sonnet", "step": "first", "routes": {"done": "second"},
                   "review": "done"},
         })
-        self.assertEqual(flow.step_def("first").review, "done")
+        self.assertEqual(flow.step_def("first").review, ("done",))
 
 
 class TestClassifySource(unittest.TestCase):
@@ -522,6 +532,50 @@ class TestReviewYield(unittest.TestCase):
             {"verdicts_with_findings", "verdicts_reporting_none", "count"})
         self.assertEqual(set(report["stages"][0]["escapes"]), {"count", "by_source"})
         json.dumps(report)
+
+
+class TestSeveralPassOutcomes(unittest.TestCase):
+    def _rig(self):
+        rig = _Rig(_SEVERAL_FLOW)
+        rig.done("done")
+        planned = rig.done("next")
+        rig.done("done")
+        rejected = rig.done("rejected")
+        rig.done("done")
+        completed = rig.done("complete")
+        return rig, planned, rejected, completed
+
+    def test_every_listed_outcome_counts_as_a_pass(self):
+        rig, _planned, _rejected, _completed = self._rig()
+        (stage,) = ReviewYieldUseCase(
+            rig.store, _FlowAdapter(_SEVERAL_FLOW)).execute(None)["stages"]
+        self.assertEqual(stage["pass_outcome"], "next, complete")
+        self.assertEqual((stage["verdicts"], stage["passes"], stage["rejections"]), (3, 2, 1))
+
+    def test_layer_findings_on_a_listed_outcome_are_not_rejections(self):
+        rig, planned, rejected, completed = self._rig()
+        for step in (planned, rejected, completed):
+            rig.store.add_artifact(
+                step, "review-findings", json.dumps([_finding(layer=1)]), internal=True)
+        (stage,) = ReviewYieldUseCase(
+            rig.store, _FlowAdapter(_SEVERAL_FLOW)).execute(None)["stages"]
+        self.assertEqual(stage["layer_rejections"], 1)
+
+    def test_an_escape_names_the_latest_listed_pass(self):
+        rig, _planned, _rejected, completed = self._rig()
+        rig.done("changes", note="rename the thing")
+        (row,) = rig.store.escapes_since("")
+        self.assertEqual(row.verdict_step, completed)
+
+    def test_a_post_merge_escape_finds_an_earlier_listed_outcome(self):
+        rig = _Rig(_SEVERAL_FLOW)
+        rig.done("done")
+        planned = rig.done("next")
+        fix = rig.store.create_item("fix", "d")
+        LinkSourceUseCase(rig.store).execute(fix, [rig.item], None)
+        report = ReviewYieldUseCase(rig.store, _FlowAdapter(_SEVERAL_FLOW)).execute(None)
+        (row,) = report["stages"][0]["escape_rows"]
+        self.assertEqual(row["verdict_step"], planned)
 
 
 def _finding(layer=None, **extra):

@@ -106,10 +106,6 @@ class CheckWorkflowDirUseCase:
                     o.strip() for o in str(step_meta[key] or "").split(",") if o.strip()]
                 if not declared:
                     problems.append("step %s declares an empty %s:" % (role, key))
-                if key == "review" and len(declared) > 1:
-                    problems.append(
-                        "step %s declares review: %r; it takes one pass outcome"
-                        % (role, step_meta[key]))
                 known = self._bound_outcomes(bundle, role)
                 for outcome in declared:
                     if outcome not in known:

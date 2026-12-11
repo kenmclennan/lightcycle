@@ -160,7 +160,7 @@ class LinkArtifactUseCase:
             raise UseCaseError(
                 "'%s' is not a step - review-findings attaches to the review step" % step_id
             )
-        if self._flow.flow_for(node).step_def(node.stage).review is None:
+        if not self._flow.flow_for(node).step_def(node.stage).review:
             raise UseCaseError(
                 "step '%s' (%s) is not a review step - its step file declares no review: key"
                 % (step_id, node.stage)

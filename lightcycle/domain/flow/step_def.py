@@ -47,7 +47,7 @@ class StepDef:
     detail: Optional[Tuple[str, ...]] = None
     github_heavy: bool = False
     always_run: bool = False
-    review: Optional[str] = None
+    review: Tuple[str, ...] = ()
     sends_back: Tuple[str, ...] = ()
     config_keys: Tuple[str, ...] = ()
 
