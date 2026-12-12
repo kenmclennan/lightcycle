@@ -728,8 +728,6 @@ class TestSqliteStoreAddsColumnsToTablesThatAlreadyExist(unittest.TestCase):
         cols = {r[1] for r in s._conn.execute("PRAGMA table_info(phase_runs)").fetchall()}
         self.assertIn("comments_dispatched_through", cols)
         self.assertIn("comments_handled_through", cols)
-        self.assertIn("stack", cols)
-        self.assertIn("stack_seen", cols)
 
     def test_reading_a_run_works_after_the_columns_are_added(self):
         s = self._store_without_the_ledger_columns()
@@ -737,18 +735,6 @@ class TestSqliteStoreAddsColumnsToTablesThatAlreadyExist(unittest.TestCase):
         pid = s.open_pass(item)
         s.open_run(item, pid, "code")
         self.assertIsNone(s.runs_of(item)[0].comments_handled_through)
-        self.assertIsNone(s.runs_of(item)[0].stack)
-        self.assertIsNone(s.runs_of(item)[0].stack_seen)
-
-    def test_an_existing_run_row_reads_stack_seen_as_none_after_opening(self):
-        s = self._store_without_the_ledger_columns()
-        s._conn.execute(
-            "INSERT INTO phase_runs (id, item, pass_id, phase) VALUES ('r1', 'GRID-1', 'p1', 'code')"
-        )
-        s._conn.commit()
-        s.release()
-        reopened = SqliteStore(s._config)
-        self.assertIsNone(reopened.get_run("r1").stack_seen)
 
 
 class TestSqliteStoreAddsTheHistoryIndex(unittest.TestCase):
@@ -1639,6 +1625,110 @@ class TestSqliteStoreDropsStepTitleColumn(unittest.TestCase):
         t = store.get_step("s-1")
         self.assertFalse(hasattr(t, "title"))
         self.assertEqual(t.created_at, "2026-01-01")
+
+
+class TestSqliteStoreDropsTheStackData(unittest.TestCase):
+    STACK_TYPES = (
+        "ci-judged-layers",
+        "ci-not-run",
+        "feedback-layers",
+        "pr-layer-heads",
+        "layer-ci-wait",
+        "layer-ci-moved",
+        "layer-ci-merged",
+        "merge-next",
+        "stack-base",
+        "stack-retargeted",
+    )
+    KEPT_TYPES = ("pr", "ci-judged-sha", "spec")
+    RUN_COLUMNS = (
+        "id, item, pass_id, phase, branch, pr, content_pin, comments_dispatched_through, "
+        "comments_handled_through, state, opened_at, closed_at"
+    )
+
+    def _stacked_store(self):
+        s = make_sqlite_store()
+        item = s.create_item("an item", "a description", shortcode="GRID")
+        pid = s.open_pass(item)
+        stacked = s.open_run(item, pid, "code")
+        s.open_run(item, pid, "spec")
+        for atype in self.STACK_TYPES + self.KEPT_TYPES:
+            s.add_artifact(item, atype, "value of %s" % atype)
+        self._add_stack_columns(s)
+        s._conn.execute(
+            "UPDATE phase_runs SET stack = 's', stack_seen = '[]' WHERE id = ?", (stacked,)
+        )
+        s._conn.commit()
+        return s, item
+
+    def _add_stack_columns(self, s):
+        s._conn.execute("ALTER TABLE phase_runs ADD COLUMN stack TEXT")
+        s._conn.execute("ALTER TABLE phase_runs ADD COLUMN stack_seen TEXT")
+        s._conn.commit()
+
+    def _reopen(self, s):
+        s.release()
+        return SqliteStore(s._config)
+
+    def _columns(self, s):
+        return {r[1] for r in s._conn.execute("PRAGMA table_info(phase_runs)").fetchall()}
+
+    def _artifact_types(self, s):
+        return sorted(r[0] for r in s._conn.execute("SELECT atype FROM artifacts").fetchall())
+
+    def _run_rows(self, s):
+        return s._conn.execute(
+            "SELECT %s FROM phase_runs ORDER BY id" % self.RUN_COLUMNS
+        ).fetchall()
+
+    def _kept_artifact_rows(self, s):
+        return s._conn.execute(
+            "SELECT * FROM artifacts WHERE atype IN (?, ?, ?) ORDER BY rowid", self.KEPT_TYPES
+        ).fetchall()
+
+    def _index_columns(self, s, name):
+        return [r[2] for r in s._conn.execute("PRAGMA index_info(%s)" % name).fetchall()]
+
+    def test_the_columns_and_every_stack_artifact_type_are_gone_after_reopening(self):
+        s, _ = self._stacked_store()
+
+        reopened = self._reopen(s)
+
+        self.assertFalse({"stack", "stack_seen"} & self._columns(reopened))
+        self.assertEqual(self._artifact_types(reopened), sorted(self.KEPT_TYPES))
+
+    def test_other_runs_and_artifacts_are_unchanged(self):
+        s, _ = self._stacked_store()
+        runs = self._run_rows(s)
+        artifacts = self._kept_artifact_rows(s)
+        self.assertEqual((len(runs), len(artifacts)), (2, 3))
+
+        reopened = self._reopen(s)
+
+        self.assertEqual(self._run_rows(reopened), runs)
+        self.assertEqual(self._kept_artifact_rows(reopened), artifacts)
+
+    def test_an_index_naming_a_dropped_column_is_rebuilt_without_it(self):
+        s, _ = self._stacked_store()
+        s._conn.execute("CREATE INDEX probe_mixed ON phase_runs(item, stack)")
+        s._conn.execute("CREATE INDEX probe_only ON phase_runs(stack_seen)")
+        s._conn.commit()
+
+        reopened = self._reopen(s)
+
+        indexes = {r[1] for r in reopened._conn.execute("PRAGMA index_list(phase_runs)").fetchall()}
+        self.assertNotIn("probe_only", indexes)
+        self.assertEqual(self._index_columns(reopened, "probe_mixed"), ["item"])
+        self.assertEqual(self._index_columns(reopened, "idx_phase_runs_item"), ["item"])
+
+    def test_a_migrated_store_keeps_an_artifact_of_a_dropped_type_attached_later(self):
+        s, item = self._stacked_store()
+        migrated = self._reopen(s)
+        migrated.add_artifact(item, "merge-next", "attached by hand")
+
+        again = self._reopen(migrated)
+
+        self.assertIn("merge-next", self._artifact_types(again))
 
 
 class TestSqliteStoreAtomicity(unittest.TestCase):

@@ -44,6 +44,19 @@ _SCHEMA_VERSION = 3
 _LEGACY_ARTIFACT_TYPES_DROPPED_BELOW = 3
 BUSY_TIMEOUT_MS = 30000
 _LEGACY_LOG_TYPE = "log"
+_STACK_COLUMNS = ("stack", "stack_seen")
+_STACK_ARTIFACT_TYPES = (
+    "ci-judged-layers",
+    "ci-not-run",
+    "feedback-layers",
+    "pr-layer-heads",
+    "layer-ci-wait",
+    "layer-ci-moved",
+    "layer-ci-merged",
+    "merge-next",
+    "stack-base",
+    "stack-retargeted",
+)
 _LAST_VERSION_ABLE_TO_MIGRATE_PRE_FLOOR_STORES = "0.2.27"
 _LAST_VERSION_ABLE_TO_MIGRATE_NODES_STORES = "0.6.263"
 
@@ -222,9 +235,7 @@ CREATE TABLE IF NOT EXISTS phase_runs (
     comments_handled_through    TEXT,
     state       TEXT NOT NULL DEFAULT 'open',
     opened_at   TEXT,
-    closed_at   TEXT,
-    stack       TEXT,
-    stack_seen  TEXT
+    closed_at   TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_phase_runs_item ON phase_runs(item);
@@ -372,6 +383,7 @@ class SqliteStore(
         if version == 1:
             self._migrate_schema_1_to_2()
         self._migrate_drop_goal_tables()
+        self._migrate_drop_stack_data()
         if version in (1, 2):
             self._conn.execute("PRAGMA user_version = %d" % _SCHEMA_VERSION)
 
@@ -540,8 +552,6 @@ class SqliteStore(
         "phase_runs": (
             ("comments_dispatched_through", "TEXT"),
             ("comments_handled_through", "TEXT"),
-            ("stack", "TEXT"),
-            ("stack_seen", "TEXT"),
         ),
         "steps": (
             ("active_seconds", "REAL"),
@@ -615,6 +625,30 @@ class SqliteStore(
             self._conn.execute("DROP TABLE IF EXISTS %s" % table)
         if self._has_table("counters"):
             self._conn.execute("DELETE FROM counters WHERE namespace = 'goal'")
+
+    def _migrate_drop_stack_data(self):
+        cols = {r[1] for r in self._conn.execute("PRAGMA table_info(phase_runs)").fetchall()}
+        stale = [c for c in _STACK_COLUMNS if c in cols]
+        if not stale:
+            return
+        self._conn.execute(
+            "DELETE FROM artifacts WHERE atype IN (%s)" % ", ".join("?" * len(_STACK_ARTIFACT_TYPES)),
+            _STACK_ARTIFACT_TYPES,
+        )
+        self._drop_columns_from_indexes("phase_runs", stale)
+        for column in stale:
+            self._conn.execute("ALTER TABLE phase_runs DROP COLUMN %s" % column)
+
+    def _drop_columns_from_indexes(self, table, columns):
+        for index in self._conn.execute("PRAGMA index_list(%s)" % table).fetchall():
+            name = index[1]
+            indexed = [r[2] for r in self._conn.execute('PRAGMA index_info("%s")' % name).fetchall()]
+            kept = [c for c in indexed if c not in columns]
+            if kept == indexed:
+                continue
+            self._conn.execute('DROP INDEX "%s"' % name)
+            if kept:
+                self._conn.execute('CREATE INDEX "%s" ON %s (%s)' % (name, table, ", ".join(kept)))
 
     def _has_table(self, name):
         return self._conn.execute(

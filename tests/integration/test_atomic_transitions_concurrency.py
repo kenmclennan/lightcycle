@@ -331,6 +331,22 @@ class TestConcurrentMigrations(unittest.TestCase):
         self.assertNotIn("reflection", cols)
         self.assertNotIn("title", cols)
 
+    def test_concurrent_open_drops_the_stack_columns(self):
+        root = _make_root()
+        _store_for(root).release()
+        conn = sqlite3.connect(os.path.join(root, "store.db"))
+        conn.execute("ALTER TABLE phase_runs ADD COLUMN stack TEXT")
+        conn.execute("ALTER TABLE phase_runs ADD COLUMN stack_seen TEXT")
+        conn.commit()
+        conn.close()
+
+        results = _concurrent_opens(root)
+
+        self.assertEqual([r[1] for r in results], ["ok"] * 8, results)
+        cols = _columns(root, "phase_runs")
+        self.assertNotIn("stack", cols)
+        self.assertNotIn("stack_seen", cols)
+
     def test_concurrent_open_of_a_schema_1_store_stamps_it_once(self):
         root = _make_root()
         _store_for(root).release()
