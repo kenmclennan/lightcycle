@@ -1,5 +1,4 @@
 import datetime
-import hashlib
 import json
 import os
 import re
@@ -30,31 +29,10 @@ _COMPARE_JQ = (
     "paths: [(.files // [])[] | .filename, (.previous_filename // empty)], "
     "base_tree: (.merge_base_commit.commit.tree.sha // \"\")}"
 )
-_SIGNATURE_JQ = (
-    "{count: ((.files // []) | length), "
-    "paths: [(.files // [])[] | .filename, (.previous_filename // empty)], "
-    "base_tree: (.merge_base_commit.commit.tree.sha // \"\"), "
-    "files: [(.files // [])[] | {filename, patch, sha}]}"
-)
 _TREE_JQ = (
     "{truncated, entries: [.tree[] | select(.type != \"tree\") | {path, mode, sha}]}"
 )
 _PULL_API_URL_RE = re.compile(r"/repos/([^/]+)/([^/]+)/pulls/(\d+)$")
-
-
-def _patch_signature(files):
-    entries = []
-    for f in files:
-        patch = f.get("patch")
-        if patch is None:
-            body = "blob:" + str(f.get("sha"))
-        else:
-            body = "\n".join(
-                line for line in patch.split("\n") if not line.startswith("@@")
-            )
-        entries.append([f["filename"], body])
-    entries.sort()
-    return hashlib.sha256(json.dumps(entries).encode("utf-8")).hexdigest()
 
 
 def _timeout_read_failure():
@@ -361,24 +339,9 @@ class GitHubEventsAdapter(GitHubEventsPort):
         return r.stdout
 
     def _compare_reply(self, owner, repo, base, sha):
-        data = self._compare_data(owner, repo, base, sha, _COMPARE_JQ)
-        if isinstance(data, ReadFailure):
-            return data
-        return data[:3]
-
-    def _signature_reply(self, owner, repo, base, sha):
-        data = self._compare_data(owner, repo, base, sha, _SIGNATURE_JQ)
-        if isinstance(data, ReadFailure):
-            return data
-        files = data[3]
-        if not isinstance(files, list) or not all(isinstance(f, dict) for f in files):
-            return ReadFailure(-1, "could not parse gh api compare JSON for the diff signature")
-        return data
-
-    def _compare_data(self, owner, repo, base, sha, jq):
         out = self._gh_stdout([
             "gh", "api", "/repos/%s/%s/compare/%s...%s" % (owner, repo, base, sha),
-            "--jq", jq,
+            "--jq", _COMPARE_JQ,
         ])
         if isinstance(out, ReadFailure):
             return out
@@ -387,13 +350,12 @@ class GitHubEventsAdapter(GitHubEventsPort):
             count = data["count"]
             paths = data["paths"]
             base_tree = data.get("base_tree") or ""
-            files = data.get("files")
         except (json.JSONDecodeError, ValueError, KeyError, TypeError, AttributeError):
             return ReadFailure(-1, "could not parse gh api compare JSON for changed filenames")
         if not isinstance(count, int) or not isinstance(paths, list) \
                 or not all(isinstance(p, str) for p in paths) or not isinstance(base_tree, str):
             return ReadFailure(-1, "could not parse gh api compare JSON for changed filenames")
-        return count, frozenset(p for p in paths if p), base_tree, files
+        return count, frozenset(p for p in paths if p), base_tree
 
     def _commit_tree(self, owner, repo, sha):
         out = self._gh_stdout([
@@ -527,54 +489,6 @@ class GitHubEventsAdapter(GitHubEventsPort):
         except subprocess.TimeoutExpired:
             return _timeout_read_failure()
         return frozenset(absent)
-
-    def pr_files(self, pr: str) -> Union[frozenset, ReadFailure]:
-        parts = _repo_parts(pr)
-        if not parts:
-            return ReadFailure(-1, "pr is not a parseable GitHub PR URL: %r" % pr)
-        owner, repo, number = parts
-        try:
-            r = run_in_group(
-                [
-                    "gh", "api", "--paginate",
-                    "/repos/%s/%s/pulls/%s/files?per_page=100" % (owner, repo, number),
-                    "--jq", ".[].filename",
-                ],
-                capture_output=True, text=True,
-                timeout=_GH_TIMEOUT_SECONDS,
-            )
-        except subprocess.TimeoutExpired:
-            return _timeout_read_failure()
-        if r.returncode != 0:
-            return ReadFailure(r.returncode, r.stderr)
-        return frozenset(line for line in r.stdout.splitlines() if line)
-
-    def diff_signature(
-        self, pr: str, sha: str, base: Optional[str] = None
-    ) -> Union[str, ReadFailure]:
-        parts = _repo_parts(pr)
-        if not parts:
-            return ReadFailure(-1, "pr is not a parseable GitHub PR URL: %r" % pr)
-        owner, repo, number = parts
-        base = self._resolve_base(pr, base)
-        if isinstance(base, ReadFailure):
-            return base
-        reply = self._signature_reply(owner, repo, base, sha)
-        if isinstance(reply, ReadFailure):
-            return reply
-        count, paths, base_tree, files = reply
-        if count < _COMPARE_FILE_CAP:
-            try:
-                return _patch_signature(files)
-            except (KeyError, TypeError, AttributeError):
-                return ReadFailure(
-                    -1, "could not parse gh api compare JSON for the diff signature",
-                )
-        heads = self._touched_heads(owner, repo, sha, base_tree, paths)
-        if isinstance(heads, ReadFailure):
-            return heads
-        rows = sorted([p, *(entry or (None, None))] for p, entry in heads.items())
-        return hashlib.sha256(json.dumps({"tree": rows}).encode("utf-8")).hexdigest()
 
     def check_runs(self, pr: str, sha: str) -> Union[Tuple[CheckRun, ...], ReadFailure]:
         parts = _repo_parts(pr)

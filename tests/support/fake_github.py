@@ -9,12 +9,10 @@ class FakeGitHub(GitHubEventsPort):
                  behind_prs=(), strict_bases=(), base_keys=None, login="operator",
                  updated_ats=None, failing_prs=(), required_by_base=None,
                  update_pushed_at=None, workflows_by_sha=None, runs_by_sha=None, stacks=None,
-                 signatures=None, files_by_pr=None, lagging_prs=(), branch_shas=None, draft_prs=(),
+                 lagging_prs=(), branch_shas=None, draft_prs=(),
                  pr_runs_by_sha=None):
         self._login = login
         self._stacks = dict(stacks or {})
-        self._signatures = dict(signatures or {})
-        self._files_by_pr = dict(files_by_pr or {})
         self._update_pushed_at = update_pushed_at
         self._merged = set(merged_prs)
         self._closed = set(closed_prs)
@@ -61,14 +59,6 @@ class FakeGitHub(GitHubEventsPort):
 
     def script_stack(self, url, layers):
         self._stacks[url] = tuple(layers)
-
-    def diff_signature(self, pr, sha, base=None):
-        self._record("diff_signature", pr, sha)
-        if "diff_signature" in self._failing_calls:
-            return ReadFailure(1, "boom")
-        if (pr, sha) not in self._signatures:
-            return ReadFailure(1, "no signature scripted")
-        return self._signatures[(pr, sha)]
 
     def rate_limit(self):
         self._record("rate_limit")
@@ -226,12 +216,6 @@ class FakeGitHub(GitHubEventsPort):
         if "deleted_on_base" in self._failing_calls:
             return ReadFailure(1, "boom")
         return frozenset(paths) & frozenset(self._deleted_on_base_by_sha.get((pr, sha), ()))
-
-    def pr_files(self, pr):
-        self._record("pr_files", pr)
-        if "pr_files" in self._failing_calls:
-            return ReadFailure(1, "boom")
-        return frozenset(self._files_by_pr.get(pr, frozenset()))
 
     def check_runs(self, pr, sha):
         self._record("check_runs", pr, sha)

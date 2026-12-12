@@ -53,8 +53,6 @@ def _captured_argvs():
         adapter.pr_view(_PR)
         adapter.stack_view("https://github.com/acme/widget/stack/3")
         adapter.changed_files(_PR, "deadbeef", "main")
-        adapter.diff_signature(_PR, "deadbeef")
-        adapter.pr_files(_PR)
         adapter.own_files(_PR, "deadbeef")
         adapter.deleted_on_base(_PR, "deadbeef", frozenset({"a/b c.py"}))
 

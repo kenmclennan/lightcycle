@@ -16,8 +16,6 @@ from lightcycle.application.pool.pr_lookups import (
 )
 from lightcycle.application.pool.pr_sync_reads import PrSyncReads
 from lightcycle.application.pool.review_gates import ReviewGateRefreshUseCase
-from lightcycle.application.pool.stack_conflict import scan_stack
-from lightcycle.application.pool.stack_reads import read_stack
 from lightcycle.application.feedback.hold_comment import HoldCommentUseCase
 from lightcycle.application.work.gate_hold import GateHold, route_name
 from lightcycle.config import ConfigError
@@ -63,7 +61,6 @@ class _Feedback:
     approved: List[HeldComment] = field(default_factory=list)
     cutoff: float = 0.0
     failed: bool = False
-    layer_lines: List[str] = field(default_factory=list)
 
     def __bool__(self):
         return bool(self.admitted or self.approved)
@@ -84,7 +81,6 @@ class DispatchPrFeedbackUseCase:
         self._poll_epoch = poll_epoch
         self._unread_note_polls = unread_note_polls
         self._streaks = {}
-        self._pending_conflicts = {}
         self._store = store
         self._github = github
         self._flow_service = flow_service
@@ -178,30 +174,6 @@ class DispatchPrFeedbackUseCase:
         return _Feedback(
             admitted=admitted, approved=self._store.approved_holds(run.id), cutoff=since), None
 
-    def _stacked_feedback(self, step, flow, run):
-        read = read_stack(self._github, run.stack)
-        if not read.layers:
-            return _Feedback(failed=True), None
-        total = len(read.layers)
-        admitted, approved, lines = [], {}, []
-        cutoff = 0.0
-        for position, layer in enumerate(read.layers, start=1):
-            if layer.state == "closed":
-                continue
-            found, reason = self._outstanding_feedback(step, layer.url, flow, run)
-            if found.failed or reason is not None:
-                return _Feedback(failed=True), reason
-            admitted += found.admitted
-            for held in found.approved:
-                approved.setdefault(held.key, held)
-            cutoff = found.cutoff
-            if found.admitted:
-                lines.append("%d/%d %s %s" % (
-                    position, total, layer.url, " ".join(h.key for h in found.admitted)))
-        return _Feedback(
-            admitted=admitted, approved=list(approved.values()), cutoff=cutoff,
-            layer_lines=lines), None
-
     def _settle(self, step, reason):
         held = [
             line for line in (step.notes or "").splitlines()
@@ -236,9 +208,6 @@ class DispatchPrFeedbackUseCase:
             self._store.add_artifact(tid, "admitted-comments", "\n".join(keys), internal=True)
             self._store.add_artifact(
                 tid, "feedback-cutoff", str(outstanding.cutoff), internal=True)
-            if outstanding.layer_lines:
-                self._store.add_artifact(
-                    tid, "feedback-layers", "\n".join(outstanding.layer_lines))
             for held in outstanding.approved:
                 self._store.mark_hold_dispatched(run.id, held.key)
             if outstanding.admitted:
@@ -284,14 +253,9 @@ class DispatchPrFeedbackUseCase:
             and (cut is None or step_order_key(t) > cut)
         )
 
-    def _conflict_cap_note(self, fired, failures, prior, stage, step_id, stacked=False):
-        if stacked:
-            resolve = (
-                "rebase the stack from the bottom with `gh stack rebase`, resolve, push with a "
-                "lease, then `lc done %s resolved`" % step_id)
-        else:
-            resolve = (
-                "rebase the branch onto main, resolve, push, then `lc done %s resolved`" % step_id)
+    def _conflict_cap_note(self, fired, failures, prior, stage, step_id):
+        resolve = (
+            "rebase the branch onto main, resolve, push, then `lc done %s resolved`" % step_id)
         if fired == PR_CONFLICT_CAP:
             return "%s reached: %d failed resolutions in %d conflicts at %s; %s" % (
                 fired, failures, prior + 1, stage, resolve)
@@ -303,7 +267,6 @@ class DispatchPrFeedbackUseCase:
         reworked, conflicted = [], []
         self._refreshed = set()
         seen = set()
-        scanned = set()
         for step in self._store.all_nodes():
             if step.type != "step" or step.state == State.DONE:
                 continue
@@ -328,10 +291,7 @@ class DispatchPrFeedbackUseCase:
             reason = None
             held = self._gate_hold.is_held(step.id)
             if feedback_step:
-                if run.stack:
-                    outstanding, reason = self._stacked_feedback(step, flow, run)
-                else:
-                    outstanding, reason = self._outstanding_feedback(step, pr_value, flow, run)
+                outstanding, reason = self._outstanding_feedback(step, pr_value, flow, run)
                 if outstanding and held:
                     self._gate_hold.observe(
                         step, "PR has outstanding feedback (would open %s)" % feedback_step)
@@ -356,20 +316,12 @@ class DispatchPrFeedbackUseCase:
                 if not held:
                     self._settle(step, reason)
                 seen.add(step.id)
-            hit, base_sync, note = None, None, None
+            hit, base_sync = None, None
             if not advanced and conflict_outcome:
-                if run.stack:
-                    scanned.add(step.id)
-                    found = scan_stack(
-                        self._github, reads, run, step, _is_conflicted,
-                        self._pending_conflicts)
-                    if found is not None:
-                        hit, base_sync, note = True, found.trunk_sync, found.note()
-                else:
-                    sync = reads.read(pr_value)
-                    if _is_conflicted(sync, step) and not false_on_failure(
-                            self._github.is_merged(pr_value)):
-                        hit, base_sync = True, sync
+                sync = reads.read(pr_value)
+                if _is_conflicted(sync, step) and not false_on_failure(
+                        self._github.is_merged(pr_value)):
+                    hit, base_sync = True, sync
             if hit and held:
                 self._gate_hold.observe(
                     step, "PR conflicts with the base branch (would route to %s)"
@@ -396,17 +348,14 @@ class DispatchPrFeedbackUseCase:
                 outcome = flow.escalated_outcome(step.stage, conflict_outcome, counts)
                 if self._store.get_node(step.id).state == State.DONE:
                     continue
-                done = self._complete.execute(CompleteInput(step=step.id, outcome=outcome, note=note))
+                done = self._complete.execute(CompleteInput(step=step.id, outcome=outcome))
                 if fired is not None and done.next_step:
                     self._store.note_condition(
                         done.next_step,
                         self._conflict_cap_note(
-                            fired.hook, failures, prior, step.stage, done.next_step,
-                            stacked=bool(run.stack)),
+                            fired.hook, failures, prior, step.stage, done.next_step),
                     )
                 conflicted.append(step.item)
-        for step_id in [k for k in self._pending_conflicts if k not in scanned]:
-            del self._pending_conflicts[step_id]
         for step_id in [k for k in self._streaks if k not in seen]:
             del self._streaks[step_id]
         return DispatchPrFeedbackResponse(reworked=reworked, conflicted=conflicted)

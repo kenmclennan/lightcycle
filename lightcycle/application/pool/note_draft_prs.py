@@ -3,8 +3,6 @@ from dataclasses import dataclass, field
 from typing import List
 
 from lightcycle.application.pool.pr_lookups import flow_for, run_of, skip_unpinned
-from lightcycle.application.pool.stack_reads import read_stack
-from lightcycle.domain.pool import stack_shape
 from lightcycle.domain.work import State
 from lightcycle.ports.github import ReadFailure
 
@@ -25,25 +23,10 @@ class NoteDraftPrsUseCase:
         self._flow_service = flow_service
 
     def _drafts(self, run, reads):
-        if not run.stack:
-            sync = reads.read(run.pr)
-            if isinstance(sync, ReadFailure):
-                return None
-            return [run.pr] if sync.draft else []
-        stack = read_stack(self._github, run.stack)
-        if not stack.layers:
+        sync = reads.read(run.pr)
+        if isinstance(sync, ReadFailure):
             return None
-        total = len(stack.layers)
-        drafts = []
-        for position, layer in enumerate(stack.layers, start=1):
-            if layer.state != "open":
-                continue
-            sync = reads.read(layer.url)
-            if isinstance(sync, ReadFailure):
-                return None
-            if sync.draft:
-                drafts.append(stack_shape.label(position, total, layer.url))
-        return drafts
+        return [run.pr] if sync.draft else []
 
     def _record(self, step, drafts):
         if not drafts:
