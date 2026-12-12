@@ -15,6 +15,7 @@ from lightcycle.config import ConfigError
 from lightcycle.domain.contracts import StepContract
 from lightcycle.domain.work import NodeView, State
 from lightcycle.domain.work.artifact import provided_path
+from lightcycle.domain.work.claim_surface import single_copy
 from lightcycle.domain.workflows.identity import parse_pin
 from lightcycle.domain.workflows.lifecycle import declared_config_values, parse_lifecycle
 from lightcycle.ports.store import ProjectResolutionError
@@ -49,7 +50,7 @@ class ClaimResponse:
     rebase_retried: Optional[list] = None
 
     def as_dict(self) -> dict:
-        out = dict(self.surface)
+        out = single_copy(self.surface)
         if self.workspace:
             out["workspace"] = self.workspace
         if self.branch:

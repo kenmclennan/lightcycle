@@ -1859,6 +1859,18 @@ class TestFileBlockedBy(unittest.TestCase):
         self.assertIn(gate2, blocker_ids)
 
 
+def _input_values(claim):
+    return {row["name"]: row["value"] for row in claim["inputs"]["item"]}
+
+
+def _string_leaves(node):
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, (dict, list)):
+        for child in node.values() if isinstance(node, dict) else node:
+            yield from _string_leaves(child)
+
+
 class TestClaimArtifacts(unittest.TestCase):
     def setUp(self):
         _fake_setUp(self, steps=True)
@@ -1868,7 +1880,7 @@ class TestClaimArtifacts(unittest.TestCase):
         rc, out, err = call(_cli_mod.cmd_claim, "agent")
         self.assertEqual(rc, 0, err)
         t = json.loads(out)
-        self.assertEqual(t["item_artifacts"][0]["value"], "specs/Y.md")
+        self.assertEqual(_input_values(t)["spec"], "specs/Y.md")
 
     def test_claim_surfaces_artifact_replacement(self):
         rc, out, err = call(_file_compat, "specs/Y.md", "--step", "build", "--workflow", "lightcycle/spec-driven")
@@ -1878,7 +1890,37 @@ class TestClaimArtifacts(unittest.TestCase):
         rc, out, err = call(_cli_mod.cmd_claim, "agent")
         self.assertEqual(rc, 0, err)
         t = json.loads(out)
-        self.assertEqual(t["item_artifacts"][0]["value"], "specs/Y-revised.md")
+        self.assertEqual(_input_values(t)["spec"], "specs/Y-revised.md")
+
+    def _claim_with_three_item_artifacts(self):
+        values = {"spec": "specs/V.md", "pr-body": "the body text", "checks-run": "the checks ran"}
+        rc, out, err = call(_file_compat, values["spec"], "--step", "build", "--workflow", "lightcycle/spec-driven")
+        self.assertEqual(rc, 0, err)
+        item = out.strip()
+        for name in ("pr-body", "checks-run"):
+            rc, _out, err = call(_cli_mod.cmd_attach, item, name, values[name])
+            self.assertEqual(rc, 0, err)
+        rc, out, err = call(_cli_mod.cmd_claim, "agent")
+        self.assertEqual(rc, 0, err)
+        return json.loads(out), values
+
+    def test_claim_carries_each_item_artifact_value_once(self):
+        t, values = self._claim_with_three_item_artifacts()
+        leaves = list(_string_leaves(t))
+        for value in values.values():
+            self.assertEqual(leaves.count(value), 1, value)
+        self.assertEqual(_input_values(t), values)
+        self.assertEqual(
+            {a["type"]: a.get("value_in") for a in t["item_artifacts"]},
+            {name: "inputs.item" for name in values},
+        )
+
+    def test_show_after_claim_still_carries_item_artifact_values(self):
+        t, values = self._claim_with_three_item_artifacts()
+        rc, out, err = call(_cli_mod.cmd_show, t["id"])
+        self.assertEqual(rc, 0, err)
+        shown = json.loads(out)
+        self.assertEqual({a["type"]: a["value"] for a in shown["item_artifacts"]}, values)
 
 class TestTrace(unittest.TestCase):
     def setUp(self):
