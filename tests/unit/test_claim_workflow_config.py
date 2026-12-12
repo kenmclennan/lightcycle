@@ -1,5 +1,3 @@
-from lightcycle.application.work.stack_layers import StackLayers
-from tests.support.fake_github import FakeGitHub
 import unittest
 
 from lightcycle.application.flow.claim_step import ClaimStepUseCase
@@ -59,7 +57,7 @@ class CountingConfig(LifecycleFakeConfig):
 
 
 def _uc(text, config, keys=("api-token", "region")):
-    return ClaimStepUseCase(None, StubFlow(text, keys), None, None, config, None, StackLayers(FakeGitHub()))
+    return ClaimStepUseCase(None, StubFlow(text, keys), None, None, config, None)
 
 
 class TestClaimWorkflowConfig(unittest.TestCase):

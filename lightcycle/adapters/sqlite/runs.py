@@ -105,16 +105,6 @@ class RunsAggregate:
         self._conn.execute("UPDATE phase_runs SET pr = ? WHERE id = ?", (pr, rid))
         self._commit()
 
-    def set_stack(self, rid, stack):
-        self._conn.execute(
-            "UPDATE phase_runs SET stack = ?, stack_seen = NULL WHERE id = ?", (stack, rid)
-        )
-        self._commit()
-
-    def set_stack_seen(self, rid, value):
-        self._conn.execute("UPDATE phase_runs SET stack_seen = ? WHERE id = ?", (value, rid))
-        self._commit()
-
     def set_content_pin(self, rid, content_pin):
         self._conn.execute(
             "UPDATE phase_runs SET content_pin = ? WHERE id = ?", (content_pin, rid)

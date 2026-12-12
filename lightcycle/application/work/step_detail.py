@@ -31,7 +31,6 @@ class StepDetail:
         parked = bool(step.park.reason or step.park.needs)
         phase_run = self._phase_run(step)
         pr = run.pr or (phase_run.pr if phase_run else None)
-        stack = phase_run.stack if phase_run else None
         has_run = bool(pr or run.branch)
         names = step_def.detail or default_detail(has_run, step_def.presents)
         spec_run = self._spec_run(run)
@@ -49,7 +48,6 @@ class StepDetail:
         session = self._latest_artifact(step.id, "session-id")
         fields = {
             "pr": pr,
-            "stack": stack,
             SPEC_PR_ROW: spec_run.pr if spec_run is not None else None,
             "branch": run.branch,
             "worktree": worktree,

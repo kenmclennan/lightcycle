@@ -6,7 +6,6 @@ from lightcycle.application.errors import UseCaseError
 from lightcycle.application.pool.pr_lookups import flow_for, skip_unpinned
 from lightcycle.application.setup.project_registry import ProjectRegistry
 from lightcycle.application.work.callout_hold import callout_runs_of
-from lightcycle.application.work.stack_layers import StackLayers
 from lightcycle.domain.pool.sleep import awake_elapsed, overlaps_sleep
 from lightcycle.domain.work import State, callout_log_label
 from lightcycle.domain.work.callout_preflight import (
@@ -69,7 +68,6 @@ class CalloutDispatchUseCase:
         self._runner = runner
         self._github = github
         self._worktrees = worktrees
-        self._stack = StackLayers(github)
 
     def execute(self, now: float, sleeps=()) -> CalloutDispatchResponse:
         reaped = self._reap(now, sleeps)
@@ -451,12 +449,7 @@ class CalloutDispatchUseCase:
         phase = flow_for(self._flow_service, step).step_def(step.stage).phase
         run = self._store.current_run(step.item, phase)
         url = run.pr if run else None
-        subject = {"kind": "pr", "url": url, "base": self._base(url)}
-        if run is not None and run.stack:
-            subject.update(self._stack.read(run.stack))
-        else:
-            subject["stack_layers"] = []
-        return subject
+        return {"kind": "pr", "url": url, "base": self._base(url)}
 
     def _base(self, url):
         if not url:

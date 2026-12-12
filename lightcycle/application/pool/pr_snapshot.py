@@ -234,9 +234,6 @@ class PrSnapshot(GitHubEventsPort):
             return view
         return bool(view.branch_sha and view.head_sha and view.branch_sha != view.head_sha)
 
-    def stack_view(self, stack_url):
-        return self._github.stack_view(stack_url)
-
     def rate_limit(self):
         return self._github.rate_limit()
 

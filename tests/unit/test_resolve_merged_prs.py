@@ -1,4 +1,3 @@
-from lightcycle.application.work.stack_layers import StackLayers
 import contextlib
 import io
 import unittest
@@ -1544,7 +1543,7 @@ class TestMergePathReleaseFinishedByALaterTick(unittest.TestCase):
         flow = self.flow_service
         claim = ClaimStepUseCase(
             store, flow, FakeClaimWorktrees(), ClaimWorkers(), ClaimConfig(),
-            _claim_budget(FakeGithubBudgetStatus(), flow), StackLayers(FakeGitHub()))
+            _claim_budget(FakeGithubBudgetStatus(), flow))
         return claim.execute(ClaimInput(role=role))
 
     def test_the_step_a_merge_enrols_is_not_claimed_until_the_failed_release_is_finished(self):

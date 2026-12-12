@@ -2,7 +2,6 @@ from dataclasses import dataclass
 from typing import Optional
 
 from lightcycle.application.errors import UseCaseError
-from lightcycle.application.pool.stack_reads import read_stack
 from lightcycle.application.setup.project_registry import ProjectRegistry
 from lightcycle.application.work.resolve_project_ref import resolve_project_ref
 from lightcycle.domain.feedback.review_yield import (
@@ -15,7 +14,6 @@ from lightcycle.domain.feedback.review_yield import (
 )
 from lightcycle.domain.guidance.guidance import parse_citation
 from lightcycle.domain.runs import RUN_FIELDS
-from lightcycle.domain.pool import stack_shape
 from lightcycle.domain.work import State
 from lightcycle.domain.workspace.isolation import has_worktrees_component
 from lightcycle.ports.store import NodeNotFoundError, ProjectResolutionError
@@ -34,18 +32,16 @@ class LinkArtifactInput:
     kind: Optional[str] = None
     internal: bool = False
     step: Optional[str] = None
-    clear: bool = False
 
 
 class LinkArtifactUseCase:
-    def __init__(self, store, github, flow):
+    def __init__(self, store, flow):
         self._store = store
-        self._github = github
         self._flow = flow
 
-    def execute(self, input: LinkArtifactInput) -> Optional[bool]:
-        if input.clear:
-            return self._clear(input)
+    def execute(self, input: LinkArtifactInput) -> None:
+        if input.atype == "stack":
+            raise UseCaseError("stacked PRs are no longer supported")
         if input.value == "":
             raise UseCaseError(
                 "empty value for '%s' on '%s' is refused - attach has no way to store or "
@@ -92,17 +88,6 @@ class LinkArtifactUseCase:
             )
         if input.atype == "repo":
             self._derive_project_if_unset(input.item, input.value)
-
-    def _clear(self, input):
-        if input.atype != "stack":
-            raise UseCaseError(
-                "--clear applies only to 'stack', not '%s'" % input.atype
-            )
-        run = self._run_for(input)
-        if not run.stack:
-            return False
-        self._store.set_stack(run.id, None)
-        return True
 
     def _record_citation(self, input):
         step_id = input.item
@@ -252,9 +237,6 @@ class LinkArtifactUseCase:
             self._set_pr(run, input.value)
         elif input.atype == "branch":
             self._store.set_branch(run.id, input.value)
-        elif input.atype == "stack":
-            self._store.set_stack(run.id, input.value)
-            self._record_layers(run.id, input.value)
         else:
             self._store.set_comments_handled_through(run.id, input.value)
 
@@ -278,13 +260,6 @@ class LinkArtifactUseCase:
                 % (input.item, scope, input.atype)
             )
         return run
-
-    def _record_layers(self, run_id, url):
-        read = read_stack(self._github, url)
-        if read.unread or read.dissolved:
-            return
-        record = stack_shape.record_of(read.layers, {}, None)
-        self._store.set_stack_seen(run_id, stack_shape.encode(record))
 
     def _set_pr(self, run, value):
         if run.pr != value:

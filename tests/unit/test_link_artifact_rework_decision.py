@@ -5,7 +5,6 @@ from lightcycle.application.errors import UseCaseError
 from lightcycle.application.work.link_artifact import LinkArtifactInput, LinkArtifactUseCase
 from lightcycle.domain.work import State
 from tests.support.fake_fs import flow_from_metas
-from tests.support.fake_github import FakeGitHub
 from tests.support.fake_store import FakeStore
 
 _FLOW = flow_from_metas(
@@ -31,7 +30,7 @@ class TestReworkDecisionAttach(unittest.TestCase):
         self.store = FakeStore()
         self.item = self.store.create_item("t", "d")
         self.step = self._step("handle-feedback", State.RUNNING)
-        self.use = LinkArtifactUseCase(self.store, FakeGitHub(), flow=_Flow())
+        self.use = LinkArtifactUseCase(self.store, flow=_Flow())
 
     def _step(self, stage, state):
         step = self.store.create_step(stage=stage, role="agent", item=self.item)

@@ -1006,14 +1006,6 @@ class FakeStore(StorePort):
     def set_pr(self, rid, pr):
         self._runs = [replace(r, pr=pr) if r.id == rid else r for r in self._runs]
 
-    def set_stack(self, rid, stack):
-        self._runs = [
-            replace(r, stack=stack, stack_seen=None) if r.id == rid else r for r in self._runs
-        ]
-
-    def set_stack_seen(self, rid, value):
-        self._runs = [replace(r, stack_seen=value) if r.id == rid else r for r in self._runs]
-
     def set_content_pin(self, rid, content_pin):
         self._runs = [
             replace(r, content_pin=content_pin) if r.id == rid else r for r in self._runs
