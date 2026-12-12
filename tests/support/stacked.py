@@ -52,7 +52,3 @@ def base_keys_for(layers, overrides=None):
     for n, base in (overrides or {}).items():
         keys[layer_url(n)] = "acme/widget@%s" % base
     return keys
-
-
-def head_shas_for(layers):
-    return {layer.url: layer.head_sha for layer in layers}

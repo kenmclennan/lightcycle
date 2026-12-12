@@ -1,19 +1,15 @@
-import json
-
 from lightcycle.application.flow.park_step import ParkInput, ParkStepUseCase
 from lightcycle.application.pool.pr_lookups import (
     active_step_any,
     active_step_in_phase,
     latest_step,
 )
-from lightcycle.application.pool.stack_reads import read_stack
 from lightcycle.config import ConfigError
 from lightcycle.domain.feedback import LC_MARKER, parse_decision, parse_decision_sha
 from lightcycle.domain.feedback.review_yield import REWORK_DECISION, parse_rework_decision
-from lightcycle.domain.pool import stack_shape
 from lightcycle.domain.work import State
 from lightcycle.domain.work.timestamp import parse_timestamp
-from lightcycle.ports.github import NotYetRead, ReadFailure
+from lightcycle.ports.github import ReadFailure
 
 
 class CheckContentPinUseCase:
@@ -128,9 +124,6 @@ class CheckContentPinUseCase:
         run = self._store.current_run(item.id, phase)
         if run is None:
             return
-        if run.stack:
-            self._execute_stacked(item, run, phase)
-            return
         head = self._github.head_sha(pr_value)
         if isinstance(head, ReadFailure):
             return
@@ -140,105 +133,10 @@ class CheckContentPinUseCase:
         pin = run.content_pin
         if pin == head:
             return
-        if self._review_move(item, pr_value, phase, pin, head, ""):
+        if self._review_move(item, pr_value, phase, pin, head):
             self._store.set_content_pin(run.id, head)
 
-    def _decode_pins(self, text):
-        try:
-            value = json.loads(text) if text else None
-        except (TypeError, ValueError):
-            return {}
-        return value if isinstance(value, dict) else {}
-
-    def _execute_stacked(self, item, run, phase):
-        read = read_stack(self._github, run.stack)
-        if not read.layers:
-            return
-        pins = self._decode_pins(run.content_pin)
-        updated = dict(pins)
-        total = len(read.layers)
-        heads = {}
-        for position, layer in enumerate(read.layers, start=1):
-            if layer.state != "open":
-                continue
-            head = self._github.head_sha(layer.url)
-            if isinstance(head, ReadFailure):
-                continue
-            heads[layer.url] = head
-            pin = pins.get(layer.url)
-            if pin is None:
-                updated[layer.url] = head
-                continue
-            if pin == head:
-                continue
-            fresh = self._github.diff_signature(layer.url, head)
-            if isinstance(fresh, NotYetRead):
-                continue
-            prior = self._github.diff_signature(layer.url, pin)
-            if isinstance(fresh, str) and fresh == prior:
-                updated[layer.url] = head
-                continue
-            prefix = "%s: " % stack_shape.label(position, total, layer.url)
-            retained = self._retained_by_others(read.layers, layer.url)
-            hold = self._hold_for(read.layers, layer.url, head, pins, updated)
-            if self._review_move(item, layer.url, phase, pin, head, prefix, retained, hold):
-                updated[layer.url] = head
-        self._drop_ended_holds(read.layers, pins, updated, heads)
-        encoded = json.dumps(updated, sort_keys=True)
-        if updated and encoded != run.content_pin:
-            self._store.set_content_pin(run.id, encoded)
-
-    def _retained_by_others(self, layers, own_url):
-        def read_others(unaccounted):
-            files = set()
-            for other in layers:
-                if other.url == own_url or other.state != "open":
-                    continue
-                other_head = self._github.head_sha(other.url)
-                if isinstance(other_head, ReadFailure):
-                    return None
-                other_files = self._github.changed_files(other.url, other_head)
-                if isinstance(other_files, ReadFailure):
-                    return None
-                files |= set(other_files)
-            if unaccounted - files:
-                for other in layers:
-                    if other.url == own_url or other.state != "merged":
-                        continue
-                    merged_files = self._github.pr_files(other.url)
-                    if not isinstance(merged_files, ReadFailure):
-                        files |= set(merged_files)
-            return files
-
-        return read_others
-
-    def _hold_for(self, layers, own_url, head, pins, updated):
-        key = "hold:%s" % own_url
-
-        def hold(dropped):
-            if pins.get(key) == head:
-                return False
-            for other in layers:
-                if other.url == own_url or other.state != "open":
-                    continue
-                other_head = self._github.head_sha(other.url)
-                if isinstance(other_head, str) and pins.get(other.url) == other_head:
-                    updated[key] = head
-                    return True
-            return False
-
-        return hold
-
-    def _drop_ended_holds(self, layers, pins, updated, heads):
-        open_urls = {layer.url for layer in layers if layer.state == "open"}
-        for key in [k for k in updated if k.startswith("hold:")]:
-            url = key[len("hold:"):]
-            advanced = updated.get(url) != pins.get(url)
-            moved_on = url in heads and heads[url] != updated[key]
-            if url not in open_urls or advanced or moved_on:
-                del updated[key]
-
-    def _review_move(self, item, pr_value, phase, pin, head, prefix, retained=None, hold=None):
+    def _review_move(self, item, pr_value, phase, pin, head):
         old_files = self._github.changed_files(pr_value, pin)
         new_files = self._github.changed_files(pr_value, head)
         if isinstance(old_files, ReadFailure) or isinstance(new_files, ReadFailure):
@@ -254,13 +152,6 @@ class CheckContentPinUseCase:
             if isinstance(gone, ReadFailure):
                 return False
             dropped = dropped - gone
-        if dropped and retained is not None:
-            carried = retained(dropped)
-            if carried is None:
-                return False
-            dropped = dropped - carried
-            if dropped and hold is not None and hold(dropped):
-                return False
         if dropped:
             review_rejected = self._review_rejected(item, phase)
             unauthorized, lookup_failed, round_ordered, review_ordered = self._unauthorized_drops(
@@ -273,9 +164,9 @@ class CheckContentPinUseCase:
                 if target is not None:
                     self._store.note_condition(
                         target.id,
-                        "%sPR head moved from %s to %s and dropped: %s - ordered by the rejecting "
+                        "PR head moved from %s to %s and dropped: %s - ordered by the rejecting "
                         "review recorded against %s."
-                        % (prefix, pin, head, ", ".join(sorted(review_ordered)), pin),
+                        % (pin, head, ", ".join(sorted(review_ordered)), pin),
                     )
             if round_ordered:
                 target = self._step_for_phase(item.id, phase) or latest_step(
@@ -284,9 +175,9 @@ class CheckContentPinUseCase:
                 if target is not None:
                     self._store.note_condition(
                         target.id,
-                        "%sPR head moved from %s to %s and dropped: %s - ordered by the rework "
+                        "PR head moved from %s to %s and dropped: %s - ordered by the rework "
                         "decision recorded against %s."
-                        % (prefix, pin, head, ", ".join(sorted(dropped)), pin),
+                        % (pin, head, ", ".join(sorted(dropped)), pin),
                     )
             reported = unauthorized
             thread_note = (
@@ -296,9 +187,9 @@ class CheckContentPinUseCase:
             )
             if reported:
                 base_note = (
-                    "%sPR head moved from %s to %s and dropped: %s - a previously-reviewed change "
+                    "PR head moved from %s to %s and dropped: %s - a previously-reviewed change "
                     "may have been lost; verify before merging.%s"
-                    % (prefix, pin, head, ", ".join(sorted(reported)), thread_note)
+                    % (pin, head, ", ".join(sorted(reported)), thread_note)
                 )
                 step = self._step_for_phase(item.id, phase)
                 if step is not None and step.state != State.RUNNING:
@@ -307,11 +198,11 @@ class CheckContentPinUseCase:
                         "restored" % ", ".join(sorted(reported))
                     )
                     observation = (
-                        "%sPR head moved from %s to %s and dropped: %s.%s A file dropped between "
+                        "PR head moved from %s to %s and dropped: %s.%s A file dropped between "
                         "review rounds is commonly review-code ordering its removal in feedback "
                         "and write-code carrying it out - checked the PR's review thread for "
                         "that instruction and did not find one accounting for %s."
-                        % (prefix, pin, head, ", ".join(sorted(reported)), thread_note,
+                        % (pin, head, ", ".join(sorted(reported)), thread_note,
                            ", ".join(sorted(reported)))
                     )
                     ParkStepUseCase(self._store).execute(

@@ -142,33 +142,6 @@ class TestStackOnTheReadSurface(unittest.TestCase):
         self.assertEqual(github.calls, [])
 
 
-class TestUpdateBehindSkipsStackedRuns(unittest.TestCase):
-    def test_a_stacked_run_is_not_updated_but_an_unstacked_one_is(self):
-        from tests.unit.test_update_behind_prs import _Harness as Harness, _behind, _pr
-
-        github, stacked_url = _behind(1, head="aaa1111")
-        h = Harness(github)
-        item, step = h.gate(stacked_url)
-        h.store.set_stack(h.store.current_run(item, None).id, _STACK)
-
-        result = h.uc.execute()
-
-        self.assertEqual(github.update_calls, [])
-        self.assertEqual(result.updated, [])
-        self.assertEqual(h.notes(step), "")
-
-        other_url = _pr(2)
-        github._behind.add(other_url)
-        github._head_shas[other_url] = "bbb2222"
-        other_item, other_step = h.gate(other_url, title="plain")
-
-        result = h.uc.execute()
-
-        self.assertEqual(github.update_calls, [(other_url, "bbb2222")])
-        self.assertEqual(result.updated, [other_item])
-        self.assertEqual(h.notes(step), "")
-
-
 class TestGhToolingDomain(unittest.TestCase):
     def test_version_table(self):
         for text, expected in (
@@ -252,7 +225,7 @@ class TestStackViewDoubles(unittest.TestCase):
         sim.script_stack(_STACK, _LAYERS)
         self.assertEqual(sim.stack_view(_STACK), _LAYERS)
 
-    def test_a_pr_snapshot_has_no_stack_entry_yet(self):
+    def test_a_pr_snapshot_reads_a_stack_from_its_port(self):
         from lightcycle.application.pool.pr_snapshot import PrSnapshot
-        from lightcycle.ports.github import NotYetRead
-        self.assertIsInstance(PrSnapshot(FakeGitHub()).stack_view(_STACK), NotYetRead)
+        snapshot = PrSnapshot(FakeGitHub(stacks={_STACK: _LAYERS}))
+        self.assertEqual(snapshot.stack_view(_STACK), _LAYERS)

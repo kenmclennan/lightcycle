@@ -3,7 +3,6 @@ import datetime
 from lightcycle.application.feedback.hold_comment import describe_gate
 from lightcycle.application.flow.engine_steps import TRIAGE_HELD_COMMENT_STEP
 from lightcycle.application.flow.complete_step import CompleteInput
-from lightcycle.application.pool.stack_reads import read_stack
 from lightcycle.config import ConfigError
 from lightcycle.domain.feedback import (
     KIND_INLINE,
@@ -33,25 +32,14 @@ class ReviewGateRefreshUseCase:
         self._trusted_authors = trusted_authors
         self._review_bots = review_bots
 
-    def _urls(self, run, pr):
-        if not run.stack:
-            return [pr], None
-        read = read_stack(self._github, run.stack)
-        if not read.layers:
-            return None, "the stack could not be read"
-        return [layer.url for layer in read.layers], None
-
-    def _full_read(self, urls):
-        top_level, inline, reviews = [], [], []
-        for url in urls:
-            for name, sink in (
-                ("comments_since", top_level), ("pull_comments", inline), ("reviews", reviews),
-            ):
-                value = getattr(self._github, name)(url, 0.0)
-                if isinstance(value, ReadFailure):
-                    return None, value
-                sink.extend(value)
-        return (top_level, inline, reviews), None
+    def _full_read(self, pr):
+        values = []
+        for name in ("comments_since", "pull_comments", "reviews"):
+            value = getattr(self._github, name)(pr, 0.0)
+            if isinstance(value, ReadFailure):
+                return None, value
+            values.append(value)
+        return tuple(values), None
 
     def _note_unread(self, step, failure):
         if isinstance(failure, NotYetRead):
@@ -65,12 +53,7 @@ class ReviewGateRefreshUseCase:
         holds = self._store.open_holds(run.id)
         if not holds:
             return
-        urls, reason = self._urls(run, pr)
-        if urls is None:
-            self._store.note_condition(
-                step.id, "%s open review gates not refreshed - %s" % (GATE_NOTE_PREFIX, reason))
-            return
-        read, failure = self._full_read(urls)
+        read, failure = self._full_read(pr)
         if failure is not None:
             self._note_unread(step, failure)
             return
