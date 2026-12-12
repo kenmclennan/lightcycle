@@ -1,5 +1,3 @@
-from lightcycle.application.work.stack_layers import StackLayers
-from tests.support.fake_github import FakeGitHub
 from tests.support.fake_github_budget import FakeGithubBudget
 import os
 import unittest
@@ -1266,7 +1264,7 @@ class TestClaimWorkspaceGuard(unittest.TestCase):
         s.set_branch(rid, "feat/x")
         flow = _PhasedFlow(phase, FakeFs(METAS), s)
         workers = FakeWorkers(assigned={spawn: step} if spawn else None)
-        uc = ClaimStepUseCase(s, flow, worktrees, workers, FakeConfig(spawn=spawn), FakeGithubBudget(), StackLayers(FakeGitHub()))
+        uc = ClaimStepUseCase(s, flow, worktrees, workers, FakeConfig(spawn=spawn), FakeGithubBudget())
         return s, step, uc
 
     def test_a_workspace_that_disagrees_with_the_phases_run_parks_the_step_and_returns_no_work(self):
@@ -1356,7 +1354,7 @@ class TestClaimWorkspaceGuard(unittest.TestCase):
 class TestClaimTask(unittest.TestCase):
     def _uc(self, store, config=None):
         return ClaimStepUseCase(
-            store, spec_flow_for(METAS, store), FakeWorktrees(), FakeWorkers(), config or FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub()))
+            store, spec_flow_for(METAS, store), FakeWorktrees(), FakeWorkers(), config or FakeConfig(), FakeGithubBudget())
 
     def test_claims_ready_task(self):
         s = FakeStore()
@@ -1392,7 +1390,7 @@ class TestClaimTask(unittest.TestCase):
         bid = s.create_step(stage="audit", role="agent",
                             item=s.create_item("i", "a description", shortcode="GRID"))
         flow = FlowService(FakeFs({"audit": {"model": "sonnet", "step": "audit"}}), s, PromptsConfig())
-        uc = ClaimStepUseCase(s, flow, FakeWorktrees(), FakeWorkers(), FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub()))
+        uc = ClaimStepUseCase(s, flow, FakeWorktrees(), FakeWorkers(), FakeConfig(), FakeGithubBudget())
         uc.execute(ClaimInput(role="agent"))
         self.assertEqual(s.get_node(bid).model, "sonnet")
 
@@ -1430,7 +1428,7 @@ class TestClaimTask(unittest.TestCase):
 
     def _idempotent_uc(self, s, workers):
         return ClaimStepUseCase(
-            s, flow_for(METAS, s), FakeWorktrees(), workers, FakeConfig(spawn="sp1"), FakeGithubBudget(), StackLayers(FakeGitHub()))
+            s, flow_for(METAS, s), FakeWorktrees(), workers, FakeConfig(spawn="sp1"), FakeGithubBudget())
 
     def test_idempotent_returns_assigned_inflight_without_a_fresh_claim(self):
         s = FakeStore()
@@ -1467,7 +1465,7 @@ class TestClaimTask(unittest.TestCase):
         step = create_owned_step(s, "build: x", stage="build", role="agent")
         workers = FakeWorkers()
         uc = ClaimStepUseCase(
-            s, flow_for(METAS, s), FakeWorktrees(), workers, FakeConfig(spawn="sp1"), FakeGithubBudget(), StackLayers(FakeGitHub()))
+            s, flow_for(METAS, s), FakeWorktrees(), workers, FakeConfig(spawn="sp1"), FakeGithubBudget())
         first = uc.execute(ClaimInput(role="agent"))
         self.assertEqual(first.view.step.id, step)
         resume = uc.execute(ClaimInput(role="agent"))
@@ -1490,7 +1488,7 @@ class TestClaimTask(unittest.TestCase):
         uc = ClaimStepUseCase(
             s, spec_flow_for(SPEC_METAS, s),
             FakeWorktrees(sync_specs_error=RuntimeError("net")),
-            FakeWorkers(assigned={"sp1": x}), FakeConfig(spawn="sp1"), FakeGithubBudget(), StackLayers(FakeGitHub()))
+            FakeWorkers(assigned={"sp1": x}), FakeConfig(spawn="sp1"), FakeGithubBudget())
         with self.assertRaises(RuntimeError):
             uc.execute(ClaimInput(role="agent"))
         self.assertEqual(s.get_node(x).state, "running")
@@ -1504,7 +1502,7 @@ class TestClaimTask(unittest.TestCase):
         uc = ClaimStepUseCase(
             s, spec_flow_for(SPEC_METAS, s),
             FakeWorktrees(sync_specs_error=RuntimeError("net")),
-            FakeWorkers(), FakeConfig(spawn="sp1"), FakeGithubBudget(), StackLayers(FakeGitHub()))
+            FakeWorkers(), FakeConfig(spawn="sp1"), FakeGithubBudget())
         with self.assertRaises(RuntimeError):
             uc.execute(ClaimInput(role="agent"))
         self.assertEqual(s.get_node(x).state, "queued")
@@ -1521,7 +1519,7 @@ class TestClaimTask(unittest.TestCase):
         create_owned_step(s, "build: x", stage="build", role="agent")
         workers = FakeWorkers()
         ClaimStepUseCase(
-            s, flow_for(METAS, s), FakeWorktrees(), workers, FakeConfig(spawn="sp1"), FakeGithubBudget(), StackLayers(FakeGitHub())).execute(ClaimInput(role="agent"))
+            s, flow_for(METAS, s), FakeWorktrees(), workers, FakeConfig(spawn="sp1"), FakeGithubBudget()).execute(ClaimInput(role="agent"))
         self.assertEqual(len(workers.stamped), 1)
 
     def test_unreadable_registry_on_step_for_propagates_without_claiming(self):
@@ -1529,7 +1527,7 @@ class TestClaimTask(unittest.TestCase):
         bid = create_owned_step(s, "build: x", stage="build", role="agent")
         workers = FakeWorkers(raise_on_step_for=True)
         uc = ClaimStepUseCase(
-            s, flow_for(METAS, s), FakeWorktrees(), workers, FakeConfig(spawn="sp1"), FakeGithubBudget(), StackLayers(FakeGitHub()))
+            s, flow_for(METAS, s), FakeWorktrees(), workers, FakeConfig(spawn="sp1"), FakeGithubBudget())
         with self.assertRaises(RegistryUnreadable):
             uc.execute(ClaimInput(role="agent"))
         self.assertEqual(s.get_node(bid).state, "queued")
@@ -1539,7 +1537,7 @@ class TestClaimTask(unittest.TestCase):
         bid = create_owned_step(s, "build: x", stage="build", role="agent")
         workers = FakeWorkers(raise_on_set_step=True)
         uc = ClaimStepUseCase(
-            s, flow_for(METAS, s), FakeWorktrees(), workers, FakeConfig(spawn="sp1"), FakeGithubBudget(), StackLayers(FakeGitHub()))
+            s, flow_for(METAS, s), FakeWorktrees(), workers, FakeConfig(spawn="sp1"), FakeGithubBudget())
         with self.assertRaises(RegistryUnreadable):
             uc.execute(ClaimInput(role="agent"))
         self.assertEqual(s.get_node(bid).state, "queued")
@@ -1550,7 +1548,7 @@ class TestClaimTask(unittest.TestCase):
         bid = s.create_step(stage="build", role="agent",
                             item=s.create_item("i", "a description", workflow="standard", shortcode="GRID"))
         resp = ClaimStepUseCase(
-            s, flow_for(SPEC_METAS, s), FakeWorktrees(), FakeWorkers(), FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub())).execute(ClaimInput(role="agent"))
+            s, flow_for(SPEC_METAS, s), FakeWorktrees(), FakeWorkers(), FakeConfig(), FakeGithubBudget()).execute(ClaimInput(role="agent"))
         self.assertIsNone(resp)
         node = s.get_node(bid)
         self.assertEqual(node.role, "human")
@@ -1563,7 +1561,7 @@ class TestClaimTask(unittest.TestCase):
         bid = s.create_step(stage="build", role="agent",
                             item=s.create_item("i", "a description", workflow="ghost/whatever", shortcode="GRID"))
         resp = ClaimStepUseCase(
-            s, _BrokenSelectorFlow(), FakeWorktrees(), FakeWorkers(), FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub())).execute(ClaimInput(role="agent"))
+            s, _BrokenSelectorFlow(), FakeWorktrees(), FakeWorkers(), FakeConfig(), FakeGithubBudget()).execute(ClaimInput(role="agent"))
         self.assertIsNone(resp)
         node = s.get_node(bid)
         self.assertEqual(node.role, "human")
@@ -1577,7 +1575,7 @@ class TestClaimTask(unittest.TestCase):
         bid = s.create_step(stage="build", role="agent",
                             item=s.create_item("i", "a description", workflow="standard", shortcode="GRID"))
         ClaimStepUseCase(
-            s, flow_for(SPEC_METAS, s), FakeWorktrees(), FakeWorkers(), FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub())).execute(ClaimInput(role="agent"))
+            s, flow_for(SPEC_METAS, s), FakeWorktrees(), FakeWorkers(), FakeConfig(), FakeGithubBudget()).execute(ClaimInput(role="agent"))
         node_before = s.get_node(bid)
         expected_reason = node_before.park.reason
         expected_needs = node_before.park.needs
@@ -1656,7 +1654,7 @@ class TestClaimTask(unittest.TestCase):
         metas = {"coder": {"model": "sonnet", "step": "build", "phase": "spec",
                            "routes": {"done": "review"}}}
         resp = ClaimStepUseCase(
-            s, flow_for(metas, s), FakeWorktrees(), FakeWorkers(), FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub())).execute(ClaimInput(role="agent"))
+            s, flow_for(metas, s), FakeWorktrees(), FakeWorkers(), FakeConfig(), FakeGithubBudget()).execute(ClaimInput(role="agent"))
         self.assertEqual(resp.phase, "spec")
 
     def test_claim_phase_is_none_when_undeclared(self):
@@ -1670,7 +1668,7 @@ class TestClaimTask(unittest.TestCase):
         bid = create_owned_step(s, "build: x", stage="build", role="agent")
         uc = ClaimStepUseCase(
             s, flow_for(METAS, s), FakeWorktrees(ensure_error=RuntimeError("boom")),
-            FakeWorkers(), FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub()))
+            FakeWorkers(), FakeConfig(), FakeGithubBudget())
         with self.assertRaises(RuntimeError):
             uc.execute(ClaimInput(role="agent"))
         t = s.get_node(bid)
@@ -1685,7 +1683,7 @@ class TestClaimTask(unittest.TestCase):
         worktrees = FakeWorktrees()
 
         ClaimStepUseCase(
-            s, spec_flow_for(METAS, s), worktrees, FakeWorkers(), FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub())).execute(ClaimInput(role="agent"))
+            s, spec_flow_for(METAS, s), worktrees, FakeWorkers(), FakeConfig(), FakeGithubBudget()).execute(ClaimInput(role="agent"))
 
         self.assertEqual(worktrees.sync_specs_calls, 1)
 
@@ -1695,7 +1693,7 @@ class TestClaimTask(unittest.TestCase):
         worktrees = FakeWorktrees()
 
         ClaimStepUseCase(
-            s, flow_for(METAS, s), worktrees, FakeWorkers(), FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub())).execute(ClaimInput(role="agent"))
+            s, flow_for(METAS, s), worktrees, FakeWorkers(), FakeConfig(), FakeGithubBudget()).execute(ClaimInput(role="agent"))
 
         self.assertEqual(worktrees.sync_specs_calls, 0)
 
@@ -1715,7 +1713,7 @@ class TestClaimTask(unittest.TestCase):
         s.create_step(stage="build", role="agent", item=item)
         worktrees = FakeWorktrees()
         resp = ClaimStepUseCase(
-            s, flow_for(METAS, s), worktrees, FakeWorkers(), FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub())).execute(ClaimInput(role="agent"))
+            s, flow_for(METAS, s), worktrees, FakeWorkers(), FakeConfig(), FakeGithubBudget()).execute(ClaimInput(role="agent"))
         self.assertIsNone(resp.spec_path)
         self.assertEqual(worktrees.sync_specs_calls, 0)
 
@@ -1726,7 +1724,7 @@ class TestClaimTask(unittest.TestCase):
         bid = s.create_step(stage="build", role="agent", item=item)
         uc = ClaimStepUseCase(
             s, spec_flow_for(METAS, s), FakeWorktrees(sync_specs_error=RuntimeError("boom")),
-            FakeWorkers(), FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub()))
+            FakeWorkers(), FakeConfig(), FakeGithubBudget())
 
         with self.assertRaises(RuntimeError):
             uc.execute(ClaimInput(role="agent"))
@@ -1743,7 +1741,7 @@ class TestClaimConfigWithRealSteps(unittest.TestCase):
             FlowService(_RealFs(), store, _RealConfig()),
             FakeWorktrees(),
             FakeWorkers(),
-            FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub()))
+            FakeConfig(), FakeGithubBudget())
 
     def test_surfaces_extra_frontmatter_as_config(self):
         s = FakeStore()
@@ -1770,7 +1768,7 @@ class TestClaimConfigOmitsAlwaysRun(unittest.TestCase):
         metas = {"coder": {"model": "sonnet", "step": "build", "always-run": True, "ci-wait": "1m"}}
 
         resp = ClaimStepUseCase(
-            s, flow_for(metas, s), FakeWorktrees(), FakeWorkers(), FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub())).execute(ClaimInput(role="agent"))
+            s, flow_for(metas, s), FakeWorktrees(), FakeWorkers(), FakeConfig(), FakeGithubBudget()).execute(ClaimInput(role="agent"))
 
         self.assertNotIn("always-run", resp.config)
         self.assertEqual(resp.config["ci-wait"], "1m")
@@ -1785,7 +1783,7 @@ class TestClaimConfigOmitsPrincipalOutput(unittest.TestCase):
             "model": "sonnet", "step": "build", "principal-output": "code", "ci-wait": "1m"}}
 
         resp = ClaimStepUseCase(
-            s, flow_for(metas, s), FakeWorktrees(), FakeWorkers(), FakeConfig(), FakeGithubBudget(), StackLayers(FakeGitHub())).execute(ClaimInput(role="agent"))
+            s, flow_for(metas, s), FakeWorktrees(), FakeWorkers(), FakeConfig(), FakeGithubBudget()).execute(ClaimInput(role="agent"))
 
         self.assertNotIn("principal-output", resp.config)
         self.assertEqual(resp.config["ci-wait"], "1m")
@@ -1799,7 +1797,7 @@ class TestClaimRecordsEffort(unittest.TestCase):
         metas = {"coder": {"model": "sonnet", "step": "build", "ci-wait": "1m", **meta}}
         resp = ClaimStepUseCase(
             s, flow_for(metas, s), FakeWorktrees(), FakeWorkers(), FakeConfig(),
-            FakeGithubBudget(), StackLayers(FakeGitHub())).execute(ClaimInput(role="agent"))
+            FakeGithubBudget()).execute(ClaimInput(role="agent"))
         return s.get_node(step), resp
 
     def test_claim_records_the_declared_effort(self):

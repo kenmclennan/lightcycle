@@ -1237,9 +1237,6 @@ def _hub_gate_declares_findings_detail(size):
         size, "review-findings", "artifact:findings", findings=True, detail=("in:findings",))
 
 
-MERGE_STACK = "https://lightcycle.example/stack/LC-143"
-
-
 CALLOUT_REVIEW_VIEW = (
     "Review view skipped: https://github.com/kenmclennan/lightcycle-specs/pull/1161 is in "
     "kenmclennan/lightcycle-specs, not the item's repository kenmclennan/lightcycle."
@@ -1251,7 +1248,7 @@ CALLOUT_SPEC_PROPOSAL_VIEW = (
 
 
 def _hub_gate_merge(
-    size, detail=("pr", "in:report"), report=MERGE_REPORT, stack=None, callouts=False,
+    size, detail=("pr", "in:report"), report=MERGE_REPORT, callouts=False,
 ):
     store = DemoStore(now=lambda: _at(6))
     item = store.item("LC-143.3", SCAN_TITLE, workflow=WORKFLOW)
@@ -1266,8 +1263,6 @@ def _hub_gate_merge(
     rid = store.open_run(item, pid, "code")
     store.set_branch(rid, "feat/LC-143-scan")
     store.set_pr(rid, MERGE_PR)
-    if stack:
-        store.set_stack(rid, stack)
     if callouts:
         base = NOW.timestamp()
         store.replace_artifact(gate, CALLOUT_RUNS, dump_runs({
@@ -1289,14 +1284,6 @@ def _hub_gate_merge(
     container.flow_service = lambda: _PresentsFlowService(
         real, "code-await-merge", "pr", detail=detail)
     return _open_hub(session, gate)
-
-
-def _hub_gate_merge_stacked(size):
-    return _hub_gate_merge(size, detail=("pr", "stack", "in:report"), stack=MERGE_STACK)
-
-
-def _hub_gate_merge_unstacked(size):
-    return _hub_gate_merge(size, detail=("pr", "stack", "in:report"))
 
 
 def _hub_gate_callout_artifacts(size):
@@ -1790,8 +1777,6 @@ SCREENS = {
     "hub#gate-merge": _hub_gate_merge,
     "hub#gate-callout-artifacts": _hub_gate_callout_artifacts,
     "hub#gate-merge-missing-input": _hub_gate_merge_missing_input,
-    "hub#gate-merge-stacked": _hub_gate_merge_stacked,
-    "hub#gate-merge-unstacked": _hub_gate_merge_unstacked,
     "hub#step-done-context": _hub_step_done_context,
     "hub#step-done-context-reconstructed": _hub_step_done_context_reconstructed,
     "hub#escalation": _hub_escalation,

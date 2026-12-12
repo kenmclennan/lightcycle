@@ -1,9 +1,7 @@
 import unittest
 
 from lightcycle.application.flow import ClaimInput, ClaimStepUseCase
-from lightcycle.application.work.stack_layers import StackLayers
 from lightcycle.domain.pool.worker import Worker
-from tests.support.fake_github import FakeGitHub
 from tests.support.fake_github_budget import FakeGithubBudget
 from tests.support.fake_store import FakeStore
 from tests.unit.test_flow_usecases import FakeConfig, FakeWorkers, FakeWorktrees, flow_for
@@ -24,7 +22,7 @@ class TestClaimSessionReason(unittest.TestCase):
         workers.state = [Worker.from_state({"spawnid": "sp-1", "log": "/l/a.log", "role": "agent"})]
         use_case = ClaimStepUseCase(
             store, flow_for(METAS, store), FakeWorktrees(), workers, FakeConfig(spawn="sp-1"),
-            FakeGithubBudget(), StackLayers(FakeGitHub()))
+            FakeGithubBudget())
 
         with self.assertRaises(RuntimeError):
             use_case.execute(ClaimInput(role="agent"))

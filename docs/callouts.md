@@ -43,14 +43,14 @@ The engine writes one JSON object to the callout's stdin, then closes it. `verb`
     "workflow": "<origin>/<name>@<sha>",
     "principal_output": "spec"
   },
-  "subject": { "kind": "pr", "url": "...", "base": "...", "stack_layers": [] },
+  "subject": { "kind": "pr", "url": "...", "base": "..." },
   "repos": { "repo_path": "...", "workspace": "..." }
 }
 ```
 
 `step.principal_output` is the gate's resolved principal output, the value that selected this callout; it is `null` only where no callout starts. `subject` varies by the gate's `presents`:
 
-- `pr`: `kind`, `url`, `base` and `stack_layers` (each layer has `number`, `url`, `head_ref`, `base_ref`, `head_sha`, `state`). When the stack read fails the key is `stack_error` instead.
+- `pr`: `kind`, `url` and `base`.
 - `description`: `{"kind": "description", "value": "..."}`.
 - `artifact:<name>`: `{"kind": "artifact", "name": "...", "value": "..."}`; for a spec gate `name` is `spec` and `value` is the spec path.
 
@@ -110,7 +110,7 @@ A callout answers a third verb, `cleanup`, by removing only what it built at the
     "workflow": "<origin>/<name>@<sha>",
     "principal_output": "spec"
   },
-  "subject": { "kind": "pr", "url": "...", "base": "...", "stack_layers": [] },
+  "subject": { "kind": "pr", "url": "...", "base": "..." },
   "outcome": "<the gate step's outcome, or null>",
   "repos": { "repo_path": "...", "workspace": null }
 }

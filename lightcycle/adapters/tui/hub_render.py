@@ -202,7 +202,7 @@ CONTEXT_NONE_TEXT = "none"
 
 
 DETAIL_FIELD_LABELS = {
-    "pr": "PR", "stack": "STACK", "spec-pr": "SPEC PR", "branch": "BRANCH", "worktree": "WORKTREE",
+    "pr": "PR", "spec-pr": "SPEC PR", "branch": "BRANCH", "worktree": "WORKTREE",
     "spec": "SPEC", "ci-checks": "CI CHECKS",
     "model": "MODEL", "claimed_by": "CLAIMED_BY", "session": "SESSION",
     "outcome": "OUTCOME", "report": "REPORT",
@@ -867,7 +867,7 @@ def detail_row_cells(
     key, value = field
     label_lines = wrap_detail_label(_detail_field_label(key, labels))
     label_text = Text("\n".join(label_lines), style=COLOURS["dim"])
-    linked = is_file or is_link or key in ("pr", "stack", "spec-pr", "worktree", "ci-checks")
+    linked = is_file or is_link or key in ("pr", "spec-pr", "worktree", "ci-checks")
     style = COLOURS["cyan"] if linked else COLOURS["text"]
     prose = prose_text(value, titles or {}, style)
     if layout is not None and layout.stacked:

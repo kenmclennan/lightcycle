@@ -6,7 +6,6 @@ import unittest
 from lightcycle.application.work.step_detail import StepDetail
 from lightcycle.domain.flow.step_def import StepDef
 from lightcycle.domain.work import State
-from lightcycle.ports.github import StackLayer
 from lightcycle.ports.script_runner import ScriptResult
 from tests.support.callout_rig import (
     CalloutRig,
@@ -98,16 +97,13 @@ class TestWhichGatesStart(unittest.TestCase):
 
         self.assertEqual([c["key"] for c in rig.runner.started], [rig.preflight_key(step, "a")])
 
-    def test_the_stdin_carries_protocol_one_and_the_pr_subject_with_its_stack(self):
+    def test_the_stdin_carries_the_protocol_and_the_pr_subject(self):
         rig = CalloutRig([callout("a", "pr")])
         step = rig.gate()
         item = rig.store.get_node(step).item
         pid = rig.store.open_pass(item)
         rid = rig.store.open_run(item, pid, "code")
         rig.store.set_pr(rid, "https://github.com/o/r/pull/7")
-        rig.store.set_stack(rid, "https://github.com/o/r/stack/1")
-        layer = StackLayer(7, "https://github.com/o/r/pull/7", "feat", "main", "abc", "OPEN")
-        rig.github.script_stack("https://github.com/o/r/stack/1", [layer])
 
         rig.use_case.execute(100)
         rig.pass_preflight(step, 101)
@@ -118,25 +114,8 @@ class TestWhichGatesStart(unittest.TestCase):
         self.assertEqual(request["step"]["id"], step)
         self.assertEqual(request["subject"]["kind"], "pr")
         self.assertEqual(request["subject"]["url"], "https://github.com/o/r/pull/7")
-        self.assertEqual(request["subject"]["stack_layers"][0]["head_ref"], "feat")
+        self.assertEqual(sorted(request["subject"]), ["base", "kind", "url"])
         self.assertIn("workspace", request["repos"])
-
-    def test_a_stack_read_failure_gives_stack_error_and_the_callout_still_starts(self):
-        rig = CalloutRig([callout("a", "pr")])
-        step = rig.gate()
-        item = rig.store.get_node(step).item
-        rid = rig.store.open_run(item, rig.store.open_pass(item), "code")
-        rig.store.set_pr(rid, "https://github.com/o/r/pull/7")
-        rig.store.set_stack(rid, "https://github.com/o/r/stack/1")
-        rig.github.script_stack("https://github.com/o/r/stack/1", [])
-        rig.github._failing_calls = {"stack_view"}
-
-        rig.use_case.execute(100)
-        rig.pass_preflight(step, 101)
-
-        self.assertEqual(len(rig.runner.started), 2)
-        self.assertIn("stack_error", rig.stdin(1)["subject"])
-        self.assertNotIn("stack_layers", rig.stdin(1)["subject"])
 
     def test_a_description_gate_gets_the_description_subject(self):
         rig = CalloutRig([callout("a", "description")], presents="description")

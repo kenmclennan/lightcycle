@@ -1,5 +1,3 @@
-from lightcycle.application.work.stack_layers import StackLayers
-from tests.support.fake_github import FakeGitHub
 import unittest
 
 from lightcycle.application.flow import ClaimInput, ClaimStepUseCase
@@ -52,7 +50,7 @@ def _claim(store, role="agent"):
     flow = _Flow(store)
     uc = ClaimStepUseCase(
         store, flow, FakeWorktrees(), ClaimWorkers(), ClaimConfig(),
-        _budget(FakeGithubBudgetStatus(), flow), StackLayers(FakeGitHub()))
+        _budget(FakeGithubBudgetStatus(), flow))
     return uc.execute(ClaimInput(role=role))
 
 

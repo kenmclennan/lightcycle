@@ -382,7 +382,7 @@ def cmd_attach(argv):
             sys.stderr.write("file '%s' is empty; pass a file with content\n" % a.file)
             return 1
     if a.clear and a.type != "stack":
-        sys.stderr.write("--clear applies only to 'stack', not '%s'\n" % a.type)
+        sys.stderr.write("--clear is no longer supported\n")
         return 1
     if a.type in _REFLECTION_TYPES:
         try:
@@ -394,17 +394,15 @@ def cmd_attach(argv):
             return 1
         return 0
     try:
-        result = LinkArtifactUseCase(container().store, container().github, _flow()).execute(
+        LinkArtifactUseCase(container().store, _flow()).execute(
             LinkArtifactInput(
                 item=a.id, atype=a.type, value=value or "", label=a.label, replace=a.replace,
-                internal=a.internal, kind=a.kind, step=_acting_step_id(), clear=a.clear,
+                internal=a.internal, kind=a.kind, step=_acting_step_id(),
             )
         )
     except UseCaseError as e:
         sys.stderr.write("%s\n" % e)
         return 1
-    if result is False:
-        sys.stdout.write("no-op: '%s' has no %s to clear\n" % (a.id, a.type))
     return 0
 
 

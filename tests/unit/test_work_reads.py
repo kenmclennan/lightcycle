@@ -1,5 +1,3 @@
-from lightcycle.application.work.stack_layers import StackLayers
-from tests.support.fake_github import FakeGitHub
 import os
 import unittest
 
@@ -64,15 +62,15 @@ class TestShowNode(unittest.TestCase):
     def test_returns_task_view(self):
         s = FakeStore()
         tid = create_owned_step(s, "build: x", stage="build", role="agent")
-        resp = ShowNodeUseCase(s, _empty_flow(s), StackLayers(FakeGitHub())).execute(ShowNodeInput(step=tid))
+        resp = ShowNodeUseCase(s, _empty_flow(s)).execute(ShowNodeInput(step=tid))
         self.assertEqual(resp.view.step.id, tid)
         self.assertIn("item_artifacts", resp.as_dict())
 
 
 class TestShowNodeValidOutcomes(unittest.TestCase):
     def _valid(self, s, flow, sid):
-        resp = ShowNodeUseCase(s, flow, StackLayers(FakeGitHub())).execute(ShowNodeInput(step=sid))
-        return node_read_surface(s, flow, resp.view, ItemOutputs(s, flow), StackLayers(FakeGitHub()))["valid_outcomes"]
+        resp = ShowNodeUseCase(s, flow).execute(ShowNodeInput(step=sid))
+        return node_read_surface(s, flow, resp.view, ItemOutputs(s, flow))["valid_outcomes"]
 
     def test_engine_step_lists_its_declared_outcomes(self):
         s = FakeStore()
@@ -97,8 +95,8 @@ class TestShowNodeValidOutcomes(unittest.TestCase):
 
 class TestShowNodeRoutes(unittest.TestCase):
     def _surface(self, s, flow, sid):
-        resp = ShowNodeUseCase(s, flow, StackLayers(FakeGitHub())).execute(ShowNodeInput(step=sid))
-        return node_read_surface(s, flow, resp.view, ItemOutputs(s, flow), StackLayers(FakeGitHub()))
+        resp = ShowNodeUseCase(s, flow).execute(ShowNodeInput(step=sid))
+        return node_read_surface(s, flow, resp.view, ItemOutputs(s, flow))
 
     def test_workflow_step_shows_each_outcome_with_its_target_stage(self):
         s = FakeStore()
@@ -137,8 +135,8 @@ class TestShowNodeRoutes(unittest.TestCase):
     def test_non_step_node_carries_no_routes(self):
         s = FakeStore()
         item = s.create_item("st", "a description")
-        resp = ShowNodeUseCase(s, _empty_flow(s), StackLayers(FakeGitHub())).execute(ShowNodeInput(step=item))
-        self.assertNotIn("routes", node_read_surface(s, _empty_flow(s), resp.view, ItemOutputs(s, _empty_flow(s)), StackLayers(FakeGitHub())))
+        resp = ShowNodeUseCase(s, _empty_flow(s)).execute(ShowNodeInput(step=item))
+        self.assertNotIn("routes", node_read_surface(s, _empty_flow(s), resp.view, ItemOutputs(s, _empty_flow(s))))
 
 
 class TestTrace(unittest.TestCase):
@@ -155,17 +153,11 @@ class TestTrace(unittest.TestCase):
         self.assertEqual(resp.steps[0].log, "/l/k.log")
 
     def test_the_trace_json_item_block_carries_prs_and_prs_merged(self):
-        import json
-
         s = FakeStore()
         sid = s.create_item("st", "d")
         pid = s.open_pass(sid)
         rid = s.open_run(sid, pid, "code")
         s.set_pr(rid, "https://github.com/a/b/pull/3")
-        s.set_stack_seen(rid, json.dumps([
-            {"number": n, "state": "merged", "head_ref": "l%d" % n, "base": None}
-            for n in (1, 2, 3)
-        ]))
         s.close_run(rid, "merged")
         resp = TraceUseCase(s, _Workers([]), FakeFs(), _Config()).execute(TraceInput(item=sid))
         item = resp.as_dict()["item"]
@@ -245,7 +237,7 @@ class TestSessionLogs(unittest.TestCase):
     def test_show_lists_every_session_log(self):
         s, _sid, k = self._resumed()
 
-        out = ShowNodeUseCase(s, _empty_flow(s), StackLayers(FakeGitHub())).execute(ShowNodeInput(step=k)).as_dict()
+        out = ShowNodeUseCase(s, _empty_flow(s)).execute(ShowNodeInput(step=k)).as_dict()
 
         self.assertEqual([e["log"] for e in out["logs"]], ["/l/a.log", "/l/b.log"])
         self.assertEqual([e["ended"] for e in out["logs"]], ["stalled", None])
@@ -256,7 +248,7 @@ class TestSessionLogs(unittest.TestCase):
         sid = s.create_item("st", "d")
         k = s.create_step(stage="build", role="agent", item=sid)
 
-        out = ShowNodeUseCase(s, _empty_flow(s), StackLayers(FakeGitHub())).execute(ShowNodeInput(step=k)).as_dict()
+        out = ShowNodeUseCase(s, _empty_flow(s)).execute(ShowNodeInput(step=k)).as_dict()
 
         self.assertEqual(out["logs"], [])
 
@@ -456,8 +448,8 @@ class TestShowNodeGateHold(unittest.TestCase):
         step = create_owned_step(s, "held", stage="gate", role="human")
         s.replace_artifact(step, "gate-hold", "wait", internal=True)
         flow = _empty_flow(s)
-        resp = ShowNodeUseCase(s, flow, StackLayers(FakeGitHub())).execute(ShowNodeInput(step=step))
-        surface = node_read_surface(s, flow, resp.view, ItemOutputs(s, flow), StackLayers(FakeGitHub()))
+        resp = ShowNodeUseCase(s, flow).execute(ShowNodeInput(step=step))
+        surface = node_read_surface(s, flow, resp.view, ItemOutputs(s, flow))
         self.assertIn(
             {"type": "gate-hold", "value": "wait", "internal": True},
             [{k: a[k] for k in ("type", "value", "internal")} for a in surface["artifacts"]],

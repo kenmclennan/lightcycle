@@ -1,4 +1,3 @@
-import json
 import os
 import shutil
 import tempfile
@@ -1018,10 +1017,6 @@ class TestReleaseRunBranch(unittest.TestCase):
             self.store, git=self.git, fs=None, config=_Cfg(PROJECTS), flow=_FakeFlow(),
         )
         rid = plant_run(self.store, item, "code", "a")
-        self.store.set_stack_seen(rid, json.dumps([
-            {"number": i + 1, "state": "open", "head_ref": b, "base": None}
-            for i, b in enumerate(("a", "b", "c"))
-        ]))
         return self.store.get_run(rid)
 
     def _local_deletes(self):

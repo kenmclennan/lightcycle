@@ -51,7 +51,6 @@ def _captured_argvs():
         adapter.repo_inline_comments("acme/widget", 0.0)
         adapter.branch_tip("acme/widget", "main")
         adapter.pr_view(_PR)
-        adapter.stack_view("https://github.com/acme/widget/stack/3")
         adapter.changed_files(_PR, "deadbeef", "main")
         adapter.own_files(_PR, "deadbeef")
         adapter.deleted_on_base(_PR, "deadbeef", frozenset({"a/b c.py"}))
