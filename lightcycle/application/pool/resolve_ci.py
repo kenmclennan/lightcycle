@@ -8,7 +8,7 @@ from lightcycle.application.pool.pr_lookups import (
 )
 from lightcycle.application.pool.skip_idle_ci_watch import SkipIdleCiWatchUseCase
 from lightcycle.domain.pool import (
-    MISSING_STATUS, cancelled_check, check_label, ci_outcome, failing_checks, judged_checks, pr_workflows_expected, status_mismatch,
+    MISSING_STATUS, CheckCancel, cancelled_check, check_label, ci_outcome, failing_checks, judged_checks, pr_workflows_expected, status_mismatch,
     timed_out_check, unfinished_runs,
 )
 from lightcycle.domain.pool.sleep import awake_elapsed
@@ -243,8 +243,8 @@ class ResolveCiUseCase:
         ParkStepUseCase(self._store).execute(ParkInput(
             step=step.id,
             observation=(
-                "Check '%s'%s was cancelled on %s, %s, and no other check failed; no test "
-                "failed, so no code change is called for."
+                "Check '%s'%s was cancelled on %s, %s, and no other check failed; GitHub records no "
+                "job time limit and no failure on a file for it, so no code change is called for."
             ) % (check_label(check), url, sha, where),
             decision=(
                 "Rerun the cancelled job, then unblock this step; unblocking waits up to the CI check ceiling "
@@ -456,10 +456,12 @@ class ResolveCiUseCase:
 
     def _failure_note(self, v, where):
         failing = failing_checks(judged_checks(v.checks, v.required, v.since))
-        clauses = ", ".join(
-            "check '%s'%s" % (check_label(fc), " %s" % fc.url if fc.url else "")
-            for fc in failing
-        ) or "check 'unknown'"
+        described = []
+        for fc in failing:
+            clause = "check '%s'%s" % (check_label(fc), " %s" % fc.url if fc.url else "")
+            reason = CheckCancel(fc.conclusion, fc.annotations).reason
+            described.append("%s (%s)" % (clause, reason) if reason else clause)
+        clauses = ", ".join(described) or "check 'unknown'"
         return "CI failed on %s: %s, %s." % (v.sha, clauses, where)
 
     def _finish(self, step, sd, v, ci_resolved):

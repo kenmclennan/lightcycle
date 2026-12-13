@@ -45,6 +45,13 @@ class NotYetRead(ReadFailure):
 
 
 @dataclass(frozen=True)
+class CheckAnnotation:
+    level: str
+    path: str
+    message: str
+
+
+@dataclass(frozen=True)
 class CheckRun:
     name: str
     status: str
@@ -54,6 +61,7 @@ class CheckRun:
     completed_at: float = 0.0
     workflow: str = ""
     workflow_file: str = ""
+    annotations: Tuple[CheckAnnotation, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -6,7 +6,7 @@ from lightcycle.application.flow.complete_step import CompleteInput, CompleteSte
 from lightcycle.application.pool.pr_snapshot import PrSnapshot
 from lightcycle.application.pool.resolve_ci import ResolveCiUseCase
 from lightcycle.domain.work import State
-from lightcycle.ports.github import CheckRun, NotYetRead, ReadFailure
+from lightcycle.ports.github import CheckAnnotation, CheckRun, NotYetRead, ReadFailure
 from tests.support.fake_view_freshness import AlwaysConfirmed, NeverConfirmed
 from tests.support.fake_fs import flow_from_metas
 from tests.support.fake_github import FakeGitHub
@@ -290,10 +290,44 @@ class TestResolveCiUseCase(unittest.TestCase):
         self.assertIn(run_url, node.park.reason)
         self.assertIn("build", node.park.reason)
         self.assertIn("Rerun the cancelled job", node.park.needs)
+        self.assertIn("records no job time limit", node.park.reason)
         self.assertIsNone(node.outcome)
         self.assertEqual(result.ci_resolved, [])
         self.assertFalse([c for c in store.children(item) if c.stage == "watch-ci"])
         self.assertEqual([a for a in store.item_artifacts(step) if a.type == "ci-judged-sha"], [])
+
+    def _assert_failed_cancel_closes_naming(self, annotation, reason):
+        run_url = "https://github.com/x/y/actions/runs/9/job/3"
+        gh = FakeGitHub(head_shas={_URL: "sha1"}, check_runs_by_sha={
+            (_URL, "sha1"): (
+                CheckRun(
+                    name="build", status="completed", conclusion="cancelled", url=run_url,
+                    annotations=(annotation,)),
+            )
+        })
+        store, item, step, uc = self._setup(gh)
+
+        result = uc.execute()
+
+        node = store.get_node(step)
+        self.assertEqual((node.state, node.outcome), (State.DONE, "failed"))
+        self.assertTrue([c for c in store.children(item) if c.stage == "watch-ci"])
+        judged = [a.value for a in store.item_artifacts(step) if a.type == "ci-judged-sha"]
+        self.assertEqual(judged, ["sha1"])
+        self.assertTrue(node.report.startswith("CI failed on sha1:"), node.report)
+        self.assertIn("check 'build' %s (%s)" % (run_url, reason), node.report)
+        self.assertEqual(result.ci_resolved, [item])
+
+    def test_a_cancel_at_the_job_time_limit_closes_failed_naming_why(self):
+        self._assert_failed_cancel_closes_naming(
+            CheckAnnotation(
+                "failure", ".github", "The job has exceeded the maximum execution time of 30m0s"),
+            "cancelled at its job time limit")
+
+    def test_a_cancel_after_reported_failures_closes_failed_naming_why(self):
+        self._assert_failed_cancel_closes_naming(
+            CheckAnnotation("failure", "tests/app.test.ts", ""),
+            "cancelled after reporting failures")
 
     def test_stage_with_no_ci_hooks_declared_is_skipped(self):
         gh = FakeGitHub(head_shas={_URL: "sha1"}, check_runs_by_sha={

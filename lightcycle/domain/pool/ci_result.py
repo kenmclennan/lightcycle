@@ -4,6 +4,9 @@ from lightcycle.domain.pool.sleep import awake_elapsed
 
 _PASSING_CONCLUSIONS = ("success", "skipped", "neutral")
 _CANCELLED = "cancelled"
+_FAILURE_LEVEL = "failure"
+_RUNNER_PATH = ".github"
+_TIME_LIMIT_MESSAGE = "exceeded the maximum execution time"
 
 
 MISSING_STATUS = "missing"
@@ -118,10 +121,33 @@ def ci_outcome(
     return "cancelled" if cancelled_check(judged) else "success"
 
 
+@dataclass(frozen=True)
+class CheckCancel:
+    conclusion: str
+    annotations: tuple = ()
+
+    @property
+    def is_failure(self):
+        return bool(self.reason)
+
+    @property
+    def reason(self):
+        if self.conclusion != _CANCELLED:
+            return ""
+        failures = tuple(a for a in self.annotations if a.level == _FAILURE_LEVEL)
+        if any(a.path == _RUNNER_PATH and _TIME_LIMIT_MESSAGE in a.message for a in failures):
+            return "cancelled at its job time limit"
+        if any(a.path != _RUNNER_PATH for a in failures):
+            return "cancelled after reporting failures"
+        return ""
+
+
 def failing_checks(checks):
     return tuple(
         c for c in checks
-        if is_concluded(c) and c.conclusion not in _PASSING_CONCLUSIONS and c.conclusion != _CANCELLED
+        if is_concluded(c)
+        and c.conclusion not in _PASSING_CONCLUSIONS
+        and (c.conclusion != _CANCELLED or CheckCancel(c.conclusion, c.annotations).is_failure)
     )
 
 

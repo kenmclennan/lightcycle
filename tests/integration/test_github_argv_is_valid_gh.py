@@ -28,6 +28,8 @@ def _captured_argvs():
             stdout = "%s\t%s\n" % ("c" * 40, argv[-1])
         if ".default_branch" in argv:
             stdout = "main\n"
+        if any("/check-runs?" in a for a in argv):
+            stdout = '{"id": 7, "conclusion": "cancelled", "total": 1}'
         if any("/compare/" in a for a in argv):
             stdout = _OVER_CAP_COMPARE
         if any("/git/commits/" in a for a in argv):
@@ -67,6 +69,7 @@ class TestEveryGhArgvParses(unittest.TestCase):
         self.assertTrue(argvs)
         self.assertTrue(any("/repos/acme/widget/commits/deadbeef" in a for argv in argvs for a in argv))
         self.assertTrue(any("/git/trees/" in a for argv in argvs for a in argv))
+        self.assertTrue(any("/check-runs/7/annotations" in a for argv in argvs for a in argv))
         self.assertTrue(
             any("/repos/acme/widget/git/commits/deadbeef" in a for argv in argvs for a in argv)
         )
