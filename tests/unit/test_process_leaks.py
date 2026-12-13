@@ -79,3 +79,20 @@ def test_ps_output_is_parsed_into_rows():
 def test_workers_never_sweep():
     assert pl.should_sweep({}) is True
     assert pl.should_sweep({"PYTEST_XDIST_WORKER": "gw0"}) is False
+
+
+def test_the_settle_time_defaults_and_can_be_overridden_by_the_environment():
+    assert pl.settle_seconds({}) == pl.SETTLE_SECONDS
+    assert pl.settle_seconds({pl.SETTLE_ENV: "0.5"}) == 0.5
+
+
+def test_the_sweep_gives_up_once_the_given_settle_time_has_passed():
+    row = Row(200, 1, 300, "x %s" % MARK)
+    ticks = iter([0.0, 0.4, 0.6])
+    sleeps = []
+
+    outcome = pl.sweep(
+        lambda: [row], MARK, 1, clock=lambda: next(ticks), sleep=sleeps.append, settle=0.5)
+
+    assert outcome.failed
+    assert len(sleeps) == 1

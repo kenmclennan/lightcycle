@@ -8,6 +8,7 @@ from collections import namedtuple
 MARKER_ENV = "LC_TEST_RUN_MARKER"
 PS_TIMEOUT_SECONDS = 10
 SETTLE_SECONDS = 10.0
+SETTLE_ENV = "LC_TEST_LEAK_SETTLE_SECONDS"
 SETTLE_INTERVAL = 0.2
 COMMAND_LIMIT = 200
 
@@ -18,6 +19,10 @@ Outcome = namedtuple("Outcome", "failed lines survivors plan")
 
 def should_sweep(environ):
     return "PYTEST_XDIST_WORKER" not in environ
+
+
+def settle_seconds(environ):
+    return float(environ.get(SETTLE_ENV) or SETTLE_SECONDS)
 
 
 def parse_ps(text):
@@ -114,8 +119,8 @@ def kill(plan):
             pass
 
 
-def sweep(scan, marker, own_pid, clock=time.monotonic, sleep=time.sleep):
-    deadline = clock() + SETTLE_SECONDS
+def sweep(scan, marker, own_pid, clock=time.monotonic, sleep=time.sleep, settle=SETTLE_SECONDS):
+    deadline = clock() + settle
     while True:
         rows = scan()
         if rows is None:

@@ -211,7 +211,7 @@ class TestRealStage(ScratchHome):
                 return getattr(self._inner, name)
 
             def script_timeout_seconds(self):
-                return 1
+                return 0.2
 
         self.gate._config = ShortTimeout(self.config)
         self.set_mode("slow")
@@ -219,7 +219,7 @@ class TestRealStage(ScratchHome):
 
         node = self.drive(step, lambda n: n.role == "human")
 
-        self.assertIn("timed out after 1s", node.park.reason)
+        self.assertIn("timed out after 0.2s", node.park.reason)
 
 
 class TestRealGuard(ScratchHome):

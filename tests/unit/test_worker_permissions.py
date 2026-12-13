@@ -1,6 +1,10 @@
+import io
+import os
 import unittest
+from contextlib import redirect_stderr
 from unittest import mock
 
+from lightcycle import cli
 from lightcycle.domain.work.worker_permissions import WORKER_VERBS, worker_permitted
 from lightcycle.render import worker_refusal_message
 
@@ -135,6 +139,74 @@ class TestGuidanceVerbsPermittedToWorkers(unittest.TestCase):
 class TestPurgeIsNotAWorkerVerb(unittest.TestCase):
     def test_workflow_purge_is_refused_for_a_worker(self):
         self.assertFalse(worker_permitted("workflow", {"sub": "purge", "origin": "acme"}))
+
+
+class _LiveWorkerConfig:
+    def is_worker(self):
+        return True
+
+    def is_live_home(self):
+        return True
+
+    def reconcile_config(self, seed_paths):
+        pass
+
+
+class _LiveWorkerContainer:
+    config = _LiveWorkerConfig()
+
+    def registered_seed_paths(self):
+        return []
+
+
+class TestWorkerGateOnTheEntryPoint(unittest.TestCase):
+    def run_main(self, *argv):
+        command = "cmd_" + argv[0].replace("-", "_")
+        err = io.StringIO()
+        original = cli._container
+        self.addCleanup(cli.set_container, original)
+        with mock.patch.object(cli, "Container", _LiveWorkerContainer):
+            with mock.patch.object(cli, command, return_value=0) as dispatched:
+                with redirect_stderr(err):
+                    rc = cli.main(list(argv))
+        return rc, err.getvalue(), dispatched.called
+
+    def test_refused_commands_never_reach_their_handler(self):
+        for argv in (
+            ("rm", "X"),
+            ("init",),
+            ("set", "X", "--parent", "Y"),
+            ("config", "--edit"),
+            ("workflow", "add", "https://example.invalid/x"),
+            ("attach", "X", "repo", "a/b"),
+        ):
+            with self.subTest(argv=argv):
+                rc, err, dispatched = self.run_main(*argv)
+                self.assertEqual((rc, dispatched), (1, False))
+                self.assertIn("workers may not", err)
+                self.assertIn(argv[0], err)
+
+    def test_permitted_commands_reach_their_handler(self):
+        for argv in (
+            ("show", "X"),
+            ("workflow", "check", "--dir", "/d"),
+            ("workflow", "list"),
+            ("config",),
+            ("attach", "X", "spec", "s"),
+        ):
+            with self.subTest(argv=argv):
+                rc, err, dispatched = self.run_main(*argv)
+                self.assertEqual((rc, err, dispatched), (0, "", True))
+
+    def test_a_worker_is_refused_upgrade_before_any_container_is_built(self):
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {"LC_WORKER": "1"}):
+            with mock.patch.object(cli, "cmd_upgrade") as upgrade:
+                with redirect_stderr(err):
+                    rc = cli.main(["upgrade", "--check"])
+
+        self.assertEqual((rc, upgrade.called), (1, False))
+        self.assertIn("workers may not run 'upgrade'", err.getvalue())
 
 
 if __name__ == "__main__":
