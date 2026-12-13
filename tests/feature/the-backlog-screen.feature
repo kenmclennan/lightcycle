@@ -179,76 +179,56 @@ Feature: The backlog screen
     And one poll interval elapses
     Then the list is shown in place of the message, with a row for the new item
 
-  Scenario Outline: Each shortcut for the backlog with rows present appears in the footer, in order
+  Scenario: The footer lists the shortcuts for the backlog with rows present, in order
     Given the backlog is shown with a todo item
-    When the shortcut at position <position> in the footer's shortcut line is read
-    Then its key is "<key>"
-    And its action is "<action>"
+    Then the footer's shortcut line lists, in order:
+      | key           | action          |
+      | ↑↓            | move            |
+      | enter/→       | explore in tree |
+      | f             | filter          |
+      | /             | search          |
+      | [/]           | switch tab      |
+      | ctrl-u/ctrl-d | scroll          |
+      | q             | quit            |
 
-    Examples:
-      | position | key           | action          |
-      | 1        | ↑↓            | move            |
-      | 2        | enter/→       | explore in tree |
-      | 3        | f             | filter          |
-      | 4        | /             | search          |
-      | 5        | [/]           | switch tab      |
-      | 6        | ctrl-u/ctrl-d | scroll          |
-      | 7        | q             | quit            |
-
-  Scenario Outline: Each shortcut for the overall-empty backlog appears in the footer, in order
+  Scenario: The footer lists the shortcuts for the overall-empty backlog, in order
     Given the store has no todo items anywhere
     And I switch to the backlog
-    When the shortcut at position <position> in the footer's shortcut line is read
-    Then its key is "<key>"
-    And its action is "<action>"
+    Then the footer's shortcut line lists, in order:
+      | key | action     |
+      | [/] | switch tab |
+      | q   | quit       |
 
-    Examples:
-      | position | key    | action        |
-      | 1        | [/]    | switch tab    |
-      | 2        | q      | quit          |
-
-  Scenario Outline: Each shortcut for the filtered-empty backlog appears in the footer, in order
+  Scenario: The footer lists the shortcuts for the filtered-empty backlog, in order
     Given the backlog is shown, filtered to "lightcycle", with no items matching that filter
-    When the shortcut at position <position> in the footer's shortcut line is read
-    Then its key is "<key>"
-    And its action is "<action>"
+    Then the footer's shortcut line lists, in order:
+      | key | action     |
+      | f   | filter     |
+      | /   | search     |
+      | [/] | switch tab |
+      | q   | quit       |
 
-    Examples:
-      | position | key    | action        |
-      | 1        | f      | filter        |
-      | 2        | /      | search        |
-      | 3        | [/]    | switch tab    |
-      | 4        | q      | quit          |
-
-  Scenario Outline: Each shortcut for the backlog with the search box focused and rows present appears in the footer, in order
+  Scenario: The footer lists the shortcuts for the backlog with the search box focused and rows present, in order
     Given the backlog is shown with a todo item
     When / is pressed
-    And the shortcut at position <position> in the footer's shortcut line is read
-    Then its key is "<key>"
-    And its action is "<action>"
+    Then the footer's shortcut line lists, in order:
+      | key     | action     |
+      | ↑↓      | move       |
+      | enter   | apply      |
+      | esc/tab | back       |
+      | [/]     | switch tab |
+      | q       | quit       |
 
-    Examples:
-      | position | key     | action          |
-      | 1        | ↑↓      | move            |
-      | 2        | enter   | apply           |
-      | 3        | esc/tab | back            |
-      | 4        | [/]     | switch tab      |
-      | 5        | q       | quit            |
-
-  Scenario Outline: Each shortcut for the backlog with the search box focused and zero filtered rows appears in the footer, in order
+  Scenario: The footer lists the shortcuts for the backlog with the search box focused and zero filtered rows, in order
     Given the backlog is shown with a todo item
     When / is pressed
     And "nonexistent" is typed into the search box
-    And the shortcut at position <position> in the footer's shortcut line is read
-    Then its key is "<key>"
-    And its action is "<action>"
-
-    Examples:
-      | position | key     | action     |
-      | 1        | enter   | apply      |
-      | 2        | esc/tab | back       |
-      | 3        | [/]     | switch tab |
-      | 4        | q       | quit       |
+    Then the footer's shortcut line lists, in order:
+      | key     | action     |
+      | enter   | apply      |
+      | esc/tab | back       |
+      | [/]     | switch tab |
+      | q       | quit       |
 
   Scenario: The focused-search shortcut strip is actually painted in the footer
     Given the backlog is shown with a todo item

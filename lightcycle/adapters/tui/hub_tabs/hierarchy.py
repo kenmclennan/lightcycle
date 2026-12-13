@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from lightcycle.adapters.tui.design_system import (
     ACTIVE_GLYPH_FRAMES,
     ACTIVE_GLYPH_REST_INDEX,
@@ -29,6 +31,7 @@ from lightcycle.adapters.tui.hub_render import (
     hierarchy_usage_text,
 )
 from lightcycle.adapters.tui.hub_widgets import HierarchyPagingTable
+from lightcycle.adapters.tui.table_render_state import TableRenderState
 
 
 class HierarchyTabMixin:
@@ -56,7 +59,7 @@ class HierarchyTabMixin:
         if not self._last_rows:
             return
         layout = self._hierarchy_layout(table, self._last_rows)
-        if layout.floor != self._hierarchy_floor or layout.stacked != self._hierarchy_stacked or layout.stacked:
+        if layout.floor != self._hierarchy_floor or layout.stacked != self._hierarchy_render_state.stacked or layout.stacked:
             self._render_hierarchy(self._last_rows, self._last_multi_pass, initial=True)
             self._apply_tab_visibility()
             return
@@ -93,17 +96,13 @@ class HierarchyTabMixin:
             r.row_key if r.callout is None else "%s@%s" % (r.row_key, r.callout.status) for r in rows
         )
         layout = self._hierarchy_layout(table, rows)
-        if (
-            shape == self._last_hierarchy_shape
-            and not initial
-            and not self._hierarchy_needs_rebuild
-            and layout.stacked == self._hierarchy_stacked
-        ):
+        current = TableRenderState(shape, layout.stacked)
+        if current.allows_cell_update(self._hierarchy_render_state, self._hierarchy_needs_rebuild, initial):
             self._update_hierarchy_cells(table, rows, multi_pass)
             return
 
         self._hierarchy_floor = bool(rows) and layout.floor
-        self._hierarchy_stacked = layout.stacked
+        self._hierarchy_render_state = replace(self._hierarchy_render_state, stacked=layout.stacked)
         if self._hierarchy_floor:
             self._hierarchy_needs_rebuild = True
             self.query_one("#hierarchy-floor", Static).update(
@@ -146,7 +145,7 @@ class HierarchyTabMixin:
                 height=None, key=row.row_key
             )
 
-        self._last_hierarchy_shape = shape
+        self._hierarchy_render_state = replace(self._hierarchy_render_state, shape=shape)
         if rows:
             table.move_cursor(row=index)
         self.update_pinned_ancestor()

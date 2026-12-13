@@ -35,63 +35,27 @@ class TestBacklogViewCheapPathOnUnchangedShape(unittest.TestCase):
         session.run(lambda: view.apply_rows(rows, total, project_filter, text_filter))
         session.pause()
 
-    def test_identical_shape_takes_update_cells_not_rebuild(self):
-        session = self._launch()
-        view = session.app.query_one(BacklogView)
-        rows = [_row("a"), _row("b")]
-        self._apply(session, view, rows, 2, None)
-
-        with patch.object(BacklogView, "_rebuild_table") as rebuild, \
-                patch.object(BacklogView, "_update_cells") as update:
-            self._apply(session, view, rows, 2, None)
-            rebuild.assert_not_called()
-            update.assert_called_once()
-
-    def test_changed_row_ids_rebuilds(self):
+    def test_identical_shape_updates_cells_and_each_changed_input_rebuilds(self):
         session = self._launch()
         view = session.app.query_one(BacklogView)
         self._apply(session, view, [_row("a")], 1, None)
 
         with patch.object(BacklogView, "_rebuild_table") as rebuild, \
                 patch.object(BacklogView, "_update_cells") as update:
-            self._apply(session, view, [_row("b")], 1, None)
-            rebuild.assert_called_once()
-            update.assert_not_called()
+            self._apply(session, view, [_row("a")], 1, None)
+            rebuild.assert_not_called()
+            update.assert_called_once()
 
-    def test_changed_total_rebuilds(self):
-        session = self._launch()
-        view = session.app.query_one(BacklogView)
-        rows = [_row("a")]
-        self._apply(session, view, rows, 1, None)
-
-        with patch.object(BacklogView, "_rebuild_table") as rebuild, \
-                patch.object(BacklogView, "_update_cells") as update:
-            self._apply(session, view, rows, 2, None)
-            rebuild.assert_called_once()
-            update.assert_not_called()
-
-    def test_changed_project_filter_rebuilds(self):
-        session = self._launch()
-        view = session.app.query_one(BacklogView)
-        rows = [_row("a")]
-        self._apply(session, view, rows, 1, None)
-
-        with patch.object(BacklogView, "_rebuild_table") as rebuild, \
-                patch.object(BacklogView, "_update_cells") as update:
-            self._apply(session, view, rows, 1, "proj-a")
-            rebuild.assert_called_once()
-            update.assert_not_called()
-
-    def test_changed_text_filter_rebuilds(self):
-        session = self._launch()
-        view = session.app.query_one(BacklogView)
-        rows = [_row("a")]
-        self._apply(session, view, rows, 1, None)
-
-        with patch.object(BacklogView, "_rebuild_table") as rebuild, \
-                patch.object(BacklogView, "_update_cells") as update:
-            self._apply(session, view, rows, 1, None, text_filter="term")
-            rebuild.assert_called_once()
+            update.reset_mock()
+            for changed in (
+                ([_row("b")], 1, None, None),
+                ([_row("b")], 2, None, None),
+                ([_row("b")], 2, "proj-a", None),
+                ([_row("b")], 2, "proj-a", "term"),
+            ):
+                rebuild.reset_mock()
+                self._apply(session, view, *changed)
+                rebuild.assert_called_once()
             update.assert_not_called()
 
     def test_cheap_path_still_reflects_a_title_change_on_the_cursor_row(self):
@@ -172,7 +136,7 @@ class TestBacklogViewRebuildGapAtFloorWidth(unittest.TestCase):
         session.run(lambda: view.apply_rows(rows, total, project_filter, text_filter))
         session.pause()
 
-    def test_two_consecutive_polls_at_floor_width_do_not_raise(self):
+    def test_floor_survives_a_second_poll_and_resizing_wide_renders_the_table(self):
         session = self._launch()
         view = session.app.query_one(BacklogView)
         rows = [_row("a"), _row("b")]
@@ -191,20 +155,8 @@ class TestBacklogViewRebuildGapAtFloorWidth(unittest.TestCase):
         table = session.app.query_one(BacklogTable)
         self.assertEqual(table.row_count, 0)
 
-    def test_resize_wide_clears_the_floor_and_renders_the_table(self):
-        session = self._launch()
-        view = session.app.query_one(BacklogView)
-        rows = [_row("a"), _row("b")]
-
-        with patch.object(BacklogView, "refresh_column_width"):
-            session.press("]")
-
-        self._apply(session, view, rows, 2, None)
-        self.assertTrue(view._floor)
-
         session.resize(220, 24)
 
-        table = session.app.query_one(BacklogTable)
         floor_static = session.app.query_one("#backlog-floor")
         self.assertTrue(table.display)
         self.assertEqual(table.row_count, len(rows))

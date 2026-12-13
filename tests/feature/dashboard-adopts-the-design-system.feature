@@ -98,19 +98,15 @@ Feature: The dashboard adopts the design system's visual vocabulary
     And the footer's top border is in the border colour
     And the footer's background is the bg colour, not the panel colour
 
-  Scenario Outline: Each global shortcut appears in the footer's shortcut line at launch, in order
+  Scenario: The footer's shortcut line lists the global shortcuts at launch, in order
     Given the dashboard has launched
-    When the shortcut at position <position> in the footer's shortcut line is read
-    Then its key is "<key>"
-    And its action is "<action>"
-
-    Examples:
-      | position | key           | action        |
-      | 1        | ↑↓            | move          |
-      | 2        | enter/→       | open          |
-      | 3        | [/]           | switch tab    |
-      | 4        | ctrl-u/ctrl-d | scroll        |
-      | 5        | q             | quit          |
+    Then the footer's shortcut line lists, in order:
+      | key           | action     |
+      | ↑↓            | move       |
+      | enter/→       | open       |
+      | [/]           | switch tab |
+      | ctrl-u/ctrl-d | scroll     |
+      | q             | quit       |
 
   Scenario: Every shortcut's key text is bold and in the text colour, and its action label is in the dim colour
     Given the dashboard has launched

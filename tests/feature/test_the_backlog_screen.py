@@ -360,12 +360,6 @@ def _create_item_under_project(ctx, project):
     ctx["new_item_id"] = item
 
 
-@when(parsers.parse("the shortcut at position {position:d} in the footer's shortcut line is read"))
-def _read_shortcut(ctx, position):
-    shortcut_bar = ctx["session"].app.query_one(ShortcutBar)
-    ctx["shortcut"] = shortcut_bar.shortcuts[position - 1]
-
-
 @then("the todo item is listed as a row")
 def _todo_item_listed(ctx):
     table = ctx["session"].app.query_one(BacklogTable)
@@ -702,14 +696,10 @@ def _list_shown_with_new_item(ctx):
     assert ctx["new_item_id"] in table.rows
 
 
-@then(parsers.parse('its key is "{key}"'))
-def _shortcut_key(ctx, key):
-    assert ctx["shortcut"][0] == key
-
-
-@then(parsers.parse('its action is "{action}"'))
-def _shortcut_action(ctx, action):
-    assert ctx["shortcut"][1] == action
+@then("the footer's shortcut line lists, in order:")
+def _footer_lists_shortcuts(ctx, datatable):
+    shortcut_bar = ctx["session"].app.query_one(ShortcutBar)
+    assert [[key, action] for key, action in shortcut_bar.shortcuts] == datatable[1:]
 
 
 @then(parsers.parse('the picker\'s footer reads "{text}"'))

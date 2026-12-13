@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from lightcycle.adapters.tui.design_system import (
     COLOURS,
     COLUMN_GRIDS,
@@ -37,6 +39,7 @@ from lightcycle.adapters.tui.hub_render import (
     shorten_home,
 )
 from lightcycle.adapters.tui.hub_widgets import DetailTable
+from lightcycle.adapters.tui.table_render_state import TableRenderState
 
 
 class DetailTabMixin:
@@ -45,7 +48,7 @@ class DetailTabMixin:
         if not self._last_detail_fields:
             return
         layout = self._detail_layout(table, self._last_detail_fields)
-        if layout.floor != self._detail_floor or layout.stacked != self._detail_stacked or layout.stacked:
+        if layout.floor != self._detail_floor or layout.stacked != self._detail_render_state.stacked or layout.stacked:
             self._render_detail_fields(self._last_detail_fields, initial=True)
             self._apply_tab_visibility()
             return
@@ -116,17 +119,13 @@ class DetailTabMixin:
         row_budget = render_screen_row_budget(table, layout, len(COLUMN_GRIDS["detail"]))
         rows = self._detail_rows(fields, layout, row_budget)
         shape = tuple(k for k, _cells in rows)
-        if (
-            shape == self._last_detail_shape
-            and not initial
-            and not self._detail_needs_rebuild
-            and layout.stacked == self._detail_stacked
-        ):
+        current = TableRenderState(shape, layout.stacked)
+        if current.allows_cell_update(self._detail_render_state, self._detail_needs_rebuild, initial):
             self._update_detail_cells(table, rows)
             return
 
         self._detail_floor = bool(fields) and layout.floor
-        self._detail_stacked = layout.stacked
+        self._detail_render_state = replace(self._detail_render_state, stacked=layout.stacked)
         if self._detail_floor:
             self._detail_needs_rebuild = True
             self.query_one("#detail-floor", Static).update(
@@ -147,7 +146,7 @@ class DetailTabMixin:
         for row_key, cells in rows:
             table.add_row(*cells, height=None, key=row_key)
 
-        self._last_detail_shape = shape
+        self._detail_render_state = replace(self._detail_render_state, shape=shape)
         if rows:
             keys = [row_key for row_key, _cells in rows]
             index = keys.index(selected_key) if selected_key in keys else 0
@@ -164,7 +163,7 @@ class DetailTabMixin:
         return cell_key.row_key.value
 
     def _update_detail_cells(self, table, rows) -> None:
-        columns = (STACKED_COLUMN_KEY,) if self._detail_stacked else COLUMN_GRIDS["detail"]
+        columns = (STACKED_COLUMN_KEY,) if self._detail_render_state.stacked else COLUMN_GRIDS["detail"]
         for row_key, cells in rows:
             for key, value in zip(columns, cells):
                 table.update_cell(row_key, key, value)

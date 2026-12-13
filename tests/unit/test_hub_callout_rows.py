@@ -70,7 +70,7 @@ def test_a_callout_finishing_between_polls_rebuilds_and_keeps_the_step_key():
     store, item, gate = _store_with({"a": _record("running", True)})
     session, screen = _open(store, item)
     try:
-        before = screen._last_hierarchy_shape
+        before = screen._hierarchy_render_state.shape
         assert gate in _table_keys(screen)
 
         store.replace_artifact(
@@ -78,7 +78,7 @@ def test_a_callout_finishing_between_polls_rebuilds_and_keeps_the_step_key():
         session.run(screen.poll_refresh)
         session.pause()
 
-        assert screen._last_hierarchy_shape != before
+        assert screen._hierarchy_render_state.shape != before
         assert gate in _table_keys(screen)
         assert "callout:%s:a" % gate in _table_keys(screen)
     finally:

@@ -1,3 +1,4 @@
+from dataclasses import replace
 
 from rich.text import Text
 from textual import events
@@ -22,6 +23,7 @@ from lightcycle.adapters.tui.row_grid import (
     screen_row_budget_for,
     stacked_cell,
 )
+from lightcycle.adapters.tui.table_render_state import TableRenderState
 from lightcycle.adapters.tui.views.tables import STACKED_COLUMN_KEY, FilterBlock, _update_cell_if_changed, PagingTable, _repaint_stacked_cursor
 
 BACKLOG_COLUMNS = ("cursor", "id", "project", "title")
@@ -130,9 +132,8 @@ class BacklogView(Vertical):
         self._total = 0
         self._project_filter = None
         self._text_filter = None
-        self._last_shape = None
+        self._render_state = TableRenderState()
         self._backlog_needs_rebuild = False
-        self._backlog_stacked = False
 
     def compose(self) -> ComposeResult:
         yield FilterBlock(
@@ -156,15 +157,12 @@ class BacklogView(Vertical):
         self._render_filter_bar(project_filter, len(rows))
         table = self.query_one(BacklogTable)
         layout = self._layout(table, rows)
-        if (
-            shape == self._last_shape
-            and not self._backlog_needs_rebuild
-            and layout.stacked == self._backlog_stacked
-        ):
+        current = TableRenderState(shape, layout.stacked)
+        if current.allows_cell_update(self._render_state, self._backlog_needs_rebuild):
             self._update_cells(rows)
         else:
             self._rebuild_table(rows)
-            self._last_shape = shape
+            self._render_state = replace(self._render_state, shape=shape)
         self._rows = rows
         self._total = total
         self._project_filter = project_filter
@@ -202,7 +200,7 @@ class BacklogView(Vertical):
     def _rebuild_table(self, rows) -> None:
         table = self.query_one(BacklogTable)
         layout = self._layout(table, rows)
-        self._backlog_stacked = layout.stacked
+        self._render_state = replace(self._render_state, stacked=layout.stacked)
         self._floor = bool(rows) and layout.floor
         floor_widget = self.query_one("#backlog-floor", Static)
         if self._floor:

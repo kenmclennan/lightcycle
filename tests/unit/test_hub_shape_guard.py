@@ -1,5 +1,6 @@
 from tests.support.store_seed import seed_attribution, seed_usage
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 
 from lightcycle.adapters.tui.hub import OutputsTable, CostPane, DetailTable, HierarchyPagingTable, NodeHubScreen
@@ -35,11 +36,11 @@ class TestHierarchyShapeGuard(unittest.TestCase):
         self.addCleanup(session.close)
         return session
 
-    def test_hidden_then_polled_with_unchanged_rows_still_updates_cells(self):
+    def test_hidden_poll_updates_cells_and_a_stacked_mismatch_rebuilds(self):
         session = self._launch(self._STACKED_WIDTH)
         screen = _push_hub(session, self._STEP, "workflow")
         table = screen.query_one(HierarchyPagingTable)
-        self.assertTrue(screen._hierarchy_stacked)
+        self.assertTrue(screen._hierarchy_render_state.stacked)
 
         session.run(screen.action_next_tab)
         session.pause()
@@ -55,26 +56,19 @@ class TestHierarchyShapeGuard(unittest.TestCase):
         session.run(screen.poll_refresh)
         session.pause()
         self.assertGreater(table.row_count, 0)
-        self.assertTrue(screen._hierarchy_stacked)
+        self.assertTrue(screen._hierarchy_render_state.stacked)
 
-    def test_resize_wide_clears_the_floor_and_renders_the_table(self):
+        screen._hierarchy_render_state = replace(screen._hierarchy_render_state, stacked=False)
+        with patch.object(NodeHubScreen, "_update_hierarchy_cells") as update:
+            session.run(screen.poll_refresh)
+            session.pause()
+            update.assert_not_called()
+        self.assertTrue(screen._hierarchy_render_state.stacked)
+
+    def test_floor_survives_a_second_poll_and_resizing_wide_renders_the_table(self):
         session = self._launch(self._FLOOR_WIDTH)
         screen = _push_hub(session, self._STEP, "workflow")
         table = screen.query_one(HierarchyPagingTable)
-        self.assertTrue(screen._hierarchy_floor)
-        self.assertEqual(table.row_count, 0)
-
-        session.resize(200, 24)
-
-        self.assertFalse(screen._hierarchy_floor)
-        self.assertTrue(table.display)
-        self.assertGreater(table.row_count, 0)
-
-    def test_floor_entered_then_polled_again_stays_at_floor_without_raising(self):
-        session = self._launch(self._FLOOR_WIDTH)
-        screen = _push_hub(session, self._STEP, "workflow")
-        table = screen.query_one(HierarchyPagingTable)
-
         self.assertTrue(screen._hierarchy_floor)
         self.assertTrue(screen._hierarchy_needs_rebuild)
         self.assertEqual(table.row_count, 0)
@@ -86,17 +80,11 @@ class TestHierarchyShapeGuard(unittest.TestCase):
         self.assertTrue(screen._hierarchy_needs_rebuild)
         self.assertEqual(table.row_count, 0)
 
-    def test_stacked_mismatch_forces_rebuild_not_cheap_update(self):
-        session = self._launch(200)
-        screen = _push_hub(session, self._STEP, "workflow")
-        self.assertFalse(screen._hierarchy_stacked)
+        session.resize(200, 24)
 
-        screen._hierarchy_stacked = True
-        with patch.object(NodeHubScreen, "_update_hierarchy_cells") as update:
-            session.run(screen.poll_refresh)
-            session.pause()
-            update.assert_not_called()
-        self.assertFalse(screen._hierarchy_stacked)
+        self.assertFalse(screen._hierarchy_floor)
+        self.assertTrue(table.display)
+        self.assertGreater(table.row_count, 0)
 
 
 class TestOutputsShapeGuard(unittest.TestCase):
@@ -115,11 +103,11 @@ class TestOutputsShapeGuard(unittest.TestCase):
         self.addCleanup(session.close)
         return session
 
-    def test_hidden_then_polled_with_unchanged_rows_still_updates_cells(self):
+    def test_hidden_poll_updates_cells_and_a_stacked_mismatch_rebuilds(self):
         session = self._launch(self._STACKED_WIDTH)
         screen = _push_hub(session, self._ITEM, "outputs")
         table = screen.query_one(OutputsTable)
-        self.assertTrue(screen._outputs_stacked)
+        self.assertTrue(screen._outputs_render_state.stacked)
 
         session.run(screen.action_next_tab)
         session.pause()
@@ -135,26 +123,19 @@ class TestOutputsShapeGuard(unittest.TestCase):
         session.run(screen.poll_refresh)
         session.pause()
         self.assertGreater(table.row_count, 0)
-        self.assertTrue(screen._outputs_stacked)
+        self.assertTrue(screen._outputs_render_state.stacked)
 
-    def test_resize_wide_clears_the_floor_and_renders_the_table(self):
+        screen._outputs_render_state = replace(screen._outputs_render_state, stacked=False)
+        with patch.object(NodeHubScreen, "_update_output_cells") as update:
+            session.run(screen.poll_refresh)
+            session.pause()
+            update.assert_not_called()
+        self.assertTrue(screen._outputs_render_state.stacked)
+
+    def test_floor_survives_a_second_poll_and_resizing_wide_renders_the_table(self):
         session = self._launch(self._FLOOR_WIDTH)
         screen = _push_hub(session, self._ITEM, "outputs")
         table = screen.query_one(OutputsTable)
-        self.assertTrue(screen._outputs_floor)
-        self.assertEqual(table.row_count, 0)
-
-        session.resize(200, 24)
-
-        self.assertFalse(screen._outputs_floor)
-        self.assertTrue(table.display)
-        self.assertGreater(table.row_count, 0)
-
-    def test_floor_entered_then_polled_again_stays_at_floor_without_raising(self):
-        session = self._launch(self._FLOOR_WIDTH)
-        screen = _push_hub(session, self._ITEM, "outputs")
-        table = screen.query_one(OutputsTable)
-
         self.assertTrue(screen._outputs_floor)
         self.assertTrue(screen._outputs_needs_rebuild)
         self.assertEqual(table.row_count, 0)
@@ -166,17 +147,11 @@ class TestOutputsShapeGuard(unittest.TestCase):
         self.assertTrue(screen._outputs_needs_rebuild)
         self.assertEqual(table.row_count, 0)
 
-    def test_stacked_mismatch_forces_rebuild_not_cheap_update(self):
-        session = self._launch(200)
-        screen = _push_hub(session, self._ITEM, "outputs")
-        self.assertFalse(screen._outputs_stacked)
+        session.resize(200, 24)
 
-        screen._outputs_stacked = True
-        with patch.object(NodeHubScreen, "_update_output_cells") as update:
-            session.run(screen.poll_refresh)
-            session.pause()
-            update.assert_not_called()
-        self.assertFalse(screen._outputs_stacked)
+        self.assertFalse(screen._outputs_floor)
+        self.assertTrue(table.display)
+        self.assertGreater(table.row_count, 0)
 
 
 class TestDetailShapeGuard(unittest.TestCase):
@@ -197,11 +172,11 @@ class TestDetailShapeGuard(unittest.TestCase):
         self.addCleanup(session.close)
         return session
 
-    def test_hidden_then_polled_with_unchanged_rows_still_updates_cells(self):
+    def test_hidden_poll_updates_cells_and_a_stacked_mismatch_rebuilds(self):
         session = self._launch(self._STACKED_WIDTH)
         screen = _push_hub(session, self._STEP, "detail")
         table = screen.query_one(DetailTable)
-        self.assertTrue(screen._detail_stacked)
+        self.assertTrue(screen._detail_render_state.stacked)
 
         session.run(screen.action_next_tab)
         session.pause()
@@ -217,26 +192,19 @@ class TestDetailShapeGuard(unittest.TestCase):
         session.run(screen.poll_refresh)
         session.pause()
         self.assertGreater(table.row_count, 0)
-        self.assertTrue(screen._detail_stacked)
+        self.assertTrue(screen._detail_render_state.stacked)
 
-    def test_resize_wide_clears_the_floor_and_renders_the_table(self):
+        screen._detail_render_state = replace(screen._detail_render_state, stacked=False)
+        with patch.object(NodeHubScreen, "_update_detail_cells") as update:
+            session.run(screen.poll_refresh)
+            session.pause()
+            update.assert_not_called()
+        self.assertTrue(screen._detail_render_state.stacked)
+
+    def test_floor_survives_a_second_poll_and_resizing_wide_renders_the_table(self):
         session = self._launch(self._FLOOR_WIDTH)
         screen = _push_hub(session, self._STEP, "detail")
         table = screen.query_one(DetailTable)
-        self.assertTrue(screen._detail_floor)
-        self.assertEqual(table.row_count, 0)
-
-        session.resize(200, 24)
-
-        self.assertFalse(screen._detail_floor)
-        self.assertTrue(table.display)
-        self.assertGreater(table.row_count, 0)
-
-    def test_floor_entered_then_polled_again_stays_at_floor_without_raising(self):
-        session = self._launch(self._FLOOR_WIDTH)
-        screen = _push_hub(session, self._STEP, "detail")
-        table = screen.query_one(DetailTable)
-
         self.assertTrue(screen._detail_floor)
         self.assertTrue(screen._detail_needs_rebuild)
         self.assertEqual(table.row_count, 0)
@@ -248,17 +216,11 @@ class TestDetailShapeGuard(unittest.TestCase):
         self.assertTrue(screen._detail_needs_rebuild)
         self.assertEqual(table.row_count, 0)
 
-    def test_stacked_mismatch_forces_rebuild_not_cheap_update(self):
-        session = self._launch(200)
-        screen = _push_hub(session, self._STEP, "detail")
-        self.assertFalse(screen._detail_stacked)
+        session.resize(200, 24)
 
-        screen._detail_stacked = True
-        with patch.object(NodeHubScreen, "_update_detail_cells") as update:
-            session.run(screen.poll_refresh)
-            session.pause()
-            update.assert_not_called()
-        self.assertFalse(screen._detail_stacked)
+        self.assertFalse(screen._detail_floor)
+        self.assertTrue(table.display)
+        self.assertGreater(table.row_count, 0)
 
 
 class TestCostShapeGuard(unittest.TestCase):
