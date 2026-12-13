@@ -25,6 +25,29 @@ def check_prompt_commands(step_texts, cli_surface, json_keys):
     return problems
 
 
+def check_step_outcomes(step_texts, step_outcomes):
+    problems = {}
+    for name, text in sorted(step_texts.items()):
+        messages = []
+        for call in lc_calls(text):
+            outcome = call["outcome"]
+            if outcome is None:
+                continue
+            lacking = [
+                "%s declares %s" % (stage, ", ".join(declared))
+                for stage, declared in step_outcomes.get(name, [])
+                if outcome not in declared
+            ]
+            if lacking:
+                messages.append(
+                    "line %d: outcome %s is not declared (%s): %s"
+                    % (call["line"], outcome, "; ".join(lacking), call["text"])
+                )
+        if messages:
+            problems[name] = messages
+    return problems
+
+
 def _check_call(call, surface):
     verb, flags = call["verb"], call["flags"]
     if verb not in surface:

@@ -192,6 +192,41 @@ class TestWorkflowCheckDir(unittest.TestCase):
         rc, _out, err = run_check("--dir", self.tmp, "spec-driven")
         self.assertEqual(rc, 0, err)
 
+    def test_an_undeclared_done_outcome_fails_naming_file_line_outcome_and_declared(self):
+        self._set_step("Do it.\n\nRun `lc done STEP nope`.\n", role="write-code")
+        with open(os.path.join(self.tmp, "steps", "write-code.md")) as f:
+            lines = f.read().splitlines()
+        line = next(n for n, text in enumerate(lines, 1) if "lc done STEP nope" in text)
+        rc, _out, err = run_check("--dir", self.tmp, "spec-driven")
+        self.assertEqual(rc, 1)
+        self.assertIn(
+            "steps/write-code.md line %d: outcome nope is not declared "
+            "(spec-driven/write-code declares done): lc done STEP nope" % line, err)
+
+    def test_a_shared_step_outcome_missing_at_one_stage_fails(self):
+        self._set_step("Run `lc done STEP merged`.\n", role="await-merge")
+        rc, _out, err = run_check("--dir", self.tmp, "spec-driven")
+        self.assertEqual(rc, 1)
+        self.assertIn("spec-driven/spec-await-merge declares changes, spec-merged", err)
+        self.assertNotIn("code-await-merge", err)
+
+    def test_a_shared_step_outcome_every_stage_declares_passes(self):
+        self._set_step("Run `lc done STEP changes`.\n", role="await-merge")
+        rc, _out, err = run_check("--dir", self.tmp, "spec-driven")
+        self.assertEqual(rc, 0, err)
+
+    def test_done_calls_that_are_not_step_outcomes_are_not_judged(self):
+        self._set_step(
+            "Run `lc done STEP <outcome>`, `lc done ITEM abandoned`, "
+            "`lc done WATCHED nope` or `lc done <id> nope`.\n", role="write-code")
+        rc, _out, err = run_check("--dir", self.tmp, "spec-driven")
+        self.assertEqual(rc, 0, err)
+
+    def test_a_stage_that_declares_no_outcomes_accepts_any(self):
+        self._set_step("Run `lc done STEP anything`.\n")
+        rc, _out, err = run_check("--dir", self.tmp, "spec-driven")
+        self.assertEqual(rc, 0, err)
+
     def _add_fragment(self, name):
         os.makedirs(os.path.join(self.tmp, "fragments"), exist_ok=True)
         with open(os.path.join(self.tmp, "fragments", "%s.md" % name), "w") as f:
