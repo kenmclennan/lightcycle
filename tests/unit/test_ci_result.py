@@ -1,7 +1,7 @@
 import unittest
 
 from lightcycle.domain.pool import cancelled_check, check_label, ci_outcome, failing_checks, judged_checks, running_check_under_ceiling, timed_out_check, unfinished_runs
-from lightcycle.ports.github import CheckRun, WorkflowRun
+from lightcycle.ports.github import CheckAnnotation, CheckRun, WorkflowRun
 
 
 def _run(name="build", status="completed", conclusion="success", started_at=0.0, completed_at=0.0):
@@ -12,6 +12,62 @@ def _run(name="build", status="completed", conclusion="success", started_at=0.0,
 
 def _running(name, started_at):
     return _run(name=name, status="in_progress", conclusion=None, started_at=started_at)
+
+
+_TIME_LIMIT = CheckAnnotation(
+    "failure", ".github", "The job has exceeded the maximum execution time of 30m0s")
+_CANCELED = CheckAnnotation("failure", ".github", "The operation was canceled.")
+_SUPERSEDED = CheckAnnotation(
+    "failure", ".github",
+    "Canceling since a higher priority waiting request for app-refs/pull/1715/merge exists")
+
+
+def _cancelled(*annotations, name="build", conclusion="cancelled"):
+    return CheckRun(
+        name=name, status="completed", conclusion=conclusion, annotations=annotations)
+
+
+class TestCancelledWithAnnotations(unittest.TestCase):
+    def test_a_cancel_at_the_job_time_limit_is_failure(self):
+        checks = (_cancelled(_TIME_LIMIT, _CANCELED),)
+
+        self.assertEqual(ci_outcome(checks), "failure")
+        self.assertEqual(failing_checks(checks), checks)
+
+    def test_a_cancel_after_a_failure_on_a_repository_file_is_failure(self):
+        checks = (_cancelled(CheckAnnotation("failure", "tests/app.test.ts", "")),)
+
+        self.assertEqual(ci_outcome(checks), "failure")
+        self.assertEqual(failing_checks(checks), checks)
+
+    def test_a_superseded_cancel_is_cancelled(self):
+        checks = (_cancelled(_SUPERSEDED, _CANCELED),)
+
+        self.assertEqual(ci_outcome(checks), "cancelled")
+        self.assertEqual(failing_checks(checks), ())
+
+    def test_a_warning_on_a_repository_file_does_not_fail_a_cancel(self):
+        checks = (_cancelled(CheckAnnotation("warning", "tests/app.test.ts", "")),)
+
+        self.assertEqual(ci_outcome(checks), "cancelled")
+
+    def test_annotations_on_a_passing_check_do_not_fail_it(self):
+        checks = (_cancelled(
+            CheckAnnotation("failure", "tests/app.test.ts", ""), conclusion="success"),)
+
+        self.assertEqual(ci_outcome(checks), "success")
+
+    def test_only_the_failed_cancel_is_named_beside_a_superseded_one(self):
+        timed = _cancelled(_TIME_LIMIT, name="app")
+        checks = (_cancelled(_SUPERSEDED, name="lint"), timed)
+
+        self.assertEqual(ci_outcome(checks), "failure")
+        self.assertEqual(failing_checks(checks), (timed,))
+
+    def test_a_time_limit_cancel_waits_for_a_running_check_under_the_ceiling(self):
+        checks = (_cancelled(_TIME_LIMIT), _running("test", 1000.0))
+
+        self.assertEqual(ci_outcome(checks, now=1100.0, ceiling=3600), "pending")
 
 
 class TestCiOutcome(unittest.TestCase):

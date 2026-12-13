@@ -8,7 +8,7 @@ from typing import Optional, Tuple, Union
 
 from lightcycle.adapters.process_group import run_in_group
 from lightcycle.ports.github import (
-    CheckRun, Comment, GitHubEventsPort, ListedPr, PrSync, PrView, RateLimit, ReadFailure, Review,
+    CheckAnnotation, CheckRun, Comment, GitHubEventsPort, ListedPr, PrSync, PrView, RateLimit, ReadFailure, Review,
     WorkflowFile, WorkflowRun,
 )
 
@@ -497,7 +497,7 @@ class GitHubEventsAdapter(GitHubEventsPort):
         rows = self._gh_api_lines(
             "/repos/%s/%s/commits/%s/check-runs?per_page=100" % (owner, repo, sha),
             ".total_count as $total | .check_runs[] | "
-            "{name,status,conclusion,started_at,completed_at,url:.html_url,total:$total}",
+            "{id,name,status,conclusion,started_at,completed_at,url:.html_url,total:$total}",
             paginate=True,
         )
         if isinstance(rows, ReadFailure):
@@ -509,6 +509,14 @@ class GitHubEventsAdapter(GitHubEventsPort):
                 "check-runs total_count %s does not match the %d runs returned"
                 % (data[0].get("total"), len(data)),
             )
+        annotations = {}
+        for c in data:
+            if c.get("conclusion") != "cancelled":
+                continue
+            found = self._annotations(owner, repo, c.get("id"))
+            if isinstance(found, ReadFailure):
+                return found
+            annotations[c.get("id")] = found
         workflows = self._workflow_names(owner, repo, sha, data)
         return tuple(
             CheckRun(
@@ -520,8 +528,24 @@ class GitHubEventsAdapter(GitHubEventsPort):
                 url=c.get("url") or "",
                 started_at=_parse_iso(c["started_at"]) if c.get("started_at") else 0.0,
                 completed_at=_parse_iso(c["completed_at"]) if c.get("completed_at") else 0.0,
+                annotations=annotations.get(c.get("id"), ()),
             )
             for c in data
+        )
+
+    def _annotations(self, owner, repo, check_run_id):
+        rows = self._gh_api_lines(
+            "/repos/%s/%s/check-runs/%s/annotations?per_page=100" % (owner, repo, check_run_id),
+            '.[] | {level: .annotation_level, path, '
+            'message: (if .path == ".github" then .message else "" end)}',
+            paginate=True,
+        )
+        if isinstance(rows, ReadFailure):
+            return rows
+        return tuple(
+            CheckAnnotation(
+                level=r.get("level") or "", path=r.get("path") or "", message=r.get("message") or "")
+            for r in rows
         )
 
     def _workflow_names(self, owner, repo, sha, data):

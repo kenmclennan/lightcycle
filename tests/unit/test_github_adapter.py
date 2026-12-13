@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from lightcycle.adapters.github import GitHubEventsAdapter
 from lightcycle.ports.github import (
-    CheckRun, PrSync, RateLimit, ReadFailure, WorkflowFile, WorkflowRun,
+    CheckAnnotation, CheckRun, PrSync, RateLimit, ReadFailure, WorkflowFile, WorkflowRun,
 )
 
 _PR = "https://github.com/x/y/pull/7"
@@ -807,6 +807,46 @@ class TestCheckRuns(unittest.TestCase):
                 CheckRun(name="test", status="completed", conclusion="failure"),
             ),
         )
+
+    def _cancelled_listing(self):
+        return _proc(json.dumps(
+            {"id": 7, "name": "app", "status": "completed", "conclusion": "cancelled", "total": 1}))
+
+    def test_a_cancelled_run_carries_its_annotations(self):
+        annotations = "\n".join(json.dumps(a) for a in (
+            {"level": "failure", "path": ".github", "message": "The operation was canceled."},
+            {"level": "failure", "path": "tests/app.test.ts", "message": ""},
+        ))
+        mock_run = MagicMock(side_effect=[self._cancelled_listing(), _proc(annotations)])
+        with patch("lightcycle.adapters.github.run_in_group", mock_run):
+            runs = self.adapter.check_runs(_PR, "sha1")
+
+        self.assertEqual(runs[0].annotations, (
+            CheckAnnotation("failure", ".github", "The operation was canceled."),
+            CheckAnnotation("failure", "tests/app.test.ts", ""),
+        ))
+        argv = mock_run.call_args_list[1][0][0]
+        self.assertIn("--paginate", argv)
+        self.assertIn("/repos/x/y/check-runs/7/annotations?per_page=100", argv)
+
+    def test_only_cancelled_runs_read_annotations(self):
+        mock_run = self._run([
+            {"id": 7, "name": "build", "status": "completed", "conclusion": "success"},
+            {"id": 8, "name": "test", "status": "completed", "conclusion": "failure"},
+        ])
+        with patch("lightcycle.adapters.github.run_in_group", mock_run):
+            runs = self.adapter.check_runs(_PR, "sha1")
+
+        self.assertEqual([r.annotations for r in runs], [(), ()])
+        self.assertEqual(mock_run.call_count, 1)
+
+    def test_an_unreadable_annotations_read_is_a_read_failure(self):
+        mock_run = MagicMock(side_effect=[
+            self._cancelled_listing(), _proc("", returncode=1, stderr="gh: boom")])
+        with patch("lightcycle.adapters.github.run_in_group", mock_run):
+            result = self.adapter.check_runs(_PR, "sha1")
+
+        self.assertEqual(result, ReadFailure(1, "gh: boom"))
 
     def test_check_run_url_lands_on_the_check_run(self):
         mock_run = self._run([
