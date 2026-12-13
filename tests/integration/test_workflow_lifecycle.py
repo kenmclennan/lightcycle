@@ -69,7 +69,7 @@ class TestRunnerAdapter(unittest.TestCase):
     def test_a_timeout_kills_the_process_and_says_so(self):
         script = _script(self.work, "s.sh", "exec sleep 30\n")
         started = time.monotonic()
-        result = self.runner.run(script, self.work, {"PATH": os.environ["PATH"]}, 1, "hook-t")
+        result = self.runner.run(script, self.work, {"PATH": os.environ["PATH"]}, 0.2, "hook-t")
         self.assertTrue(result.timed_out)
         self.assertFalse(result.ok)
         self.assertLess(time.monotonic() - started, 10)
@@ -101,14 +101,14 @@ class TestRunnerAdapter(unittest.TestCase):
 
     def test_a_background_script_outliving_its_timeout_reports_a_timeout(self):
         script = _script(self.work, "s.sh", "exec sleep 30\n")
-        self.runner.start("acme/build", script, self.work, {"PATH": os.environ["PATH"]}, 1, "hook-t")
+        self.runner.start("acme/build", script, self.work, {"PATH": os.environ["PATH"]}, 0.2, "hook-t")
         self.assertTrue(self._wait("acme/build").timed_out)
 
     def test_start_on_a_running_key_and_poll_on_an_unknown_key_are_errors(self):
         script = _script(self.work, "s.sh", "exec sleep 30\n")
-        self.runner.start("k", script, self.work, {"PATH": os.environ["PATH"]}, 1, "hook-t")
+        self.runner.start("k", script, self.work, {"PATH": os.environ["PATH"]}, 0.2, "hook-t")
         with self.assertRaises(ValueError):
-            self.runner.start("k", script, self.work, {}, 1, "hook-t")
+            self.runner.start("k", script, self.work, {}, 0.2, "hook-t")
         with self.assertRaises(KeyError):
             self.runner.poll("unknown")
         self._wait("k")

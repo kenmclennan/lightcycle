@@ -82,7 +82,9 @@ def pytest_sessionfinish(session, exitstatus):
     if not marker:
         return
     own_pid = os.getpid()
-    outcome = process_leaks.sweep(lambda: process_leaks.scan_processes(own_pid), marker, own_pid)
+    outcome = process_leaks.sweep(
+        lambda: process_leaks.scan_processes(own_pid), marker, own_pid,
+        settle=process_leaks.settle_seconds(os.environ))
     if outcome.plan.pids or outcome.plan.pgids:
         process_leaks.kill(outcome.plan)
     if not outcome.failed:

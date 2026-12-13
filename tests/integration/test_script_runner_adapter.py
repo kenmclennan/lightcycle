@@ -15,6 +15,20 @@ from lightcycle.adapters.script_runner import ScriptRunnerAdapter
 from lightcycle.config import Config
 
 
+class ReadyGatedGroups(RunGroupsAdapter):
+    def __init__(self, ready_path):
+        super().__init__()
+        self._ready_path = ready_path
+
+    def register(self, label, proc):
+        super().register(label, proc)
+        deadline = time.monotonic() + 30
+        while not os.path.exists(self._ready_path) and proc.poll() is None:
+            if time.monotonic() > deadline:
+                return
+            time.sleep(0.01)
+
+
 class ScriptRunnerTestCase(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -38,6 +52,9 @@ class ScriptRunnerTestCase(unittest.TestCase):
             env["LC_TEST_RUN_MARKER"] = marker
         env.update(extra)
         return env
+
+    def gated_runner(self, ready_path):
+        return ScriptRunnerAdapter(self.config, ReadyGatedGroups(ready_path))
 
     def wait(self, key, limit=30.0):
         deadline = time.monotonic() + limit
@@ -86,7 +103,7 @@ class TestRun(ScriptRunnerTestCase):
         path = self.script("echo partial\nexec sleep 30\n")
         started = time.monotonic()
 
-        result = self.runner.run(path, self.dir, self.env(), "", 1, "script-t")
+        result = self.runner.run(path, self.dir, self.env(), "", 0.2, "script-t")
 
         self.assertTrue(result.timed_out)
         self.assertIsNone(result.exit_code)
@@ -94,9 +111,10 @@ class TestRun(ScriptRunnerTestCase):
 
     def test_a_timeout_kills_a_backgrounded_grandchild_too(self):
         pid_file = os.path.join(self.dir, "grandchild.pid")
-        path = self.script("sleep 300 &\necho $! > %s\nwait\n" % pid_file)
+        ready = os.path.join(self.dir, "ready")
+        path = self.script("sleep 300 &\necho $! > %s\n: > %s\nwait\n" % (pid_file, ready))
 
-        result = self.runner.run(path, self.dir, self.env(), "", 1, "script-t")
+        result = self.gated_runner(ready).run(path, self.dir, self.env(), "", 0.2, "script-t")
 
         self.assertTrue(result.timed_out)
         with open(pid_file) as f:
@@ -142,11 +160,11 @@ class TestBackground(ScriptRunnerTestCase):
             self.runner.poll("k")
 
     def test_starting_a_running_key_is_an_error(self):
-        path = self.script("sleep 5\n")
-        self.runner.start("k", path, self.dir, self.env(), "", 1, "script-t")
+        path = self.script("exec sleep 5\n")
+        self.runner.start("k", path, self.dir, self.env(), "", 0.2, "script-t")
 
         with self.assertRaises(ValueError):
-            self.runner.start("k", path, self.dir, self.env(), "", 1, "script-t")
+            self.runner.start("k", path, self.dir, self.env(), "", 0.2, "script-t")
         self.wait("k")
 
 
@@ -229,13 +247,14 @@ class TestRunLog(ScriptRunnerTestCase):
         self.assertEqual(len(result.stderr_tail), 2000)
 
     def test_a_timeout_leaves_a_timed_out_footer_and_the_stdout_printed_before_the_kill(self):
-        path = self.script("echo partial\nexec sleep 30\n")
+        ready = os.path.join(self.dir, "ready")
+        path = self.script("echo partial\n: > %s\nexec sleep 30\n" % ready)
 
-        result = self.runner.run(path, self.dir, self.env(), "", 1, "script-t")
+        result = self.gated_runner(ready).run(path, self.dir, self.env(), "", 0.2, "script-t")
 
         text = self.read(result)
-        self.assertIn("partial", text)
-        self.assertIn("timed out after 1s", text)
+        self.assertIn("partial\n--- end ---", text)
+        self.assertIn("timed out after 0.2s", text)
 
     def test_a_script_that_cannot_start_leaves_a_could_not_start_footer(self):
         result = self.runner.run(

@@ -1,3 +1,4 @@
+import atexit
 import os
 import shutil
 import subprocess
@@ -50,14 +51,31 @@ class _GuardedEnviron(Mapping):
         return len(self._overrides)
 
 
-def make_syncable_git_repo(path):
+_template_repo = []
+
+
+def _git(path, *args):
+    subprocess.run(["git", "-C", path, *args], check=True)
+
+
+def _build_template_repo():
+    path = tempfile.mkdtemp(prefix="lc-template-repo-")
+    atexit.register(shutil.rmtree, path, ignore_errors=True)
     subprocess.run(["git", "init", "-q", path], check=True)
-    subprocess.run(["git", "-C", path, "config", "user.email", "t@t"], check=True)
-    subprocess.run(["git", "-C", path, "config", "user.name", "t"], check=True)
-    subprocess.run(
-        ["git", "-C", path, "commit", "-q", "--allow-empty", "-m", "init"], check=True
-    )
-    subprocess.run(["git", "-C", path, "remote", "add", "origin", path], check=True)
+    _git(path, "config", "user.email", "t@t")
+    _git(path, "config", "user.name", "t")
+    _git(path, "commit", "-q", "--allow-empty", "-m", "init")
+    _git(path, "remote", "add", "origin", path)
+    return path
+
+
+def make_syncable_git_repo(path):
+    if not _template_repo:
+        _template_repo.append(_build_template_repo())
+    template = _template_repo[0]
+    shutil.copytree(os.path.join(template, ".git"), os.path.join(path, ".git"))
+    config = Path(path, ".git", "config")
+    config.write_text(config.read_text().replace(template, path))
 
 
 def inject_container(test, *, store, home, config_path, extra_env=None, github=None, clock=None):

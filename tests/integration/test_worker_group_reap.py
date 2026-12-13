@@ -8,10 +8,11 @@ import unittest
 from lightcycle.adapters import workers as wk
 
 IGNORER = (
-    "import signal,subprocess,sys,time;"
-    "subprocess.Popen([sys.executable,'-c',"
-    "'import signal,time;signal.signal(signal.SIGTERM,signal.SIG_IGN);time.sleep(300)']);"
-    "time.sleep(0.5)"
+    "import subprocess,sys;"
+    "child=subprocess.Popen([sys.executable,'-c',"
+    "'import signal,time;signal.signal(signal.SIGTERM,signal.SIG_IGN);print(flush=True);time.sleep(300)'],"
+    "stdout=subprocess.PIPE);"
+    "child.stdout.readline()"
 )
 LEADER = "import subprocess,time;subprocess.Popen(['sleep','300']);time.sleep(0.2)"
 
@@ -70,7 +71,6 @@ def _assert_group_reaped(test, pgid, message, timeout=REAP_DEADLINE):
 
 def _spawn_leader_with_child(code=LEADER):
     leader = subprocess.Popen(["python3", "-c", code], start_new_session=True)
-    time.sleep(1.0 if code is not LEADER else 0.6)
     leader.wait()
     return leader.pid
 

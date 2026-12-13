@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 import tempfile
@@ -6,6 +7,12 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TEMPLATE_NAMES = ("source.toml", "CLAUDE.md", "simulate.yml", "README.md")
+READ_TEMPLATES = (
+    "import json, sys, lightcycle; "
+    "from lightcycle.adapters.scaffold import ScaffoldAdapter; "
+    "json.dump({'package': lightcycle.__file__, "
+    "'templates': {n: ScaffoldAdapter().read_template(n) for n in sys.argv[1:]}}, sys.stdout)"
+)
 
 
 class TestTemplatesShipWithInstalledPackage(unittest.TestCase):
@@ -22,27 +29,25 @@ class TestTemplatesShipWithInstalledPackage(unittest.TestCase):
             self.assertEqual(len(wheels), 1, "expected exactly one built wheel")
 
             subprocess.run(
-                [sys.executable, "-m", "venv", str(venv_dir)],
+                ["uv", "venv", "--python", sys.executable, str(venv_dir)],
                 check=True, capture_output=True, text=True,
             )
             venv_python = venv_dir / "bin" / "python"
             subprocess.run(
-                [str(venv_python), "-m", "pip", "install", str(wheels[0])],
+                ["uv", "pip", "install", "--python", str(venv_python), str(wheels[0])],
                 check=True, capture_output=True, text=True,
             )
 
+            result = subprocess.run(
+                [str(venv_python), "-I", "-c", READ_TEMPLATES, *TEMPLATE_NAMES],
+                check=True, capture_output=True, text=True,
+            )
+            read = json.loads(result.stdout)
+
+            self.assertIn(venv_dir.resolve(), Path(read["package"]).resolve().parents)
             for name in TEMPLATE_NAMES:
-                result = subprocess.run(
-                    [
-                        str(venv_python), "-c",
-                        "from lightcycle.adapters.scaffold import ScaffoldAdapter; "
-                        "import sys; sys.stdout.write(ScaffoldAdapter().read_template(sys.argv[1]))",
-                        name,
-                    ],
-                    check=True, capture_output=True, text=True,
-                )
                 expected = (REPO_ROOT / "lightcycle" / "templates" / "origin" / name).read_text()
-                self.assertEqual(result.stdout, expected)
+                self.assertEqual(read["templates"][name], expected, name)
 
 
 if __name__ == "__main__":

@@ -5,6 +5,8 @@ import tempfile
 import time
 from pathlib import Path
 
+from tests.support import process_leaks
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 _LEAKING = '''
@@ -36,13 +38,14 @@ def test_cleans_up():
 '''
 
 
-def _run_inner(body):
+def _run_inner(body, extra_env=None):
     with tempfile.TemporaryDirectory() as scratch, tempfile.TemporaryDirectory(dir="/tmp") as src:
         (Path(src) / "test_inner.py").write_text(body)
         env = {k: v for k, v in os.environ.items() if k != "PYTEST_XDIST_WORKER"}
         env["TMPDIR"] = scratch
         pid_file = os.path.join(scratch, "leak.pid")
         env["LC_LEAK_PID_FILE"] = pid_file
+        env.update(extra_env or {})
         result = subprocess.run(
             [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-p", "tests.conftest",
              "-n", "0", "-q", "--rootdir", str(REPO_ROOT), str(Path(src) / "test_inner.py")],
@@ -60,7 +63,7 @@ def _alive(pid):
 
 
 def test_a_run_that_leaves_a_process_behind_fails_and_kills_it():
-    result, pid = _run_inner(_LEAKING)
+    result, pid = _run_inner(_LEAKING, {process_leaks.SETTLE_ENV: "0.5"})
 
     assert pid is not None
     deadline = time.monotonic() + 10
