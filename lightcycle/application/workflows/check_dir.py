@@ -11,8 +11,8 @@ from lightcycle.application.workflows.bundle_check import (
     merge_problems,
 )
 from lightcycle.application.workflows.prompt_check import (
+    EngineFragments,
     PromptSurfaceUnavailable,
-    engine_fragment_names,
     engine_sources,
     prompt_drift_detail,
 )
@@ -207,10 +207,11 @@ class CheckWorkflowDirUseCase:
             n: msgs for n, msgs in check_bundle_references(bundle).items() if n in names
         }
         try:
+            fragments = EngineFragments(self._fs).read()
             detail = prompt_drift_detail(
                 merge_problems(
-                    check_prompts(bundle, *engine_sources()),
-                    check_step_structure_for(bundle, engine_fragment_names(self._fs)),
+                    check_prompts(bundle, fragments, *engine_sources()),
+                    check_step_structure_for(bundle, fragments),
                 )
             )
         except PromptSurfaceUnavailable as e:

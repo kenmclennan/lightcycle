@@ -46,8 +46,8 @@ class FakeSource:
         self.last_ref = None
         self.failing = {}
 
-    def add_remote(self, url, manifest, sha, steps=None, workflows=None):
-        self.remotes[url] = (manifest, sha, steps or {}, workflows or {})
+    def add_remote(self, url, manifest, sha, steps=None, workflows=None, fragments=None):
+        self.remotes[url] = (manifest, sha, steps or {}, workflows or {}, fragments or {})
 
     def fail_remote(self, url, message):
         self.failing[url] = message
@@ -55,9 +55,11 @@ class FakeSource:
     def fetch(self, url, ref):
         if url in self.failing:
             raise WorkflowSourceError(self.failing[url])
-        manifest, sha, steps, workflows = self.remotes[url]
+        manifest, sha, steps, workflows, fragments = self.remotes[url]
         self.last_ref = ref
-        return FetchedBundle(manifest=manifest, sha=sha, steps=steps, workflows=workflows)
+        return FetchedBundle(
+            manifest=manifest, sha=sha, steps=steps, workflows=workflows,
+            fragments=fragments)
 
     def pin(self, origin, bundle):
         self.materialized.setdefault(origin, [])
@@ -254,6 +256,24 @@ class TestAdd(unittest.TestCase):
         self.assertIn("outcome nope is not declared", str(caught.exception))
         self.assertEqual(source.list_origins(), [])
 
+    def _refuse_fragment(self, fragment, expected):
+        source = FakeSource()
+        source.add_remote(
+            "u", 'name = "acme"\ncontract = 1\n', "sha1",
+            steps={"code": _step_text({"model": "x", "step": "code"}, "@include x")},
+            workflows={"build": "entry: code\n"},
+            fragments={"x": fragment})
+        with self.assertRaises(WorkflowSourceError) as caught:
+            _add(source).execute(url="u", ref="main", name=None)
+        self.assertIn(expected, str(caught.exception))
+        self.assertEqual(source.list_origins(), [])
+
+    def test_add_refuses_a_bad_call_in_an_origin_fragment_and_registers_nothing(self):
+        self._refuse_fragment("Run `lc frobnicate STEP`.\n", "fragments/x.md")
+
+    def test_add_refuses_a_missing_nested_include_and_registers_nothing(self):
+        self._refuse_fragment("@include gone\n", "@include gone")
+
     def test_restarted_list_raises_and_registers_nothing(self):
         source = FakeSource()
         source.add_remote(
@@ -389,6 +409,21 @@ class TestUpgrade(unittest.TestCase):
         self.assertIn("outcome nope is not declared", str(caught.exception))
         self.assertEqual(source.read_registry("acme").current, "sha1")
         self.assertFalse(source.has_version("acme", "sha2"))
+
+    def test_upgrade_refuses_a_bad_call_in_a_fragment_and_keeps_the_current_sha(self):
+        source = FakeSource()
+        source.add_remote("u", 'name = "acme"\ncontract = 1\n', "sha1")
+        _add(source).execute(url="u", ref="main", name=None)
+        source.add_remote(
+            "u", 'name = "acme"\ncontract = 1\n', "sha2",
+            steps={"code": _step_text({"model": "x", "step": "code"}, "@include x")},
+            workflows={"build": "entry: code\n"},
+            fragments={"x": "Run `lc frobnicate STEP`.\n"})
+        cfg = FakeConfig()
+        with self.assertRaises(WorkflowSourceError) as caught:
+            UpgradeWorkflowSourceUseCase(source, FakeStore(), cfg, FsAdapter(cfg), lifecycle_for(source)).execute("acme")
+        self.assertIn("fragments/x.md", str(caught.exception))
+        self.assertEqual(source.read_registry("acme").current, "sha1")
 
     def test_upgrade_refuses_restarted_list_and_leaves_the_current_sha(self):
         source = FakeSource()

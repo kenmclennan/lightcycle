@@ -227,10 +227,64 @@ class TestWorkflowCheckDir(unittest.TestCase):
         rc, _out, err = run_check("--dir", self.tmp, "spec-driven")
         self.assertEqual(rc, 0, err)
 
-    def _add_fragment(self, name):
+    def _add_fragment(self, name, body="local\n"):
         os.makedirs(os.path.join(self.tmp, "fragments"), exist_ok=True)
         with open(os.path.join(self.tmp, "fragments", "%s.md" % name), "w") as f:
-            f.write("local\n")
+            f.write(body)
+
+    def _check_fails(self):
+        rc, _out, err = run_check("--dir", self.tmp, "spec-driven")
+        self.assertEqual(rc, 1)
+        return err
+
+    def test_a_bad_call_in_a_fragment_names_the_fragment_file_and_line(self):
+        self._set_step("Do it.\n\n@include x\n", role="write-code")
+        self._add_fragment(
+            "x", "---\nname: x\nphase: p\n---\n\nintro\n`lc set STEP --branch b`\n")
+        self.assertIn("fragments/x.md line 7", self._check_fails())
+
+    def test_an_unknown_field_in_a_nested_fragment_fails(self):
+        self._set_step("Do it.\n\n@include x\n")
+        self._add_fragment("x", "@include y\n")
+        self._add_fragment("y", "Take `.parent` as ITEM.\n")
+        self.assertIn("fragments/y.md line 1", self._check_fails())
+
+    def test_an_outcome_in_a_fragment_is_judged_against_every_step_that_includes_it(self):
+        self._set_step("Do it.\n\n@include x\n", role="write-code")
+        path = os.path.join(self.tmp, "steps", "await-merge.md")
+        with open(path, "a") as f:
+            f.write("\n@include x\n")
+        self._add_fragment("x", "Run `lc done STEP changes`.\n")
+        err = self._check_fails()
+        self.assertIn("fragments/x.md line 1", err)
+        self.assertIn("spec-driven/write-code declares done", err)
+
+    def test_a_fragment_no_step_includes_is_not_checked(self):
+        self._set_step("Do it.\n")
+        self._add_fragment("x", "`lc set STEP --branch b`\n")
+        rc, _out, err = run_check("--dir", self.tmp, "spec-driven")
+        self.assertEqual(rc, 0, err)
+
+    def test_an_origin_fragment_is_checked_in_place_of_the_engine_one(self):
+        self._set_step("Do it.\n\n@include plain-language\n")
+        self._add_fragment("plain-language", "`lc set STEP --branch b`\n")
+        err = self._check_fails()
+        self.assertIn("fragments/plain-language.md line 1", err)
+        self.assertNotIn("engine fragments/", err)
+
+    def test_a_missing_nested_include_names_the_fragment_line(self):
+        self._set_step("Do it.\n\n@include x\n")
+        self._add_fragment("x", "a\n\n@include gone\n")
+        self.assertIn(
+            "fragments/x.md line 3: @include gone does not resolve", self._check_fails())
+
+    def test_a_nested_include_cycle_names_the_fragment_line(self):
+        self._set_step("Do it.\n\n@include x\n")
+        self._add_fragment("x", "@include y\n")
+        self._add_fragment("y", "@include x\n")
+        self.assertIn(
+            "fragments/y.md line 1: @include x forms a cycle: x -> y -> x",
+            self._check_fails())
 
     def test_origin_fragment_resolves(self):
         self._set_step("Do it.\n\n@include x\n")

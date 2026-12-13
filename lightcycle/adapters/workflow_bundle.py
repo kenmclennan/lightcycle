@@ -1,10 +1,8 @@
 import os
 
 import lightcycle.frontmatter as frontmatter
+from lightcycle.domain.workflows.includes import IncludeLine
 from lightcycle.ports.workflow_bundle import StepPrompt, WorkflowBundlePort
-
-
-INCLUDE_PREFIX = "@include "
 
 
 def _roots(roots):
@@ -28,8 +26,9 @@ def step_roles(roots):
 def _resolve_includes(roots, body, relpath, chain=()):
     lines = []
     for line in body.split("\n"):
-        if line.startswith(INCLUDE_PREFIX) and line[len(INCLUDE_PREFIX) :].strip():
-            name = line[len(INCLUDE_PREFIX) :].strip()
+        include = IncludeLine.parse(line)
+        if include is not None:
+            name = include.name
             if name in chain:
                 raise ValueError(
                     "fragment %r included by %s forms a cycle: %s"

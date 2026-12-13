@@ -79,17 +79,24 @@ class PromptSurfaceUnavailable(Exception):
     pass
 
 
-def engine_fragment_names(fs):
-    package = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
-    root = os.path.join(package, "prompts", "fragments")
-    names = {
-        rel[: -len(".md")]
-        for rel in fs.list_files(root)
-        if rel.endswith(".md") and "/" not in rel
-    }
-    if not names:
-        raise PromptSurfaceUnavailable("could not list the engine fragments in %s" % root)
-    return names
+class EngineFragments:
+    def __init__(self, fs):
+        self._fs = fs
+
+    def read(self):
+        package = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+        root = os.path.join(package, "prompts", "fragments")
+        fragments = {}
+        for rel in self._fs.list_files(root):
+            if rel.endswith(".md") and "/" not in rel:
+                data = self._fs.read_bytes(os.path.join(root, rel))
+                if data is None:
+                    raise PromptSurfaceUnavailable(
+                        "could not read the engine fragment %s in %s" % (rel, root))
+                fragments[rel[: -len(".md")]] = data.decode("utf-8")
+        if not fragments:
+            raise PromptSurfaceUnavailable("could not list the engine fragments in %s" % root)
+        return fragments
 
 
 def engine_sources():
