@@ -164,6 +164,29 @@ class TestWorkflowCheckDir(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("fragment 'nonexistent-frag' included by steps/cleanup.md not found", err)
 
+    def _write_binary_fragment(self, name):
+        os.makedirs(os.path.join(self.tmp, "fragments"), exist_ok=True)
+        with open(os.path.join(self.tmp, "fragments", "%s.md" % name), "wb") as f:
+            f.write(b"\xff not utf-8\n")
+
+    def test_a_non_utf8_fragment_is_reported_and_the_rest_is_still_checked(self):
+        _bundle(self.tmp)
+        _break(self.tmp)
+        self._write_binary_fragment("unused")
+        rc, _out, err = run_check("--dir", self.tmp, "spec-driven")
+        self.assertEqual(rc, 1)
+        self.assertIn("fragments/unused.md: could not decode as UTF-8", err)
+        self.assertIn("can't decode byte 0xff", err)
+        self.assertIn("fragment 'nonexistent-frag' included by steps/cleanup.md not found", err)
+
+    def test_an_included_non_utf8_fragment_is_reported_without_a_traceback(self):
+        self._set_step("Do it.\n\n@include binary\n")
+        self._write_binary_fragment("binary")
+        rc, _out, err = run_check("--dir", self.tmp, "spec-driven")
+        self.assertEqual(rc, 1)
+        self.assertIn("fragments/binary.md: could not decode as UTF-8", err)
+        self.assertNotIn("does not resolve", err)
+
     def _set_step(self, body, role="cleanup"):
         _bundle(self.tmp)
         path = os.path.join(self.tmp, "steps", "%s.md" % role)
