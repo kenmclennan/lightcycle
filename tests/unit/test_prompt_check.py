@@ -78,7 +78,7 @@ class TestCheckRefusals(unittest.TestCase):
 
 class TestCheckPromptsLineNumbers(unittest.TestCase):
     def _check(self, text):
-        bundle = SimpleNamespace(steps={"s": text})
+        bundle = SimpleNamespace(steps={"s": text}, workflows={})
         return check_prompts(bundle, _SURFACE, _JSON_KEYS).get("steps/s.md", [])
 
     def test_a_bad_call_reports_its_line_in_the_raw_file(self):

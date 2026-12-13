@@ -241,6 +241,19 @@ class TestAdd(unittest.TestCase):
         self.assertIn("`lc frobnicate` is not a command", str(caught.exception))
         self.assertEqual(source.list_origins(), [])
 
+    def test_add_refuses_an_undeclared_done_outcome_and_registers_nothing(self):
+        source = FakeSource()
+        source.add_remote(
+            "u", 'name = "acme"\ncontract = 1\n', "sha1",
+            steps={"code": _step_text(
+                {"model": "x", "step": "code"}, "1. Run `lc done STEP nope` and exit.")},
+            workflows={"build": "entry: code\n\nedges:\n  code  done\n"})
+        with self.assertRaises(WorkflowSourceError) as caught:
+            _add(source).execute(url="u", ref="main", name=None)
+        self.assertIn("steps/code.md", str(caught.exception))
+        self.assertIn("outcome nope is not declared", str(caught.exception))
+        self.assertEqual(source.list_origins(), [])
+
     def test_restarted_list_raises_and_registers_nothing(self):
         source = FakeSource()
         source.add_remote(
@@ -358,6 +371,22 @@ class TestUpgrade(unittest.TestCase):
         cfg = FakeConfig()
         with self.assertRaises(WorkflowSourceError):
             UpgradeWorkflowSourceUseCase(source, FakeStore(), cfg, FsAdapter(cfg), lifecycle_for(source)).execute("acme")
+        self.assertEqual(source.read_registry("acme").current, "sha1")
+        self.assertFalse(source.has_version("acme", "sha2"))
+
+    def test_upgrade_refuses_an_undeclared_done_outcome_and_keeps_the_current_sha(self):
+        source = FakeSource()
+        source.add_remote("u", 'name = "acme"\ncontract = 1\n', "sha1")
+        _add(source).execute(url="u", ref="main", name=None)
+        source.add_remote(
+            "u", 'name = "acme"\ncontract = 1\n', "sha2",
+            steps={"code": _step_text(
+                {"model": "x", "step": "code"}, "1. Run `lc done STEP nope` and exit.")},
+            workflows={"build": "entry: code\n\nedges:\n  code  done\n"})
+        cfg = FakeConfig()
+        with self.assertRaises(WorkflowSourceError) as caught:
+            UpgradeWorkflowSourceUseCase(source, FakeStore(), cfg, FsAdapter(cfg), lifecycle_for(source)).execute("acme")
+        self.assertIn("outcome nope is not declared", str(caught.exception))
         self.assertEqual(source.read_registry("acme").current, "sha1")
         self.assertFalse(source.has_version("acme", "sha2"))
 

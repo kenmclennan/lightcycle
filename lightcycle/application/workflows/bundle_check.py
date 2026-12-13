@@ -1,5 +1,8 @@
 import lightcycle.frontmatter as frontmatter
-from lightcycle.application.workflows.prompt_check import check_prompt_commands
+from lightcycle.application.workflows.prompt_check import (
+    check_prompt_commands,
+    check_step_outcomes,
+)
 from lightcycle.domain.contracts import FlowContracts
 from lightcycle.domain.flow import Flow
 from lightcycle.domain.flow.graph import parse_graph
@@ -20,8 +23,37 @@ def _step_texts(bundle):
     return texts
 
 
+def _step_metas(bundle):
+    step_metas = {}
+    for role, text in bundle.steps.items():
+        meta, _ = frontmatter.split_frontmatter(text)
+        step_metas[role] = meta
+    return step_metas
+
+
+def _declared_outcomes(bundle):
+    step_metas = _step_metas(bundle)
+    declared = {}
+    for name, text in sorted(bundle.workflows.items()):
+        try:
+            graph = parse_graph(text)
+        except ValueError:
+            continue
+        flow = Flow.from_graph(graph, step_metas)
+        for stage in flow.steps():
+            routes = flow.step_def(stage).routes
+            if routes:
+                declared.setdefault("steps/%s.md" % graph.file_for(stage), []).append(
+                    ("%s/%s" % (name, stage), sorted(routes)))
+    return declared
+
+
 def check_prompts(bundle, cli_surface, json_keys):
-    return check_prompt_commands(_step_texts(bundle), cli_surface, json_keys)
+    texts = _step_texts(bundle)
+    return merge_problems(
+        check_prompt_commands(texts, cli_surface, json_keys),
+        check_step_outcomes(texts, _declared_outcomes(bundle)),
+    )
 
 
 def check_step_structure_for(bundle, fragment_names):
@@ -47,10 +79,7 @@ def undeclared_target_message(frm, outcome, target):
 
 
 def check_bundle_references(bundle):
-    step_metas = {}
-    for role, text in bundle.steps.items():
-        meta, _ = frontmatter.split_frontmatter(text)
-        step_metas[role] = meta
+    step_metas = _step_metas(bundle)
     problems = {}
     for name, text in bundle.workflows.items():
         try:

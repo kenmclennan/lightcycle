@@ -5,6 +5,7 @@ _LC_CALL = re.compile(r"^lc\s+([a-z][a-z-]*)\b(.*)$", re.S)
 _FLAG = re.compile(r"(?<![\w-])--([a-z][a-z-]*)")
 _STATE = re.compile(r"--state\s+([a-z_]+)")
 _QUOTED = re.compile(r"\"[^\"]*\"|'[^']*'")
+_STEP_OUTCOME = re.compile(r"^\s+STEP\s+([a-z][a-z0-9_-]*)(?=\s|$)")
 
 
 def _outside_quotes(text):
@@ -21,12 +22,14 @@ def lc_calls(text):
             verb, rest = call.group(1), call.group(2)
             rest = _outside_quotes(rest)
             state = _STATE.search(rest)
+            outcome = _STEP_OUTCOME.search(rest) if verb == "done" else None
             calls.append(
                 {
                     "line": line_no,
                     "verb": verb,
                     "flags": set(_FLAG.findall(rest)),
                     "state": state.group(1) if state else None,
+                    "outcome": outcome.group(1) if outcome else None,
                     "text": span.strip(),
                 }
             )
