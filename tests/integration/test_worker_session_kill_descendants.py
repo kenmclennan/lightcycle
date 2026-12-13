@@ -62,7 +62,8 @@ class TestSessionKillDescendants(unittest.TestCase):
             seen["descendants"] = real_snapshot(pid)
             return seen["descendants"]
 
-        with patch.object(ws, "EXIT_GRACE_SECONDS", 1), \
+        with patch.object(ws, "EXIT_GRACE_SECONDS", 0.2), \
+                patch.object(ws, "TERMINATE_GRACE_SECONDS", 0.2), \
                 patch.object(ws, "descendant_pids", snapshot):
             ws.run(d, d, "coder", "opus", "sys", 1, open_step=lambda: False, env=env)
         seen["sleep_pid"] = _read_pid(os.path.join(d, "sleep.pid"))

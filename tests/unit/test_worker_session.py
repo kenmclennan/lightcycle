@@ -5,6 +5,7 @@ import os
 import signal
 import subprocess
 import tempfile
+import threading
 import types
 import unittest
 from unittest.mock import MagicMock, patch
@@ -19,6 +20,7 @@ from lightcycle.adapters.worker_session import (
     SessionError,
     RESULT,
     SESSION_ID,
+    TERMINATE_GRACE_SECONDS,
     build_command,
     descendant_pids,
     dispatch_event,
@@ -442,6 +444,8 @@ class TestRun(unittest.TestCase):
             self.kill_calls += 1
 
         def wait(self, timeout=None):
+            if not self.kill_calls:
+                raise subprocess.TimeoutExpired("claude", timeout)
             return -9
 
     class _CountingClock:
@@ -551,6 +555,38 @@ class TestRun(unittest.TestCase):
         walk.assert_not_called()
         kill.assert_not_called()
 
+    class _ExitsOnTerminateAfterCloseProc(_NeverExitsProc):
+        def __init__(self):
+            super().__init__()
+            self.stdout = _FakeStdout('{"type":"result"}\n')
+            self.wait_timeouts = []
+
+        def poll(self):
+            return -15 if self.terminate_calls else None
+
+        def wait(self, timeout=None):
+            self.wait_timeouts.append(timeout)
+            return -15
+
+    def test_a_process_exiting_on_terminate_does_not_hold_the_session_for_the_grace(self):
+        proc = self._ExitsOnTerminateAfterCloseProc()
+        sleeps = []
+
+        def popen(cmd, cwd, **kwargs):
+            return proc
+
+        with patch("lightcycle.adapters.worker_session.subprocess.Popen", popen), \
+                patch("lightcycle.adapters.worker_session.time.sleep", sleeps.append), \
+                patch("lightcycle.adapters.worker_session.descendant_pids") as walk:
+            rc = run("/d", "/w", "coder", "opus", "sys", 10 ** 6, clock=self._CountingClock(),
+                     open_step=lambda: False)
+        self.assertEqual(rc, -15)
+        self.assertEqual(proc.terminate_calls, 1)
+        self.assertEqual(proc.wait_timeouts[0], TERMINATE_GRACE_SECONDS)
+        self.assertNotIn(TERMINATE_GRACE_SECONDS, sleeps)
+        self.assertEqual(proc.kill_calls, 0)
+        walk.assert_not_called()
+
     def test_a_vanished_descendant_does_not_abort_the_rest(self):
         proc = self._NeverExitsProc()
         proc.pid = 10
@@ -601,14 +637,30 @@ class TestRun(unittest.TestCase):
             '{"type":"result"}\n'
         )
         proc = self._TwoTicksThenExitProc(stdout_text)
+        drained = threading.Event()
+        readline = proc.stdout.readline
+
+        def readline_signalling_eof(size=-1):
+            line = readline(size)
+            if not line:
+                drained.set()
+            return line
+
+        proc.stdout.readline = readline_signalling_eof
 
         def popen(cmd, cwd, **kwargs):
             return proc
 
+        def clock_after_the_reader_drains():
+            self.assertTrue(drained.wait(5))
+            return 0
+
         recorded = []
-        with patch("lightcycle.adapters.worker_session.subprocess.Popen", popen):
+        with patch("lightcycle.adapters.worker_session.subprocess.Popen", popen), \
+                patch("lightcycle.adapters.worker_session.time.sleep"):
             run("/data/root", "/work/item-1", "coder", "opus", "sys", 5,
-                record_session_id=recorded.append, open_step=_open)
+                record_session_id=recorded.append, open_step=_open,
+                clock=clock_after_the_reader_drains)
         self.assertEqual(recorded, ["sess-49d8ac0f-6398"])
 
 
