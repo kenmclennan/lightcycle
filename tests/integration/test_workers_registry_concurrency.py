@@ -5,6 +5,11 @@ import unittest
 from pathlib import Path
 
 from lightcycle.adapters import workers as wk
+from tests.support.barrier_children import stop_resource_tracker
+
+
+def tearDownModule():
+    stop_resource_tracker()
 
 
 def _hammer(root, spawnid, step, iterations):

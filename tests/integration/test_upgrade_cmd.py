@@ -10,14 +10,22 @@ from lightcycle.application.setup.upgrade import filter_holders, scan_venv_holde
 from lightcycle.config import Config
 
 ROOT = Path(__file__).resolve().parents[2]
-LC = str(ROOT / "bin" / "lc")
+REMOTE_VERSION = (ROOT / "tests" / "support" / "remote_version.txt").as_uri()
+LC_WITH_A_LOCAL_REMOTE = (
+    "import sys; sys.path.insert(0, sys.argv.pop(1)); "
+    "import lightcycle.adapters.upgrade as upgrade; upgrade._REMOTE_INIT_URL = sys.argv.pop(1); "
+    "from lightcycle.cli import main; sys.exit(main(sys.argv[1:]))"
+)
 
 
 def _run(args):
     home, xdg = tempfile.mkdtemp(), tempfile.mkdtemp()
     env = dict(os.environ, LC_HOME=home, XDG_CONFIG_HOME=xdg)
     env.pop("LC_CONFIG", None)
-    result = subprocess.run([sys.executable, LC] + args, capture_output=True, text=True, env=env)
+    result = subprocess.run(
+        [sys.executable, "-c", LC_WITH_A_LOCAL_REMOTE, str(ROOT), REMOTE_VERSION] + args,
+        capture_output=True, text=True, env=env,
+    )
     return result, home
 
 
@@ -28,11 +36,8 @@ class TestUpgradeCommand(unittest.TestCase):
             os.path.exists(os.path.join(home, "store.db")),
             "upgrade --check must run before the store is built",
         )
-        self.assertIn(
-            result.returncode,
-            (0, 1),
-            "expected a clean exit (0 checked, 1 network error), got:\n%s" % result.stderr,
-        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("already at latest", result.stdout)
 
 
 class TestFilterHolders(unittest.TestCase):

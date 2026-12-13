@@ -5,6 +5,14 @@ import shutil
 import sys
 import tempfile
 
+from tests.support.child_guard.sitecustomize import (
+    ALLOW_REAL_GH_ENV,
+    LOG_ENV,
+    REAL_GH_ENV,
+    outbound_target,
+    refuse,
+)
+
 REAL_HOME_ENV = "LC_TEST_REAL_HOME"
 
 REAL_HOME = os.environ.get(REAL_HOME_ENV) or os.path.realpath(os.path.expanduser("~"))
@@ -13,6 +21,26 @@ os.environ[REAL_HOME_ENV] = REAL_HOME
 _REPO_ROOT = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 _SIBLING_CHECKOUTS = ("lightcycle-workflows",)
+
+FAKE_GH_DIR = os.path.join(_REPO_ROOT, "tests", "support", "fake_gh")
+
+_CHILD_GUARD_DIR = os.path.join(_REPO_ROOT, "tests", "support", "child_guard")
+
+
+def without_fake_gh(path):
+    return os.pathsep.join(d for d in path.split(os.pathsep) if d != FAKE_GH_DIR)
+
+
+def _find_real_gh():
+    found = []
+    for directory in without_fake_gh(os.environ.get("PATH", "")).split(os.pathsep):
+        candidate = os.path.join(directory, "gh")
+        if directory and os.access(candidate, os.X_OK):
+            found.append(os.path.realpath(candidate))
+    return os.pathsep.join(found)
+
+
+REAL_GH = os.environ.get(REAL_GH_ENV) or _find_real_gh()
 
 _GIT_IDENTITY_VARS = (
     "GIT_AUTHOR_NAME",
@@ -54,6 +82,7 @@ class _State:
     installed = False
     violations = []
     fake_home = None
+    outbound_log = None
 
 
 def _sibling_checkouts():
@@ -105,6 +134,10 @@ def _is_violation(raw):
 
 
 def _hook(event, args):
+    target = outbound_target(event, args)
+    if target is not None:
+        _State.violations.append((event, target))
+        refuse(event, target)
     if not _State.armed:
         return
     count = _PATH_EVENTS.get(event)
@@ -127,38 +160,79 @@ def install_guard():
 
 def begin_test():
     install_guard()
-    _State.violations = []
     _State.armed = True
+
+
+def _drain_child_log():
+    if _State.outbound_log is None:
+        return
+    with open(_State.outbound_log, "r+") as handle:
+        for line in handle.read().splitlines():
+            _State.violations.append(tuple(line.split("\t", 1)))
+        handle.truncate(0)
 
 
 def end_test():
     _State.armed = False
+    _drain_child_log()
     violations, _State.violations = _State.violations, []
     if _State.fake_home:
         shutil.rmtree(_State.fake_home, ignore_errors=True)
         _State.fake_home = None
     if violations:
         raise AssertionError(
-            "test touched the real home: "
+            "test reached outside its sandbox: "
             + "; ".join("%s %s" % violation for violation in violations)
         )
 
 
 @contextlib.contextmanager
-def expect_real_home_access():
+def expect_violations():
+    _drain_child_log()
     mark = len(_State.violations)
     absorbed = []
     try:
         yield absorbed
     finally:
+        _drain_child_log()
         absorbed.extend(_State.violations[mark:])
         del _State.violations[mark:]
+
+
+@contextlib.contextmanager
+def allow_real_gh():
+    os.environ[ALLOW_REAL_GH_ENV] = "1"
+    try:
+        yield dict(os.environ, PATH=without_fake_gh(os.environ["PATH"]))
+    finally:
+        os.environ.pop(ALLOW_REAL_GH_ENV, None)
 
 
 def cleanup():
     if _State.fake_home:
         shutil.rmtree(_State.fake_home, ignore_errors=True)
         _State.fake_home = None
+    if _State.outbound_log:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(_State.outbound_log)
+        _State.outbound_log = None
+
+
+def _first_on(variable, directory):
+    rest = [d for d in os.environ.get(variable, "").split(os.pathsep) if d and d != directory]
+    os.environ[variable] = os.pathsep.join([directory, *rest])
+
+
+def _guard_outbound_access():
+    if _State.outbound_log is None:
+        handle, _State.outbound_log = tempfile.mkstemp(prefix="lc-test-outbound-")
+        os.close(handle)
+    _first_on("PATH", FAKE_GH_DIR)
+    _first_on("PYTHONPATH", _CHILD_GUARD_DIR)
+    os.environ[LOG_ENV] = _State.outbound_log
+    os.environ[REAL_GH_ENV] = REAL_GH
+    os.environ["GIT_ALLOW_PROTOCOL"] = "file"
+    os.environ.pop(ALLOW_REAL_GH_ENV, None)
 
 
 def apply():
@@ -178,4 +252,5 @@ def apply():
         os.environ.pop(var, None)
     for var in [v for v in os.environ if v.startswith(_GIT_CONFIG_INDEXED)]:
         del os.environ[var]
+    _guard_outbound_access()
     return home

@@ -1,12 +1,16 @@
+import contextlib
 import functools
 import os
+import socket
 import sys
 import tempfile
 
 import pytest
 
+from lightcycle.adapters.upgrade import UpgradeAdapter
+from lightcycle.config import Config
 from tests.support import hermetic_env
-from tests.support.hermetic_env import REAL_HOME, RealHomeAccessError, expect_real_home_access
+from tests.support.hermetic_env import REAL_HOME, RealHomeAccessError, expect_violations
 
 
 def test_apply_points_home_at_a_fresh_directory_distinct_from_the_real_home():
@@ -53,7 +57,7 @@ def test_a_second_apply_returns_a_different_home():
 
 
 def test_guard_blocks_listing_and_reading_the_real_home_and_records_both():
-    with expect_real_home_access() as absorbed:
+    with expect_violations() as absorbed:
         with pytest.raises(RealHomeAccessError):
             os.listdir(REAL_HOME)
         with pytest.raises(RealHomeAccessError):
@@ -93,7 +97,7 @@ def test_guard_reports_only_the_non_allowed_child_of_the_real_home(monkeypatch):
     monkeypatch.setattr(hermetic_env, "REAL_HOME", base)
     monkeypatch.setattr(hermetic_env, "_allowed_roots", lambda: [os.path.realpath(allowed)])
 
-    with expect_real_home_access() as absorbed:
+    with expect_violations() as absorbed:
         os.listdir(allowed)
         with pytest.raises(RealHomeAccessError):
             os.listdir(other)
@@ -165,9 +169,51 @@ def test_guard_allows_worktree_and_mutants_paths_under_the_real_home(monkeypatch
     monkeypatch.setattr(hermetic_env, "_REPO_ROOT", os.path.realpath(mutants))
     monkeypatch.setattr(hermetic_env, "_allowed_roots", lambda: [os.path.realpath(mutants)])
 
-    with expect_real_home_access() as absorbed:
+    with expect_violations() as absorbed:
         os.listdir(mutants / "tests")
         with pytest.raises(RealHomeAccessError):
             os.listdir(live)
 
     assert [path for _, path in absorbed] == [os.path.realpath(live)]
+
+
+@pytest.mark.parametrize(
+    "reach",
+    [
+        lambda: socket.getaddrinfo("example.invalid", 443),
+        lambda: socket.socket().connect(("192.0.2.1", 443)),
+    ],
+    ids=["dns", "connect"],
+)
+def test_reaching_the_network_is_blocked_and_recorded(reach):
+    with expect_violations() as absorbed:
+        with pytest.raises(OSError, match="reached outside the test run"):
+            reach()
+
+    assert len(absorbed) == 1
+
+
+def test_a_swallowed_network_attempt_still_fails_end_test():
+    hermetic_env.begin_test()
+    with contextlib.suppress(OSError):
+        socket.getaddrinfo("example.invalid", 443)
+
+    with pytest.raises(AssertionError, match="example.invalid"):
+        hermetic_env.end_test()
+
+
+def test_loopback_stays_reachable():
+    with socket.socket() as server, socket.socket() as client:
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        client.connect(server.getsockname())
+
+
+def test_git_may_only_use_the_file_protocol():
+    hermetic_env.apply()
+
+    assert os.environ["GIT_ALLOW_PROTOCOL"] == "file"
+
+
+def test_the_upgrade_check_reads_a_local_stand_in_for_the_remote_version():
+    assert UpgradeAdapter(Config()).fetch_remote_version() == "0.0.0"

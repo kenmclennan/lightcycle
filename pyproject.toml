@@ -33,6 +33,7 @@ dev = [
     "mutmut>=3",
     "coverage>=7.3",
     "pytest-cov>=7.1.0",
+    "hatchling",
 ]
 
 [tool.uv]

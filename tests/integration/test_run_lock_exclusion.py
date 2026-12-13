@@ -4,9 +4,13 @@ import tempfile
 import unittest
 
 from lightcycle.adapters.lock import acquire, holder_pid, lock_path, release
-from tests.support.barrier_children import BARRIER_TIMEOUT, reap
+from tests.support.barrier_children import BARRIER_TIMEOUT, reap, stop_resource_tracker
 
 CONTENDERS = 8
+
+
+def tearDownModule():
+    stop_resource_tracker()
 
 
 def _contend(root, barrier, results, barrier_timeout=BARRIER_TIMEOUT):
