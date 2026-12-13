@@ -3,9 +3,15 @@ import shutil
 import tempfile
 import uuid
 
+os.environ["TEXTUAL_ANIMATIONS"] = "none"
+
 import pytest
+import textual._wait
 
 from tests.support import hermetic_env, process_leaks
+
+textual._wait.SLEEP_GRANULARITY = 0.002
+textual._wait.SLEEP_IDLE = 0.0001
 
 _LIVE_HOME = os.path.realpath(os.path.join(hermetic_env.REAL_HOME, ".lightcycle"))
 

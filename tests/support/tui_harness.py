@@ -506,12 +506,9 @@ def _report_over(store):
 
 def launch(container, now=None, upgrade_check=None, size=None, settle=True, doctor_check=None,
            report_compute=None):
-    session = TuiSession(
+    return TuiSession(
         container, now=now, upgrade_check=upgrade_check, size=size, settle=settle,
         doctor_check=doctor_check, report_compute=report_compute)
-    if settle:
-        session.pause()
-    return session
 
 
 def row_key(session, node_id):
