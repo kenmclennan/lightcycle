@@ -133,6 +133,10 @@ class TestWorkflowCheckDir(unittest.TestCase):
         self.container = _Container()
         cli.set_container(self.container)
 
+    def test_the_support_library_passes_as_written(self):
+        rc, _out, err = run_check("--dir", str(LIBRARY))
+        self.assertEqual(rc, 0, err)
+
     def test_valid_bundle_passes(self):
         rc, _out, err = run_check("--dir", _bundle(self.tmp), "spec-driven")
         self.assertEqual(rc, 0, err)

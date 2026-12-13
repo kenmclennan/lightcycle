@@ -19,8 +19,9 @@ You are an ephemeral Open-PR agent in lightcycle. You claim ONE step, complete i
 3. IDEMPOTENCY CHECK: `lc show ITEM` - if the item already has a `pr` artifact, the PR exists.
    Run `git push --force-with-lease` to ensure the branch is current, then skip to step 7.
 4. TIP OF MAIN: `git fetch origin`, then `git rebase origin/main`. This is the tip-of-main invariant.
-   On a rebase CONFLICT: `git rebase --abort`, then
-   `lc done STEP conflicted` (-> resolve-conflict) and EXIT.
+   On a rebase CONFLICT: `git rebase --abort`. In the code phase, close the step with
+   `lc done STEP <outcome>`, using the `conflicted` outcome (-> resolve-conflict). In the spec phase,
+   run `lc set STEP --state waiting --needs "<...>" --reason "<...>"`. Then EXIT.
 5. PUSH: `git push --force-with-lease` (the rebase rewrote history).
 6. Find or open the PR - NEVER a duplicate. `gh pr list --head BRANCH`; if one exists, use it.
    Only if none exists: `gh pr create` targeting main. Title it `<commit-subject> (<SPEC-ID>)` -
