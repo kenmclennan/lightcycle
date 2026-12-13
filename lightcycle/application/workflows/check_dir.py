@@ -73,14 +73,21 @@ class CheckWorkflowDirUseCase:
             n: self._bundle.workflow_text(n, directory) for n in available
         }
         fragments_dir = os.path.join(directory, "fragments")
-        fragments = {
-            rel[: -len(".md")]: self._read(os.path.join(fragments_dir, rel))
-            for rel in self._fs.list_files(fragments_dir)
-            if rel.endswith(".md") and "/" not in rel
-        }
-        return FetchedBundle(
+        fragments = {}
+        unreadable = []
+        for rel in self._fs.list_files(fragments_dir):
+            if not rel.endswith(".md") or "/" in rel:
+                continue
+            name = rel[: -len(".md")]
+            try:
+                fragments[name] = self._read(os.path.join(fragments_dir, rel))
+            except UnicodeDecodeError as e:
+                fragments[name] = ""
+                unreadable.append("fragments/%s: could not decode as UTF-8: %s" % (rel, e))
+        bundle = FetchedBundle(
             manifest=manifest, sha=DIR_SHA, steps=steps, workflows=workflows,
             fragments=fragments)
+        return bundle, sorted(unreadable)
 
     @staticmethod
     def _bound_outcomes(bundle, role):
@@ -122,7 +129,7 @@ class CheckWorkflowDirUseCase:
         if name is not None and ("/" in name or "@" in name):
             raise WorkflowSourceError(
                 "with --dir the workflow is a bare name like 'spec-driven', not %r" % name)
-        bundle = self._read_bundle(directory)
+        bundle, unreadable = self._read_bundle(directory)
         if name is not None and name not in bundle.workflows:
             raise WorkflowSourceError(
                 "workflow %r not found in %s/workflows" % (name, directory))
@@ -131,7 +138,7 @@ class CheckWorkflowDirUseCase:
             manifest = parse_source_manifest(bundle.manifest)
         except ValueError as e:
             raise WorkflowSourceError(str(e))
-        problems = []
+        problems = list(unreadable)
         if not contract_compatible(manifest.contract):
             problems.append(
                 "source targets contract %d, engine provides %d"
