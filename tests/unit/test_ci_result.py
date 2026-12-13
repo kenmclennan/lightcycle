@@ -1,6 +1,6 @@
 import unittest
 
-from lightcycle.domain.pool import cancelled_check, check_label, ci_outcome, failing_checks, judged_checks, running_check_under_ceiling, timed_out_check, unfinished_runs
+from lightcycle.domain.pool import CheckCancel, cancelled_check, check_label, ci_outcome, failing_checks, judged_checks, running_check_under_ceiling, timed_out_check, unfinished_runs
 from lightcycle.ports.github import CheckAnnotation, CheckRun, WorkflowRun
 
 
@@ -68,6 +68,16 @@ class TestCancelledWithAnnotations(unittest.TestCase):
         checks = (_cancelled(_TIME_LIMIT), _running("test", 1000.0))
 
         self.assertEqual(ci_outcome(checks, now=1100.0, ceiling=3600), "pending")
+
+    def test_annotations_give_no_cancel_reason_unless_the_check_was_cancelled(self):
+        annotations = (_TIME_LIMIT, CheckAnnotation("failure", "tests/app.test.ts", ""))
+
+        for conclusion in ("failure", "success"):
+            with self.subTest(conclusion=conclusion):
+                cancel = CheckCancel(conclusion, annotations)
+
+                self.assertFalse(cancel.is_failure)
+                self.assertEqual(cancel.reason, "")
 
 
 class TestCiOutcome(unittest.TestCase):
