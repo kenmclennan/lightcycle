@@ -7,6 +7,9 @@ class _Carried:
         self._by_name = {}
         self._by_value = {}
 
+    def note_field(self, name, value, listing):
+        self._by_name[(name, value)] = listing
+
     def note(self, row, listing):
         value = row.get("value")
         if value is None:
@@ -53,6 +56,11 @@ def single_copy(surface: dict) -> dict:
     if inputs is not None:
         inputs = dict(inputs)
         out["inputs"] = inputs
+        description = surface.get("description")
+        context = inputs.get("context")
+        if description is not None and context is not None and context.get("description") == description:
+            carried.note_field("description", description, "description")
+            inputs["context"] = dict(context, description={"value_in": "description"})
         current = inputs.get("item") or []
         for row in current:
             carried.note(row, "inputs.item")

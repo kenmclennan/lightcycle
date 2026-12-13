@@ -50,14 +50,13 @@ class ClaimResponse:
     rebase_retried: Optional[list] = None
 
     def as_dict(self) -> dict:
-        out = single_copy(self.surface)
+        out = single_copy(dict(self.surface, description=self.description))
         if self.workspace:
             out["workspace"] = self.workspace
         if self.branch:
             out["branch"] = self.branch
         if self.spec_path:
             out["spec_path"] = self.spec_path
-        out["description"] = self.description
         if self.repo_path:
             out["repo_path"] = self.repo_path
         if self.config:

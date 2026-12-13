@@ -191,9 +191,56 @@ class TestSingleCopy(unittest.TestCase):
             _detail("report", "found"),
         ])
 
+    def test_the_context_description_refers_to_the_top_level_one(self):
+        surface = {
+            "description": "the brief",
+            "inputs": {
+                "context": {"description": "the brief", "repo": "o/r"},
+                "item": [],
+                "previous": None,
+            },
+            "detail": [_detail("in:description", "the brief", "input")],
+        }
+
+        result = single_copy(surface)
+
+        self.assertEqual(result["description"], "the brief")
+        self.assertEqual(
+            result["inputs"]["context"],
+            {"description": {"value_in": "description"}, "repo": "o/r"},
+        )
+        self.assertEqual(
+            result["detail"],
+            [{"key": "in:description", "kind": "input", "value_in": "description"}],
+        )
+
+    def test_a_context_description_that_differs_from_the_live_one_is_kept(self):
+        surface = {
+            "description": "edited since",
+            "inputs": {"context": {"description": "frozen"}, "item": [], "previous": None},
+            "detail": [_detail("in:description", "frozen", "input")],
+        }
+
+        result = single_copy(surface)
+
+        self.assertEqual(result["inputs"]["context"], {"description": "frozen"})
+        self.assertEqual(result["detail"], surface["detail"])
+
+    def test_an_absent_description_is_not_referred_to(self):
+        surface = {
+            "description": None,
+            "inputs": {"context": {"description": None}, "item": [], "previous": None},
+        }
+
+        result = single_copy(surface)
+
+        self.assertEqual(result["inputs"]["context"], {"description": None})
+
     def test_the_surface_passed_in_is_not_mutated(self):
         surface = {
+            "description": "the brief",
             "inputs": {
+                "context": {"description": "the brief"},
                 "item": [_row("a", "v", history=[_row("a", "v")])],
                 "previous": {"outputs": [_row("a", "v")]},
             },
