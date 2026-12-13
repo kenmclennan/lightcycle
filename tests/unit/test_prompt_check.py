@@ -1,8 +1,13 @@
 import unittest
 from types import SimpleNamespace
 
-from lightcycle.application.workflows.bundle_check import check_prompts
-from lightcycle.application.workflows.prompt_check import check_prompt_commands
+from lightcycle.adapters.fsio import FsAdapter
+from lightcycle.application.workflows.bundle_check import check_prompts, check_step_structure_for
+from lightcycle.application.workflows.prompt_check import (
+    EngineFragments,
+    check_prompt_commands,
+    engine_sources,
+)
 from lightcycle.application.workflows.prompt_commands import json_field_reads, lc_calls
 from lightcycle.cli_commands import Arg, CommandSpec, flags_by_verb
 from lightcycle.domain.contracts.json_surface import json_surface
@@ -78,8 +83,8 @@ class TestCheckRefusals(unittest.TestCase):
 
 class TestCheckPromptsLineNumbers(unittest.TestCase):
     def _check(self, text):
-        bundle = SimpleNamespace(steps={"s": text}, workflows={})
-        return check_prompts(bundle, _SURFACE, _JSON_KEYS).get("steps/s.md", [])
+        bundle = SimpleNamespace(steps={"s": text}, workflows={}, fragments={})
+        return check_prompts(bundle, {}, _SURFACE, _JSON_KEYS).get("steps/s.md", [])
 
     def test_a_bad_call_reports_its_line_in_the_raw_file(self):
         text = "---\nname: s\nphase: x\n---\n\n\nintro\n`lc set X --branch b`\n"
@@ -99,6 +104,24 @@ class TestCheckPromptsLineNumbers(unittest.TestCase):
 
     def test_a_file_that_is_only_frontmatter_has_no_entry(self):
         self.assertEqual(self._check("---\nname: s\n---\n"), [])
+
+
+class TestCheckPromptsFragments(unittest.TestCase):
+    def test_a_problem_in_an_engine_fragment_is_reported_as_an_engine_fragment(self):
+        bundle = SimpleNamespace(
+            steps={"s": "@include x\n"}, workflows={}, fragments={})
+        problems = check_prompts(
+            bundle, {"x": "`lc set X --branch b`\n"}, _SURFACE, _JSON_KEYS)
+        self.assertEqual(list(problems), ["engine fragments/x.md"])
+
+    def test_the_shipped_engine_fragments_pass(self):
+        fragments = EngineFragments(FsAdapter(None)).read()
+        self.assertTrue(fragments)
+        bundle = SimpleNamespace(
+            steps={"s": "".join("@include %s\n\n" % name for name in sorted(fragments))},
+            workflows={}, fragments={})
+        self.assertEqual(check_prompts(bundle, fragments, *engine_sources()), {})
+        self.assertEqual(check_step_structure_for(bundle, fragments), {})
 
 
 if __name__ == "__main__":

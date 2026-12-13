@@ -9,8 +9,8 @@ from lightcycle.application.workflows.bundle_check import (
     merge_problems,
 )
 from lightcycle.application.workflows.prompt_check import (
+    EngineFragments,
     PromptSurfaceUnavailable,
-    engine_fragment_names,
     engine_sources,
     prompt_drift_detail,
 )
@@ -117,13 +117,13 @@ class UpgradeWorkflowSourceUseCase:
                 "bundle has composition problem(s) - %s" % detail)
         try:
             sources = engine_sources()
-            fragments = engine_fragment_names(self._fs)
+            fragments = EngineFragments(self._fs).read()
         except PromptSurfaceUnavailable as e:
             raise WorkflowSourceError(
                 "could not determine the engine's prompt-check surface: %s" % e)
         detail = prompt_drift_detail(
             merge_problems(
-                check_prompts(bundle, *sources),
+                check_prompts(bundle, fragments, *sources),
                 check_step_structure_for(bundle, fragments),
             )
         )

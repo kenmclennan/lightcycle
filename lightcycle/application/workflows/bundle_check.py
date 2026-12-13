@@ -6,21 +6,57 @@ from lightcycle.application.workflows.prompt_check import (
 from lightcycle.domain.contracts import FlowContracts
 from lightcycle.domain.flow import Flow
 from lightcycle.domain.flow.graph import parse_graph
+from lightcycle.domain.workflows.includes import IncludeGraph
 from lightcycle.domain.workflows.lifecycle import parse_lifecycle
 from lightcycle.domain.workflows.step_config import step_config_problems
 from lightcycle.domain.workflows.step_structure import check_step_structure
 
 
+class NumberedBody:
+    def __init__(self, text):
+        _, body = frontmatter.split_frontmatter(text)
+        if body and body != text:
+            body = "\n" * (len(text.splitlines()) - len(body.split("\n"))) + body
+        self.text = body
+
+
 def _step_texts(bundle):
     texts = {}
     for role, text in bundle.steps.items():
-        _, body = frontmatter.split_frontmatter(text)
-        if not body:
-            continue
-        if body != text:
-            body = "\n" * (len(text.splitlines()) - len(body.split("\n"))) + body
-        texts["steps/%s.md" % role] = body
+        body = NumberedBody(text).text
+        if body:
+            texts["steps/%s.md" % role] = body
     return texts
+
+
+class BundleIncludes:
+    def __init__(self, bundle, engine_fragments):
+        self._origin = bundle.fragments
+        sources = {**engine_fragments, **bundle.fragments}
+        self._bodies = {name: NumberedBody(text).text for name, text in sources.items()}
+        self._graph = IncludeGraph(_step_texts(bundle), self._bodies)
+
+    def _key(self, name):
+        key = "fragments/%s.md" % name
+        return key if name in self._origin else "engine %s" % key
+
+    def texts(self):
+        return {
+            self._key(name): self._bodies[name] for name in self._graph.steps_reaching()
+        }
+
+    def stages(self, step_stages):
+        return {
+            self._key(name): [stage for step in steps for stage in step_stages.get(step, [])]
+            for name, steps in self._graph.steps_reaching().items()
+        }
+
+    def problems(self):
+        problems = {}
+        for broken in self._graph.broken():
+            problems.setdefault(self._key(broken.fragment), []).append(
+                broken.message(self._bodies))
+        return problems
 
 
 def _step_metas(bundle):
@@ -48,17 +84,22 @@ def _declared_outcomes(bundle):
     return declared
 
 
-def check_prompts(bundle, cli_surface, json_keys):
-    texts = _step_texts(bundle)
+def check_prompts(bundle, engine_fragments, cli_surface, json_keys):
+    includes = BundleIncludes(bundle, engine_fragments)
+    declared = _declared_outcomes(bundle)
+    texts = {**_step_texts(bundle), **includes.texts()}
     return merge_problems(
         check_prompt_commands(texts, cli_surface, json_keys),
-        check_step_outcomes(texts, _declared_outcomes(bundle)),
+        check_step_outcomes(texts, {**declared, **includes.stages(declared)}),
     )
 
 
-def check_step_structure_for(bundle, fragment_names):
-    return check_step_structure(
-        _step_texts(bundle), set(fragment_names) | set(bundle.fragments))
+def check_step_structure_for(bundle, engine_fragments):
+    return merge_problems(
+        check_step_structure(
+            _step_texts(bundle), set(engine_fragments) | set(bundle.fragments)),
+        BundleIncludes(bundle, engine_fragments).problems(),
+    )
 
 
 def merge_problems(*problem_maps):
