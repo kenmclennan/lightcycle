@@ -1,4 +1,5 @@
 import contextlib
+import functools
 import os
 import shutil
 import sys
@@ -68,6 +69,7 @@ def _sibling_checkouts():
             return found
 
 
+@functools.cache
 def _allowed_roots():
     roots = [
         _REPO_ROOT,
@@ -79,7 +81,7 @@ def _allowed_roots():
     ]
     roots.extend(entry for entry in sys.path if entry)
     roots.extend(_sibling_checkouts())
-    return [os.path.realpath(root) for root in roots]
+    return tuple(os.path.realpath(root) for root in roots)
 
 
 def _inside(path, root):
@@ -118,6 +120,7 @@ def _hook(event, args):
 def install_guard():
     if _State.installed:
         return
+    _allowed_roots()
     sys.addaudithook(_hook)
     _State.installed = True
 

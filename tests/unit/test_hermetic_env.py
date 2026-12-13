@@ -1,4 +1,6 @@
+import functools
 import os
+import sys
 import tempfile
 
 import pytest
@@ -97,6 +99,39 @@ def test_guard_reports_only_the_non_allowed_child_of_the_real_home(monkeypatch):
             os.listdir(other)
 
     assert [path for _, path in absorbed] == [os.path.realpath(other)]
+
+
+def _fresh_roots_cache(monkeypatch):
+    computed = []
+    compute = hermetic_env._allowed_roots.__wrapped__
+
+    def counting():
+        computed.append(True)
+        return compute()
+
+    monkeypatch.setattr(hermetic_env, "_allowed_roots", functools.cache(counting))
+    return computed
+
+
+def test_allowed_roots_are_computed_once_across_many_violation_checks(monkeypatch):
+    base = os.path.realpath(tempfile.mkdtemp())
+    monkeypatch.setattr(hermetic_env, "REAL_HOME", base)
+    computed = _fresh_roots_cache(monkeypatch)
+
+    for n in range(100):
+        hermetic_env._is_violation(os.path.join(base, str(n)))
+
+    assert len(computed) == 1
+
+
+def test_installing_the_guard_computes_the_allowed_roots_before_any_test_can_patch_them(monkeypatch):
+    computed = _fresh_roots_cache(monkeypatch)
+    monkeypatch.setattr(hermetic_env._State, "installed", False)
+    monkeypatch.setattr(sys, "addaudithook", lambda hook: None)
+
+    hermetic_env.install_guard()
+
+    assert len(computed) == 1
 
 
 def test_guard_allows_a_sibling_workflows_checkout_but_not_another_sibling(monkeypatch, tmp_path):
