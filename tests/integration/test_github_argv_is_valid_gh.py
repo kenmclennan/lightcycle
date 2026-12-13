@@ -4,6 +4,9 @@ import unittest
 from unittest.mock import patch
 
 from lightcycle.adapters.github import GitHubEventsAdapter
+from tests.support import hermetic_env
+
+_UNREACHABLE = "http://127.0.0.1:9"
 
 _PR = "https://github.com/acme/widget/pull/1"
 
@@ -69,11 +72,17 @@ class TestEveryGhArgvParses(unittest.TestCase):
         )
 
         rejected = []
-        for argv in argvs:
-            result = subprocess.run(argv, capture_output=True, text=True)
-            stderr = result.stderr.lower()
-            if any(err in stderr for err in _FLAG_ERRORS):
-                rejected.append((argv, result.stderr.splitlines()[0]))
+        with hermetic_env.allow_real_gh() as env:
+            env.update(GH_TOKEN="offline", HTTPS_PROXY=_UNREACHABLE, HTTP_PROXY=_UNREACHABLE,
+                       NO_PROXY="")
+            probe = subprocess.run(
+                ["gh", "api", "--no-such-flag"], capture_output=True, text=True, env=env)
+            self.assertIn("unknown flag", probe.stderr)
+            for argv in argvs:
+                result = subprocess.run(argv, capture_output=True, text=True, env=env)
+                stderr = result.stderr.lower()
+                if any(err in stderr for err in _FLAG_ERRORS):
+                    rejected.append((argv, result.stderr.splitlines()[0]))
 
         self.assertEqual(rejected, [])
 

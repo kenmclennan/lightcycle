@@ -22,7 +22,7 @@ class TestTemplatesShipWithInstalledPackage(unittest.TestCase):
             venv_dir = Path(tmp) / "venv"
 
             subprocess.run(
-                ["uv", "build", "--wheel", "-o", str(dist_dir)],
+                [sys.executable, "-m", "hatchling", "build", "-t", "wheel", "-d", str(dist_dir)],
                 cwd=str(REPO_ROOT), check=True, capture_output=True, text=True,
             )
             wheels = list(dist_dir.glob("*.whl"))
@@ -34,7 +34,8 @@ class TestTemplatesShipWithInstalledPackage(unittest.TestCase):
             )
             venv_python = venv_dir / "bin" / "python"
             subprocess.run(
-                ["uv", "pip", "install", "--python", str(venv_python), str(wheels[0])],
+                ["uv", "pip", "install", "--no-index", "--no-deps",
+                 "--python", str(venv_python), str(wheels[0])],
                 check=True, capture_output=True, text=True,
             )
 

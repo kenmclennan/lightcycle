@@ -8,10 +8,14 @@ import unittest
 from lightcycle.adapters.sqlite_store import SchemaVersionRefused, SqliteStore
 from lightcycle.config import Config
 from lightcycle.domain.work import NodeSpec, State
-from tests.support.barrier_children import BARRIER_TIMEOUT, reap
+from tests.support.barrier_children import BARRIER_TIMEOUT, reap, stop_resource_tracker
 from tests.support.step_factory import create_owned_step
 
 _CTX = multiprocessing.get_context("spawn")
+
+
+def tearDownModule():
+    stop_resource_tracker()
 
 
 def _drain(q, expected):
