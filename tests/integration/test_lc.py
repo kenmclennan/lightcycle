@@ -1915,6 +1915,22 @@ class TestClaimArtifacts(unittest.TestCase):
             {name: "inputs.item" for name in values},
         )
 
+    def test_claim_carries_the_item_description_once(self):
+        brief = "the brief for this item"
+        rc, out, err = call(_file_compat, "specs/V.md", "--step", "build", "--workflow", "lightcycle/spec-driven")
+        self.assertEqual(rc, 0, err)
+        rc, _out, err = call(_cli_mod.cmd_set, out.strip(), "--description", brief)
+        self.assertEqual(rc, 0, err)
+        rc, out, err = call(_cli_mod.cmd_claim, "agent")
+        self.assertEqual(rc, 0, err)
+        t = json.loads(out)
+        self.assertEqual(list(_string_leaves(t)).count(brief), 1)
+        self.assertEqual(t["description"], brief)
+        self.assertEqual(t["inputs"]["context"]["description"], {"value_in": "description"})
+        rc, out, err = call(_cli_mod.cmd_show, t["id"])
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(json.loads(out)["inputs"]["context"]["description"], brief)
+
     def test_show_after_claim_still_carries_item_artifact_values(self):
         t, values = self._claim_with_three_item_artifacts()
         rc, out, err = call(_cli_mod.cmd_show, t["id"])
