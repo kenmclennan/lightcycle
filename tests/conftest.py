@@ -7,13 +7,26 @@ from pathlib import Path
 os.environ["TEXTUAL_ANIMATIONS"] = "none"
 
 import pytest
+import textual
 import textual._wait
 
 from lightcycle.adapters import upgrade as upgrade_adapter
 from tests.support import hermetic_env, process_leaks
 
-textual._wait.SLEEP_GRANULARITY = 0.002
-textual._wait.SLEEP_IDLE = 0.0001
+
+def _shorten_idle_wait(wait_module):
+    shortened = {"SLEEP_GRANULARITY": 0.002, "SLEEP_IDLE": 0.0001}
+    missing = [name for name in shortened if not hasattr(wait_module, name)]
+    if missing:
+        raise RuntimeError(
+            "textual %s has no textual._wait.%s, so the test session cannot shorten its idle wait"
+            % (textual.__version__, ", textual._wait.".join(missing))
+        )
+    for name, seconds in shortened.items():
+        setattr(wait_module, name, seconds)
+
+
+_shorten_idle_wait(textual._wait)
 
 upgrade_adapter._REMOTE_INIT_URL = (Path(__file__).parent / "support" / "remote_version.txt").as_uri()
 
