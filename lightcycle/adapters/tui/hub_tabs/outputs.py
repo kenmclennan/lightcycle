@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 from lightcycle.adapters.tui.design_system import (
     COLOURS,
     COLUMN_GRIDS,
@@ -21,6 +23,7 @@ from lightcycle.adapters.tui.hub_render import (
     output_row_cells,
 )
 from lightcycle.adapters.tui.hub_widgets import OutputsTable
+from lightcycle.adapters.tui.table_render_state import TableRenderState
 
 
 class OutputsTabMixin:
@@ -29,7 +32,7 @@ class OutputsTabMixin:
         if not self._last_outputs:
             return
         layout = self._outputs_layout(table, self._last_outputs)
-        if layout.floor != self._outputs_floor or layout.stacked != self._outputs_stacked or layout.stacked:
+        if layout.floor != self._outputs_floor or layout.stacked != self._outputs_render_state.stacked or layout.stacked:
             self._render_output_lines(self._last_outputs, initial=True)
             self._apply_tab_visibility()
             return
@@ -74,18 +77,14 @@ class OutputsTabMixin:
         self._has_outputs = bool(lines)
         table = self.query_one(OutputsTable)
         layout = self._outputs_layout(table, lines)
-        if (
-            tuple(lines) == self._last_outputs_shape
-            and not initial
-            and not self._outputs_needs_rebuild
-            and layout.stacked == self._outputs_stacked
-        ):
-            self._last_outputs_shape = tuple(lines)
+        current = TableRenderState(tuple(lines), layout.stacked)
+        if current.allows_cell_update(self._outputs_render_state, self._outputs_needs_rebuild, initial):
+            self._outputs_render_state = current
             self._update_output_cells(table, lines)
             return
 
         self._outputs_floor = bool(lines) and layout.floor
-        self._outputs_stacked = layout.stacked
+        self._outputs_render_state = replace(self._outputs_render_state, stacked=layout.stacked)
         if self._outputs_floor:
             self._outputs_needs_rebuild = True
             self.query_one("#outputs-floor", Static).update(
@@ -110,7 +109,7 @@ class OutputsTabMixin:
         for index, line in enumerate(lines):
             table.add_row(*output_row_cells(line, layout, row_budget), height=None, key=str(index))
 
-        self._last_outputs_shape = tuple(lines)
+        self._outputs_render_state = replace(self._outputs_render_state, shape=tuple(lines))
         if lines:
             if select_key is not None:
                 selected_index = next(

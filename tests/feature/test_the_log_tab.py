@@ -790,16 +790,23 @@ def _then_separator_still_shown(ctx):
 
 PAGING_FIRST = "paging-first-line"
 PAGING_LAST = "paging-last-line"
+PAGING_PAGE_BYTES = 8 * 1024
+
+
+@pytest.fixture
+def small_pages(monkeypatch):
+    from lightcycle.adapters.tui.hub_tabs import log
+
+    monkeypatch.setattr(log, "LOG_INITIAL_TAIL_BYTES", PAGING_PAGE_BYTES)
+    monkeypatch.setattr(log, "LOG_PAGE_BYTES", PAGING_PAGE_BYTES)
 
 
 def _paging_fixture(pages=5):
-    from lightcycle.adapters.tui.hub import LOG_PAGE_BYTES
-
     parts = [_assistant_text_event(PAGING_FIRST)]
     size = len(parts[0])
     index = 0
     filler = "f" * 200
-    while size < pages * LOG_PAGE_BYTES:
+    while size < pages * PAGING_PAGE_BYTES:
         line = _assistant_text_event("filler %06d %s" % (index, filler))
         parts.append(line)
         size += len(line)
@@ -854,12 +861,12 @@ def _scroll_to_top(ctx, bound=15):
 
 
 @given("a done step whose log is several times the page size")
-def _given_done_paging(ctx):
+def _given_done_paging(ctx, small_pages):
     _prepare(ctx, *_with_recording_fs(_done_step, _paging_fixture()))
 
 
 @given("a running step whose log is several times the page size")
-def _given_running_paging(ctx):
+def _given_running_paging(ctx, small_pages):
     _prepare(ctx, *_with_recording_fs(_running_step, _paging_fixture()))
 
 
@@ -881,10 +888,8 @@ def _then_first_shown(ctx):
 
 @then("no single read exceeded the page size plus one line")
 def _then_reads_bounded(ctx):
-    from lightcycle.adapters.tui.hub import LOG_PAGE_BYTES
-
     longest = max(len(line) for line in _paging_fixture().splitlines(keepends=True))
-    assert max(size for _kind, size in ctx["fs"].reads) <= LOG_PAGE_BYTES + longest
+    assert max(size for _kind, size in ctx["fs"].reads) <= PAGING_PAGE_BYTES + longest
 
 
 @then("the whole file was never read at once")
@@ -982,7 +987,7 @@ def test_paging_up_recovers_lines_the_retained_cap_dropped(ctx):
     assert "bulk line %05d" % 0 in _buffered_text(ctx)
 
 
-def test_paging_up_keeps_the_topmost_line_in_place(ctx):
+def test_paging_up_keeps_the_topmost_line_in_place(ctx, small_pages):
     _prepare(ctx, *_with_recording_fs(_done_step, _paging_fixture(pages=2)))
     _open(ctx)
     session = ctx["session"]

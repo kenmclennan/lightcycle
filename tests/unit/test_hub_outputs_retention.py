@@ -25,13 +25,13 @@ class TestHubOutputsShapeRetention(unittest.TestCase):
         self.addCleanup(session.close)
         screen = self._push_hub(session, item)
 
-        first_shape = screen._last_outputs_shape
+        first_shape = screen._outputs_render_state.shape
         self.assertIsNotNone(first_shape)
 
         session.run(screen.poll_refresh)
         session.pause()
 
-        second_shape = screen._last_outputs_shape
+        second_shape = screen._outputs_render_state.shape
         self.assertEqual(second_shape, first_shape)
         self.assertIsNot(second_shape, first_shape)
 

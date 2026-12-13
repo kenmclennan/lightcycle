@@ -109,35 +109,27 @@ Feature: The done screen
     When Enter is pressed
     Then its hub opens for the done item matching "widget"
 
-  Scenario Outline: Each shortcut for the done tab with the search box focused and rows present appears in the footer, in order
+  Scenario: The footer lists the shortcuts for the done tab with the search box focused and rows present, in order
     Given the done tab is shown with a closed item
     When / is pressed
-    And the shortcut at position <position> in the footer's shortcut line is read
-    Then its key is "<key>"
-    And its action is "<action>"
+    Then the footer's shortcut line lists, in order:
+      | key     | action     |
+      | ↑↓      | move       |
+      | enter   | apply      |
+      | esc/tab | back       |
+      | [/]     | switch tab |
+      | q       | quit       |
 
-    Examples:
-      | position | key     | action     |
-      | 1        | ↑↓      | move       |
-      | 2        | enter   | apply      |
-      | 3        | esc/tab | back       |
-      | 4        | [/]     | switch tab |
-      | 5        | q       | quit       |
-
-  Scenario Outline: Each shortcut for the done tab with the search box focused and zero filtered rows appears in the footer, in order
+  Scenario: The footer lists the shortcuts for the done tab with the search box focused and zero filtered rows, in order
     Given the done tab is shown with a closed item
     When / is pressed
     And "nonexistent" is typed into the done search box
-    And the shortcut at position <position> in the footer's shortcut line is read
-    Then its key is "<key>"
-    And its action is "<action>"
-
-    Examples:
-      | position | key     | action     |
-      | 1        | enter   | apply      |
-      | 2        | esc/tab | back       |
-      | 3        | [/]     | switch tab |
-      | 4        | q       | quit       |
+    Then the footer's shortcut line lists, in order:
+      | key     | action     |
+      | enter   | apply      |
+      | esc/tab | back       |
+      | [/]     | switch tab |
+      | q       | quit       |
 
   Scenario: The focused-search shortcut strip is actually painted in the footer
     Given the done tab is shown with a closed item

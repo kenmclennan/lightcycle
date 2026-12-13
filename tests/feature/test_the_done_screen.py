@@ -294,12 +294,6 @@ def _press_right(ctx):
     ctx["session"].press("right")
 
 
-@when(parsers.parse("the shortcut at position {position:d} in the footer's shortcut line is read"))
-def _read_shortcut(ctx, position):
-    shortcut_bar = ctx["session"].app.query_one(ShortcutBar)
-    ctx["shortcut"] = shortcut_bar.shortcuts[position - 1]
-
-
 @then("the closed item is listed as a row")
 def _closed_item_listed(ctx):
     table = ctx["session"].app.query_one(DoneTable)
@@ -488,14 +482,10 @@ def _only_done_row_matching_still_shown(ctx, needle):
     assert needle.lower() in text.lower()
 
 
-@then(parsers.parse('its key is "{key}"'))
-def _shortcut_key(ctx, key):
-    assert ctx["shortcut"][0] == key
-
-
-@then(parsers.parse('its action is "{action}"'))
-def _shortcut_action(ctx, action):
-    assert ctx["shortcut"][1] == action
+@then("the footer's shortcut line lists, in order:")
+def _footer_lists_shortcuts(ctx, datatable):
+    shortcut_bar = ctx["session"].app.query_one(ShortcutBar)
+    assert [[key, action] for key, action in shortcut_bar.shortcuts] == datatable[1:]
 
 
 @then("the footer's composited frame shows each search-focused shortcut, in order")

@@ -173,6 +173,7 @@ from lightcycle.adapters.tui.hub_widgets import (
     OutputsTable,
     pane_text_width,
 )
+from lightcycle.adapters.tui.table_render_state import TableRenderState
 from lightcycle.adapters.tui.artifact_viewer import (
     ArtifactListTable,
     ArtifactTextBody,
@@ -465,12 +466,11 @@ class NodeHubScreen(HubScreenMarker, LogTabMixin, HierarchyTabMixin, OutputsTabM
         ).execute(ResolveStepFocusInput(step=node_id)).focus
         self._tab_order = _tab_order(node)
         self._active_tab = self._forced_initial_tab or landing_tab(self._focus)
-        self._last_hierarchy_shape = None
+        self._hierarchy_render_state = TableRenderState()
         self._pool_running = False
         self._last_rows = []
         self._last_multi_pass = False
         self._hierarchy_floor = False
-        self._hierarchy_stacked = False
         self._hierarchy_needs_rebuild = False
         self._hierarchy_layout_cache = None
         self._hierarchy_row_budget_cache = None
@@ -496,20 +496,18 @@ class NodeHubScreen(HubScreenMarker, LogTabMixin, HierarchyTabMixin, OutputsTabM
         self._log_cursor_active = False
         self._log_cursor_text = None
         self._log_cursor_row_count = 0
-        self._last_outputs_shape = None
+        self._outputs_render_state = TableRenderState()
         self._output_rows = []
         self._expanded_outputs = set()
         self._last_outputs = []
         self._has_outputs = False
         self._outputs_floor = False
-        self._outputs_stacked = False
         self._outputs_needs_rebuild = False
-        self._last_detail_shape = None
+        self._detail_render_state = TableRenderState()
         self._last_detail_fields = []
         self._last_detail_labels = {}
         self._last_detail_links = set()
         self._detail_floor = False
-        self._detail_stacked = False
         self._detail_needs_rebuild = False
         self._detail_empty = False
         self._detail_park = None
