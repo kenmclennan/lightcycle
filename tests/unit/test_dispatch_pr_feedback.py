@@ -936,6 +936,62 @@ class TestMonitorPrsConflict(unittest.TestCase):
         self.assertEqual(len(spawned), 1)
         self.assertEqual(spawned[0].item, item)
 
+    def _quad(self, comments=()):
+        url = "https://github.com/x/y/pull/61"
+        store = FakeStore()
+        item = store.create_item("quad feature", "a description")
+        plant_pr(store, item, url)
+        step = store.create_step(stage="watch-pr", role="agent", item=item)
+        gh = FakeGitHub(conflicted_prs={url}, push_time=1000.0, timed_comments=list(comments))
+        flow = _FlowAdapter(_READY_MERGE_QUAD_FLOW)
+        complete = CompleteStepUseCase(store, flow, worktrees=NoopWorktrees(), config=None)
+        uc = DispatchPrFeedbackUseCase(store, gh, flow, complete, **_TRUST)
+        return store, item, step, uc
+
+    def _mention(self):
+        return (1500.0, Comment(
+            author="reviewer", body="@lc fix it", is_top_level=True, id="c1", created_at=1500.0))
+
+    def _feedback_steps(self, store):
+        return [
+            t for t in store.all_nodes()
+            if t.type == "step" and t.stage == "handle-feedback" and t.state != State.DONE
+        ]
+
+    def test_conflict_waits_while_the_gates_feedback_step_is_open(self):
+        store, item, step, uc = self._quad([self._mention()])
+        uc.execute()
+
+        result = uc.execute()
+
+        self.assertEqual(result.conflicted, [])
+        self.assertNotEqual(store.get_node(step).state, "done")
+        self.assertEqual(len(self._feedback_steps(store)), 1)
+
+    def test_conflict_fires_once_the_feedback_step_closes(self):
+        store, item, step, uc = self._quad([self._mention()])
+        uc.execute()
+        uc.execute()
+        (feedback,) = self._feedback_steps(store)
+        store.complete_node(feedback.id, "done")
+
+        result = uc.execute()
+
+        self.assertEqual(result.conflicted, [item])
+        self.assertEqual(store.get_node(step).outcome, "conflicted")
+
+    def test_a_feedback_step_watching_another_gate_does_not_defer(self):
+        store, item, step, uc = self._quad()
+        old_gate = store.create_step(stage="watch-pr", role="agent", item=item)
+        store.complete_node(old_gate, "changes")
+        other = store.create_step(stage="handle-feedback", role="agent", item=item)
+        store.set_watched_step(other, old_gate)
+
+        result = uc.execute()
+
+        self.assertEqual(result.conflicted, [item])
+        self.assertEqual(store.get_node(step).outcome, "conflicted")
+
     def test_no_cap_declared_never_escalates(self):
         url = "https://github.com/x/y/pull/58"
         no_cap_flow = flow_from_metas({

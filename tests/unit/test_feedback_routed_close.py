@@ -1,6 +1,6 @@
 import unittest
 
-from lightcycle.application.errors import UseCaseError
+from lightcycle.application.errors import RouteUnavailable, UseCaseError
 from lightcycle.application.flow import CompleteInput, CompleteStepUseCase
 from lightcycle.application.services.flow import FlowService
 from lightcycle.domain.work import State
@@ -120,8 +120,14 @@ class TestRoutedClose(unittest.TestCase):
             close(store, fb, "rework", "fix the thing")
 
         self.assertIn(gate, str(caught.exception))
-        self.assertIn("done", str(caught.exception))
-        self.assertEqual(store.get_node(fb).state, State.RUNNING)
+        self.assertIn("parked", str(caught.exception))
+        parked = store.get_node(fb)
+        self.assertEqual(parked.state, State.WAITING)
+        self.assertEqual(parked.role, "human")
+        self.assertIn("fix the thing", parked.park.reason)
+        self.assertIn(gate, parked.park.reason)
+        self.assertIn("merged", parked.park.reason)
+        self.assertEqual(steps_at(store, "rework-stage"), [])
 
     def test_no_watched_step_refuses_rework_close(self):
         store, item, gate, fb = world(watched=False)
@@ -129,9 +135,37 @@ class TestRoutedClose(unittest.TestCase):
         with self.assertRaises(UseCaseError):
             close(store, fb, "rework", "fix the thing")
 
-        self.assertEqual(store.get_node(fb).state, State.RUNNING)
+        parked = store.get_node(fb)
+        self.assertEqual(parked.state, State.WAITING)
+        self.assertEqual(parked.role, "human")
+        self.assertIn("fix the thing", parked.park.reason)
         self.assertEqual(store.get_node(gate).state, State.WAITING)
         self.assertEqual(outcome_notes(store, fb), [])
+
+    def test_a_parked_unrouted_step_closes_done(self):
+        store, item, gate, fb = world()
+        store.complete_step_atomic(gate, "merged", None, None)
+        with self.assertRaises(RouteUnavailable):
+            close(store, fb, "rework", "fix the thing")
+
+        close(store, fb, "done", "already fixed")
+
+        self.assertEqual(store.get_node(fb).state, State.DONE)
+        self.assertEqual(store.get_node(gate).outcome, "merged")
+
+    def test_a_second_rework_close_does_not_park_again(self):
+        store, item, gate, fb = world()
+        store.complete_step_atomic(gate, "merged", None, None)
+
+        for _ in range(2):
+            with self.assertRaises(RouteUnavailable):
+                close(store, fb, "rework", "fix the thing")
+
+        blocked = [
+            line for line in store.get_node(fb).notes.splitlines()
+            if line.startswith("BLOCKED:")
+        ]
+        self.assertEqual(len(blocked), 1)
 
 
 if __name__ == "__main__":

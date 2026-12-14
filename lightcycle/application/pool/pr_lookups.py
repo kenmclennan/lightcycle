@@ -52,6 +52,7 @@ def active_step_in_phase(store, flow_service, item_id, phase):
         if (
             child.type == "step"
             and child.state != State.DONE
+            and not child.watched_step
             and flow_service.phase_for(child) == phase
         ):
             return child

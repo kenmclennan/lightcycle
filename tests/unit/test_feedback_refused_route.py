@@ -113,9 +113,21 @@ class TestRefusedRouteLatch(_Base):
         self.assertEqual(self.latch.outcome_of(self.fb), "rework")
         self.assert_both_unchanged()
 
-    def test_record_is_ignored_once_the_gate_is_done(self):
+    def test_a_standing_record_still_refuses_done_once_the_gate_is_done(self):
         self._refuse_over_cap()
         self.store.complete_step_atomic(self.gate, "merged", None, None)
+
+        rc, _out, err = _call(cli.cmd_done, self.fb, "done", "--note", OK_NOTE)
+
+        self.assertEqual(rc, 1)
+        self.assertNotIn("waiting with nothing", err)
+        self.assertEqual(self.store.get_node(self.fb).state, State.RUNNING)
+
+        rc, _out, err = _call(cli.cmd_done, self.fb, "rework", "--note", OK_NOTE)
+
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.store.get_node(self.fb).state, State.WAITING)
+        self.assertIsNone(self.latch.outcome_of(self.fb))
 
         rc, _out, err = _call(cli.cmd_done, self.fb, "done", "--note", OK_NOTE)
 

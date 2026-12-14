@@ -1662,6 +1662,21 @@ class TestMonitorPrsMergedAwayFromTheGate(unittest.TestCase):
                 self.assertEqual(self._active(store, item), ["cleanup"])
                 self.assertEqual(store.get_run(store.runs_of(item)[0].id).state, RunState.MERGED)
 
+    def test_merge_routing_leaves_an_open_feedback_step_alone(self):
+        store, item, step, uc = self._rig(_CODE_PHASE, "write-code")
+        gate = next(s for s in store.children(item) if s.stage == "code-await-merge")
+        store.complete_node(gate.id, "changes")
+        store.delete(step)
+        watching = store.create_step(stage="review-code", role="agent", item=item)
+        store.set_watched_step(watching, gate.id)
+        coder = store.create_step(stage="write-code", role="agent", item=item)
+
+        result = uc.execute()
+
+        self.assertEqual(result.merged, [item])
+        self.assertEqual(store.get_node(coder).outcome, "merged")
+        self.assertNotEqual(store.get_node(watching).state, State.DONE)
+
     def test_a_parked_review_code_step_is_routed_and_its_park_cleared(self):
         store, item, step, uc = self._rig(_CODE_PHASE, "review-code")
         store.update_metadata(

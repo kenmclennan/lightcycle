@@ -124,12 +124,12 @@ class CompleteStepUseCase:
         if refused is None or refused == input.outcome:
             return
         watched = self._store.find_node(t.watched_step) if t.watched_step else None
-        if watched is None or watched.state == State.DONE:
+        if watched is None:
             return
         raise UseCaseError(
             "%s has a refused %s close standing: retry lc done %s %s with a shorter note, "
-            "or park the step with lc set %s --state waiting; closing it %s would leave %s "
-            "waiting with nothing working on it."
+            "or park the step with lc set %s --state waiting; closing it %s would drop the "
+            "request made to %s."
             % (t.id, refused, t.id, refused, t.id, input.outcome, t.watched_step)
         )
 
@@ -278,17 +278,14 @@ class CompleteStepUseCase:
     def _complete_routed(self, t, input: CompleteInput, name, route) -> CompleteResponse:
         watched_id, watched_outcome = route
         if watched_id is None:
-            raise RouteUnavailable(
-                "%s watches no gate, so there is nothing to route %s to; close it done instead."
-                % (t.id, input.outcome)
-            )
+            self._refuse_unroutable(t, input, "%s watches no gate" % t.id)
         watched = self._store.find_node(watched_id)
-        if watched is None or watched.state == State.DONE:
-            raise RouteUnavailable(
-                "%s is already done (outcome %s), so there is nothing to route %s to; "
-                "close %s done instead."
-                % (watched_id, getattr(watched, "outcome", None), input.outcome, t.id)
-            )
+        if watched is None:
+            self._refuse_unroutable(t, input, "gate %s no longer exists" % watched_id)
+        if watched.state == State.DONE:
+            self._refuse_unroutable(
+                t, input,
+                "gate %s is already done (outcome %s)" % (watched_id, watched.outcome))
         with self._store.transaction():
             routed = self.execute(
                 CompleteInput(step=watched_id, outcome=watched_outcome, note=input.note))
@@ -300,6 +297,26 @@ class CompleteStepUseCase:
             response = self._complete_unrouted(t, input, name)
             self._refused_route.clear(t.id)
         return response
+
+    def _refuse_unroutable(self, t, input: CompleteInput, why):
+        with self._store.transaction():
+            if t.state != State.WAITING:
+                ParkStepUseCase(self._store).execute(ParkInput(
+                    step=t.id,
+                    observation="%s, so the %s close was not routed. Close note: %s"
+                    % (why, input.outcome, input.note or "none"),
+                    decision=(
+                        "check whether a later step already made the change, then run "
+                        "lc done %s done. If the change is still wanted, post it again as a "
+                        "new comment on the item's open PR; if no PR is open or coming, file "
+                        "a fix item with --caused-by %s" % (t.id, t.item)
+                    ),
+                ))
+            self._refused_route.clear(t.id)
+        raise RouteUnavailable(
+            "%s, so nothing was routed for %s. %s is parked for a person; do nothing more "
+            "with it." % (why, input.outcome, t.id)
+        )
 
     def _complete_unrouted(self, t, input: CompleteInput, name) -> CompleteResponse:
         via = input.via_stage
