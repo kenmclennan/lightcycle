@@ -284,7 +284,7 @@ class FakeStore(StorePort):
         resolved_kind = kind if kind is not None else self.default_kind_for(atype)
         self._artifact_seq += 1
         entry = {"type": atype, "value": value, "kind": resolved_kind, "seq": self._artifact_seq}
-        if label:
+        if label is not None:
             entry["label"] = label
         if internal:
             entry["internal"] = internal
@@ -305,7 +305,7 @@ class FakeStore(StorePort):
         resolved_kind = kind if kind is not None else self.default_kind_for(atype)
         self._artifact_seq += 1
         entry = {"type": atype, "value": value, "kind": resolved_kind, "seq": self._artifact_seq}
-        if label:
+        if label is not None:
             entry["label"] = label
         if internal:
             entry["internal"] = internal
