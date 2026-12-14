@@ -23,7 +23,7 @@ from lightcycle.domain.guidance.budget import overflows
 from lightcycle.domain.guidance.guidance import ENTRY, classify
 from lightcycle.domain.pool import HEALTH_IMAGE_STATES, phase_failure_readings, phase_failure_text, png_size
 from lightcycle.domain.guidance.conventions import (
-    CONVENTIONS_VERSION, SKIPPED_NAMES, MovedToChain, check_entries,
+    CONVENTIONS_VERSION, SKIPPED_NAMES, check_entries,
 )
 from lightcycle.config_callouts import callout_problems
 from lightcycle.frontmatter import split_frontmatter
@@ -639,21 +639,21 @@ class DoctorUseCase:
             rel[: -len(".md")] for rel in library.files(root)
             if rel.endswith(".md") and rel.rsplit("/", 1)[-1] not in SKIPPED_NAMES
         }
-        failing = [
-            path for path in paths
+        checked = {
+            path: check_entries("final", [path], [], pages, entry_ids, read_head, lambda p: None)
+            for path in paths
             if path.rsplit("/", 1)[-1] not in SKIPPED_NAMES
-            and check_entries("final", [path], [], pages, entry_ids, read_head, lambda p: None)
-        ]
+        }
+        failing = [path for path, reasons in checked.items() if reasons]
         if not failing:
             return []
         named = ", ".join(failing[:5])
         if len(failing) > 5:
             named += " and %d more" % (len(failing) - 5)
-        repoints = MovedToChain.retired_target_failures(failing, entry_ids, read_head)
+        summary = "%d guidance entries fail the current conventions: %s" % (len(failing), named)
         return [Problem(
             "guidance",
-            "; ".join(
-                ["%d guidance entries fail the current conventions: %s" % (len(failing), named)] + repoints),
+            "; ".join([summary] + [reason for path in failing for reason in checked[path]]),
             kind="guidance-entries-nonconforming",
             fix="file a `guidance-entry` item to fix them",
         )]
