@@ -53,6 +53,7 @@ class TestDeclaredSurfaceCoversWhatTheEngineEmits(unittest.TestCase):
             view=view, surface=node_read_surface(s, flow, view, ItemOutputs(s, flow)), workspace="w", branch="b",
             spec_path="p", description="d", repo_path="r", config={"k": "v"},
             workflow_config={"k": "v"},
+            rebase_retried=[],
         )
         return keys | set(claim.as_dict())
 
@@ -62,5 +63,5 @@ class TestDeclaredSurfaceCoversWhatTheEngineEmits(unittest.TestCase):
     def test_the_guidance_keys_are_declared(self):
         self.assertLessEqual({"guidance_delivered", "guidance_skipped"}, json_surface())
 
-    def test_the_declared_extra_keys_are_the_scraped_twenty_seven_and_the_guidance_pair(self):
-        self.assertEqual(len(READ_SURFACE_EXTRA_KEYS), 30)
+    def test_the_declared_extra_keys_are_the_scraped_twenty_seven_the_guidance_pair_and_rebase_retried(self):
+        self.assertEqual(len(READ_SURFACE_EXTRA_KEYS), 31)
