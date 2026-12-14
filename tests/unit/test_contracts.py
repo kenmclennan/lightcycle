@@ -598,6 +598,34 @@ class TestDispositionProblems(unittest.TestCase):
         self.assertEqual(a.as_dict()["disposition_problems"], a.disposition_problems())
 
 
+class TestDispositionValueProblems(unittest.TestCase):
+    def test_an_unknown_value_is_a_problem_naming_the_outcome_and_value(self):
+        a = contracts({"gate": {"step": "gate"}}, disposition={"abandoned": "dropped"})
+        self.assertEqual(a.disposition_value_problems(), [(
+            "abandoned",
+            "disposition 'dropped' is not one of: completed, abandoned")])
+        self.assertFalse(a.ok())
+
+    def test_both_known_values_are_not_a_problem(self):
+        a = contracts(
+            {"gate": {"step": "gate"}},
+            disposition={"merged": "completed", "abandoned": "abandoned"})
+        self.assertEqual(a.disposition_value_problems(), [])
+        self.assertTrue(a.ok())
+
+    def test_every_unknown_entry_is_listed_in_outcome_order(self):
+        a = contracts(
+            {"gate": {"step": "gate"}}, disposition={"z": "done", "a": "aborted"})
+        self.assertEqual(
+            [outcome for outcome, _message in a.disposition_value_problems()], ["a", "z"])
+
+    def test_as_dict_carries_the_problems(self):
+        a = contracts({"gate": {"step": "gate"}}, disposition={"abandoned": "dropped"})
+        self.assertTrue(a.disposition_value_problems())
+        self.assertEqual(
+            a.as_dict()["disposition_value_problems"], a.disposition_value_problems())
+
+
 class TestDisplayContracts(unittest.TestCase):
     def test_display_for_destination_only_fileless_target_is_not_unknown(self):
         text = (
