@@ -11,9 +11,11 @@ from pathlib import Path
 from lightcycle import cli
 from lightcycle.adapters.fsio import FsAdapter
 from lightcycle.adapters.workflow_bundle import WorkflowBundleAdapter
+from lightcycle.application.workflows.check_dir import DIR_ORIGIN, DIR_SHA, DirWorkflowSource
 from lightcycle.domain.work import worker_permitted
 from lightcycle.render import worker_refusal_message
 from lightcycle.domain.workflows.contract import ENGINE_CONTRACT
+from lightcycle.domain.workflows.identity import format_pin
 from tests.support.fake_store import FakeStore
 from tests.support.script_bundle import write_script_bundle
 
@@ -160,6 +162,73 @@ class TestDispositionChecks(unittest.TestCase):
         self.assertEqual(
             [stage for stage, _message in json.loads(out)["disposition_problems"]],
             ["code-await-merge", "spec-await-merge"])
+
+
+class TestPinnedCheckNamesEveryProblem(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.root = _bundle(self.tmp)
+        container = _Container()
+        container.workflow_source = DirWorkflowSource(self.root)
+        cli.set_container(container)
+        self.pin = format_pin(DIR_ORIGIN, "spec-driven", DIR_SHA)
+
+    def _edit(self, relative, old, new):
+        path = os.path.join(self.root, relative)
+        with open(path) as f:
+            text = f.read()
+        self.assertIn(old, text)
+        with open(path, "w") as f:
+            f.write(text.replace(old, new, 1))
+
+    def _add_hook(self, line):
+        self._edit("workflows/spec-driven.md", "hooks:\n", "hooks:\n  %s\n" % line)
+
+    def _assert_named(self, prefix, key):
+        rc, out, err = run_check(self.pin)
+        self.assertEqual(rc, 1, err)
+        self.assertIn("FAILED", out)
+        self.assertTrue(any(x.startswith(prefix) for x in err.splitlines()), err)
+        rc, out, _err = run_check(self.pin, "--json")
+        self.assertEqual(rc, 1)
+        self.assertTrue(json.loads(out)[key], out)
+
+    def test_a_presents_problem_is_named(self):
+        self._edit("steps/write-code.md", "---\n", "---\npresents: pr\n")
+        self._assert_named(
+            "step 'write-code': presents is only for human steps", "presents_problems")
+
+    def test_a_detail_problem_is_named(self):
+        self._edit("steps/write-code.md", "---\n", "---\ndetail: [nonsense]\n")
+        self._assert_named(
+            "step 'write-code': detail 'nonsense' is not a known name", "detail_problems")
+
+    def test_a_principal_output_problem_is_named_for_its_step(self):
+        self._edit("steps/write-code.md", "---\n", "---\nprincipal-output: NOT_VALID\n")
+        self._assert_named(
+            "step 'write-code': principal-output 'NOT_VALID' must match",
+            "principal_output_problems")
+
+    def test_a_principal_output_problem_of_a_phase_is_named_without_a_step(self):
+        self._edit(
+            "workflows/spec-driven.md", "hooks:\n",
+            "phase:\n  write-code  code\n  code-open-pr  code\n\nhooks:\n")
+        rc, _out, err = run_check(self.pin)
+        self.assertEqual(rc, 1)
+        self.assertTrue(
+            any(x.startswith("phase 'code' carries a PR") for x in err.splitlines()), err)
+
+    def test_a_feedback_route_problem_is_named(self):
+        self._add_hook("pr_feedback_route  write-code  nope  changes")
+        self._assert_named(
+            "step 'write-code': pr_feedback_route 'nope': ", "feedback_route_problems")
+
+    def test_a_malformed_hook_is_named(self):
+        self._add_hook("pr_feedback_route  write-code")
+        self._assert_named(
+            "step 'write-code': pr_feedback_route has 1 token(s), needs at least",
+            "malformed_hook_occurrences")
 
 
 class TestWorkflowCheckDir(unittest.TestCase):
