@@ -3642,6 +3642,17 @@ class TestNodeDTOReadSurface(unittest.TestCase):
         self.assertEqual(shown["blocked_by"], [])
         self.assertEqual(shown["deps"], 0)
 
+    def test_show_lists_an_items_steps(self):
+        item = self.store.create_item("an item", "a description")
+        tid = self.store.create_step(stage="build", role="agent", item=item)
+        self.store.complete_node(tid, "done")
+        rc, out, err = call(_cli_mod.cmd_show, item)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(
+            json.loads(out)["steps"],
+            [{"id": tid, "stage": "build", "state": "done", "outcome": "done"}],
+        )
+
     def test_show_surfaces_the_steps_api_call_count(self):
         tid = self._make_task()
         rc, out, err = call(_cli_mod.cmd_show, tid)

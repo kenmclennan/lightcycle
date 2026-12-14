@@ -67,6 +67,38 @@ class TestShowNode(unittest.TestCase):
         self.assertIn("item_artifacts", resp.as_dict())
 
 
+class TestShowNodeSteps(unittest.TestCase):
+    def _shown(self, s, node):
+        return ShowNodeUseCase(s, _empty_flow(s)).execute(ShowNodeInput(step=node)).as_dict()
+
+    def test_an_item_lists_every_step_with_id_stage_state_and_outcome(self):
+        s = FakeStore()
+        item = s.create_item("st", "a description")
+        closed = s.create_step(stage="spec-writer", role="agent", item=item)
+        s.complete_node(closed, "done")
+        queued = s.create_step(stage="write-code", role="agent", item=item)
+        other = s.create_item("other", "a description")
+        s.create_step(stage="build", role="agent", item=other)
+
+        self.assertEqual(self._shown(s, item)["steps"], [
+            {"id": closed, "stage": "spec-writer", "state": "done", "outcome": "done"},
+            {"id": queued, "stage": "write-code", "state": "queued", "outcome": None},
+        ])
+
+    def test_an_item_with_no_steps_lists_an_empty_list(self):
+        s = FakeStore()
+        item = s.create_item("st", "a description")
+
+        self.assertEqual(self._shown(s, item)["steps"], [])
+
+    def test_a_step_carries_no_steps_key(self):
+        s = FakeStore()
+        item = s.create_item("st", "a description")
+        step = s.create_step(stage="build", role="agent", item=item)
+
+        self.assertNotIn("steps", self._shown(s, step))
+
+
 class TestShowNodeValidOutcomes(unittest.TestCase):
     def _valid(self, s, flow, sid):
         resp = ShowNodeUseCase(s, flow).execute(ShowNodeInput(step=sid))

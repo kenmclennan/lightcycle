@@ -43,6 +43,10 @@ def node_read_surface(store, flow, view, outputs):
                 out[field] = [i for i in artifacts[artifact_type].split("\n") if i]
     if step.type == "item":
         out["outputs"] = {"artifacts": outputs.for_item(step.id).entry_dicts()}
+        out["steps"] = [
+            {"id": s.id, "stage": s.stage, "state": s.state, "outcome": s.outcome}
+            for s in store.children(step.id)
+        ]
     out["workflow"] = store.item_workflow(item_id)
     out["passes"] = [p.as_dict() for p in store.passes_of(item_id)]
     out["runs"] = [r.as_dict() for r in store.runs_of(item_id)]
