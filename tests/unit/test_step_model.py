@@ -205,6 +205,36 @@ class TestInputs(unittest.TestCase):
             sorted(r["type"] for r in surface["records"]), ["checks-run", "reflection"])
 
 
+def _claim_after_a_newer_version():
+    rig = Rig()
+    build = rig.first_step()
+    review = rig.close_build(build)
+    rework = rig.first_step()
+    rig.store.add_artifact(rework, "X", "v2")
+    return rig, build, review, rig.claim().as_dict()
+
+
+def _x(inputs):
+    return [e for e in inputs["item"] if e["name"] == "X"][0]
+
+
+class TestClaimHistory(unittest.TestCase):
+    def test_a_claim_names_each_older_version_without_its_value(self):
+        _, build, review, claimed = _claim_after_a_newer_version()
+        self.assertEqual(claimed["id"], review)
+        x = _x(claimed["inputs"])
+        self.assertEqual(x["value"], "v2")
+        self.assertEqual(len(x["history"]), 1)
+        self.assertEqual(
+            sorted(x["history"][0]), ["at", "kind", "label", "name", "pass", "step"])
+        self.assertEqual(x["history"][0]["step"], build)
+
+    def test_show_after_a_claim_still_carries_older_values(self):
+        rig, _, review, _ = _claim_after_a_newer_version()
+        x = _x(rig.show(review)["inputs"])
+        self.assertEqual([h["value"] for h in x["history"]], ["v1"])
+
+
 class TestDetail(unittest.TestCase):
     def test_a_declared_detail_returns_exactly_those_entries(self):
         rig = Rig()
