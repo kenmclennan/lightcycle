@@ -19,6 +19,7 @@ from lightcycle.application.services.flow import FlowService
 from lightcycle.application.work.item_outputs import ItemOutputs
 from lightcycle.application.work.node_read_surface import node_read_surface
 from lightcycle.application.work.project_of import short_project_label
+from lightcycle.application.work.step_inputs import StepInputs
 from lightcycle.domain.pool.worker import Worker
 from tests.support.fake_fs import FakeFs, graph_text_from_metas
 from tests.support.fake_store import FakeStore
@@ -97,6 +98,30 @@ class TestShowNodeSteps(unittest.TestCase):
         step = s.create_step(stage="build", role="agent", item=item)
 
         self.assertNotIn("steps", self._shown(s, step))
+
+    def test_an_item_carries_no_item_artifacts_key(self):
+        s = FakeStore()
+        item = s.create_item("st", "a description")
+        s.update_metadata(item, {"artifacts": [{"type": "spec", "value": "specs/X.md"}]})
+
+        shown = self._shown(s, item)
+
+        self.assertEqual([a["value"] for a in shown["artifacts"]], ["specs/X.md"])
+        self.assertNotIn("item_artifacts", shown)
+
+    def test_a_step_lists_an_artifact_attached_after_its_claim_in_item_artifacts_only(self):
+        s = FakeStore()
+        flow = _empty_flow(s)
+        item = s.create_item("st", "a description")
+        step = s.create_step(stage="build", role="agent", item=item)
+        StepInputs(s, flow, ItemOutputs(s, flow)).freeze(s.get_node(step))
+        s.update_metadata(item, {"artifacts": [{"type": "spec-amendment", "value": "amended"}]})
+
+        shown = self._shown(s, step)
+
+        self.assertEqual([a["value"] for a in shown["item_artifacts"]], ["amended"])
+        self.assertEqual(shown["inputs"]["item"], [])
+        self.assertEqual(shown["outputs"]["artifacts"], [])
 
 
 class TestShowNodeValidOutcomes(unittest.TestCase):

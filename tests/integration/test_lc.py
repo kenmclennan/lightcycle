@@ -1648,7 +1648,8 @@ class TestModelV2(unittest.TestCase):
         v = json.loads(out)
         self.assertIn("description", v)
         self.assertIsNone(v.get("item"))
-        self.assertEqual([a["value"] for a in v["item_artifacts"]], ["specs/X.md"])
+        self.assertEqual([a["value"] for a in v["artifacts"]], ["specs/X.md"])
+        self.assertNotIn("item_artifacts", v)
 
 
 class TestItemBacklogLink(unittest.TestCase):
