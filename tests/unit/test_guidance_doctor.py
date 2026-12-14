@@ -137,6 +137,15 @@ class TestDoctorNonconformingEntries(unittest.TestCase):
         self.assertNotIn("fine.md", found[0].message)
         self.assertIn("guidance-entry", found[0].fix)
 
+    def test_each_failing_entry_carries_what_it_breaks_after_the_names(self):
+        files = self._files(**{"lacks-purpose.md": _NO_PURPOSE, "lacks-why.md": _NO_WHY})
+        (found,) = _of_kind(files, "guidance-entries-nonconforming")
+        self.assertEqual(
+            found.message,
+            "2 guidance entries fail the current conventions: lacks-purpose.md, lacks-why.md; "
+            "lacks-purpose.md: missing or empty front-matter field 'purpose'; "
+            "lacks-why.md: missing or empty front-matter field 'why'")
+
     def test_unregistered_project_value_is_not_counted(self):
         entry = _entry().replace(b"applies-to:\n", b"applies-to:\n  projects: [ghost/repo]\n")
         self.assertIn(b"ghost/repo", entry)
@@ -154,12 +163,14 @@ class TestDoctorNonconformingEntries(unittest.TestCase):
             "guidance-entries-nonconforming")
         self.assertIn("3 guidance entries", found[0].message)
 
-    def test_more_than_five_names_five_and_the_rest(self):
+    def test_more_than_five_names_five_and_the_rest_but_gives_every_reason(self):
         files = self._files(**{"e%d.md" % i: _NO_WHY for i in range(7)})
         (found,) = _of_kind(files, "guidance-entries-nonconforming")
         self.assertIn("7 guidance entries", found.message)
         self.assertIn("e4.md and 2 more", found.message)
-        self.assertNotIn("e5.md", found.message)
+        self.assertNotIn("e5.md,", found.message)
+        for i in range(7):
+            self.assertIn("e%d.md: missing or empty front-matter field 'why'" % i, found.message)
 
     def test_a_chained_stub_is_reported_with_where_to_repoint(self):
         files = self._files(**{
@@ -168,7 +179,8 @@ class TestDoctorNonconformingEntries(unittest.TestCase):
         (found,) = _of_kind(files, "guidance-entries-nonconforming")
         self.assertIn("2 guidance entries", found.message)
         self.assertTrue(found.message.endswith(
-            "a.md, d.md; a.md: moved-to 'b' names a deprecated entry - repoint it to the live entry 'c'"),
+            "a.md, d.md; a.md: moved-to 'b' names a deprecated entry - repoint it to the live entry 'c'; "
+            "d.md: missing or empty front-matter field 'why'"),
             found.message)
 
     def test_a_concept_page_never_counts(self):
