@@ -47,7 +47,8 @@ from lightcycle.commands.context import container, flow as _flow
 
 def cmd_show(argv):
     a = build_parser(COMMANDS["show"]).parse_args(argv)
-    resp = ShowNodeUseCase(container().store, _flow()).execute(ShowNodeInput(step=a.id))
+    resp = ShowNodeUseCase(container().store, container().reading_flow_service()).execute(
+        ShowNodeInput(step=a.id))
     print(json.dumps(resp.as_dict(), indent=2))
     return 0
 

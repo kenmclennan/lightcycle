@@ -53,7 +53,7 @@ class ItemOutputs:
         stamps = self._store.step_stamps(item_id)
         if not stamps:
             return {}
-        workflow = self._store.item_workflow(item_id)
+        workflow = self._flow.workflow_for(self._store.item_fields(item_id))
         return {
             s.id: StepFacts(
                 id=s.id, pass_id=s.pass_id, declared=self._declared(workflow, s.stage), at=s.at,

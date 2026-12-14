@@ -57,12 +57,16 @@ def node_read_surface(store, flow, view, outputs):
     out["workflow_resolved"] = None
     out["workflow_source"] = source
     out["workflow_error"] = None
+    out["workflow_fallback"] = None
     if selector is not None:
         try:
             pin = flow.resolve_selection(selector)
             flow.load_graph(pin)
         except ValueError as e:
             out["workflow_error"] = str(e)
+            readable = flow.workflow_for(step)
+            if readable != selector:
+                out["workflow_fallback"] = readable
         else:
             out["workflow_resolved"] = pin
     if step.type == "step":
@@ -76,7 +80,7 @@ def node_read_surface(store, flow, view, outputs):
         else:
             out["valid_outcomes"] = []
             out["routes"] = {}
-    if out["workflow_resolved"]:
+    if out["workflow_resolved"] or out["workflow_fallback"]:
         phase = flow.phase_for(step)
         if phase:
             out["phase"] = phase

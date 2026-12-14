@@ -462,7 +462,7 @@ class NodeHubScreen(HubScreenMarker, LogTabMixin, HierarchyTabMixin, OutputsTabM
         self._parent_item_id = getattr(node, "item", None) if node.type == "step" else None
         self._node_gone = False
         self._focus = ResolveStepFocusUseCase(
-            container.store, container.flow_service()
+            container.store, container.reading_flow_service()
         ).execute(ResolveStepFocusInput(step=node_id)).focus
         self._tab_order = _tab_order(node)
         self._active_tab = self._forced_initial_tab or landing_tab(self._focus)
@@ -675,7 +675,7 @@ class NodeHubScreen(HubScreenMarker, LogTabMixin, HierarchyTabMixin, OutputsTabM
         node = self._fetch_node()
         if node is None:
             return
-        self._flow_service = self._container.flow_service()
+        self._flow_service = self._container.reading_flow_service()
         breaker = BreakerStatusUseCase(self._container.breaker, self._container.spin).execute(
             self._now().timestamp()
         )

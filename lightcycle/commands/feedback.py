@@ -244,6 +244,11 @@ def _print_retro(resp):
             "  %-20s  %s  (N=%d)  duration=%s  prs=%d"
             % (row.item.id, sig_str, row.reflections, duration_str, row.prs)
         )
+        reading = row.flow_reading
+        if reading is not None and reading.from_installed:
+            print("    signals read from %s: %s no longer loads" % (reading.loaded, reading.pinned))
+        elif reading is not None and reading.unreadable:
+            print("    signals unreadable: %s no longer loads" % reading.pinned)
         for slow in row.slow_steps:
             print(
                 "    slow %s  %s  active=%s  threshold=%s  [%s]  log:%s"
@@ -278,6 +283,6 @@ def cmd_retro(argv):
 
     inp = RetroInput(subject=a.id, since=a.since, last=a.last, project=project_ref,
                       pending=a.pending)
-    resp = RetroUseCase(container().store, _flow()).execute(inp)
+    resp = RetroUseCase(container().store, container().reading_flow_service()).execute(inp)
     _print_retro(resp)
     return 0
