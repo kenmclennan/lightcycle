@@ -434,6 +434,53 @@ class TestWorkflowCheckDir(unittest.TestCase):
         self.assertIn("fragments/binary.md: could not decode as UTF-8", err)
         self.assertNotIn("does not resolve", err)
 
+    def _write_binary(self, *parts):
+        with open(os.path.join(self.tmp, *parts), "wb") as f:
+            f.write(b"\xff not utf-8\n")
+
+    def _assert_reported_once(self, path, *args):
+        rc, _out, err = run_check("--dir", self.tmp, *args)
+        self.assertEqual(rc, 1)
+        self.assertIn("%s: could not decode as UTF-8" % path, err)
+        self.assertEqual(err.count("can't decode byte 0xff"), 1, err)
+        return err
+
+    def test_a_non_utf8_source_toml_is_reported_without_a_traceback(self):
+        _bundle(self.tmp)
+        self._write_binary("source.toml")
+        self._assert_reported_once("source.toml", "spec-driven")
+
+    def test_a_non_utf8_step_is_reported_without_a_traceback(self):
+        _bundle(self.tmp)
+        self._write_binary("steps", "cleanup.md")
+        self._assert_reported_once("steps/cleanup.md", "spec-driven")
+
+    def test_a_non_utf8_workflow_is_reported_and_the_rest_is_still_checked(self):
+        _bundle(self.tmp)
+        _break(self.tmp)
+        self._write_binary("workflows", "binary.md")
+        rc, out, err = run_check("--dir", self.tmp)
+        self.assertEqual(rc, 1)
+        self.assertIn("workflows/binary.md: could not decode as UTF-8", err)
+        self.assertIn("steps/cleanup.md line 4: @include nonexistent-frag does not resolve", err)
+        self.assertIn("spec-driven: FAILED", out)
+
+    def test_naming_a_non_utf8_workflow_reports_it_as_unreadable_not_missing(self):
+        _bundle(self.tmp)
+        self._write_binary("workflows", "spec-driven.md")
+        err = self._assert_reported_once("workflows/spec-driven.md", "spec-driven")
+        self.assertNotIn("not found", err)
+
+    def test_every_unreadable_file_is_reported_when_source_toml_is_one_of_them(self):
+        _bundle(self.tmp)
+        self._write_binary("source.toml")
+        self._write_binary("steps", "cleanup.md")
+        self._write_binary("workflows", "spec-driven.md")
+        rc, _out, err = run_check("--dir", self.tmp)
+        self.assertEqual(rc, 1)
+        for path in ("source.toml", "steps/cleanup.md", "workflows/spec-driven.md"):
+            self.assertIn("%s: could not decode as UTF-8" % path, err)
+
     def _set_step(self, body, role="cleanup"):
         _bundle(self.tmp)
         path = os.path.join(self.tmp, "steps", "%s.md" % role)

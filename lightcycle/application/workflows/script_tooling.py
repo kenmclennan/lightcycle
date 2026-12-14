@@ -150,6 +150,9 @@ class WorkflowScripts:
         parse_error = self._step_parse_error(directory)
         if isinstance(parse_error, IncludeError) and parse_error.reported_in(reported):
             return []
+        if isinstance(parse_error, UnicodeDecodeError) and any(
+                str(parse_error) in message for message in reported):
+            return []
         if parse_error:
             return ["cannot check script stages: %s" % parse_error]
         decls = self.declarations(directory, name)

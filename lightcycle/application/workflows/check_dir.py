@@ -58,36 +58,42 @@ class CheckWorkflowDirUseCase:
         data = self._fs.read_bytes(path)
         return None if data is None else data.decode("utf-8")
 
+    def _read_or_report(self, directory, rel, unreadable):
+        try:
+            return self._read(os.path.join(directory, *rel.split("/")))
+        except UnicodeDecodeError as e:
+            unreadable.append("%s: could not decode as UTF-8: %s" % (rel, e))
+            return ""
+
     def _read_bundle(self, directory):
-        manifest = self._read(os.path.join(directory, "source.toml"))
+        unreadable = []
+        manifest = self._read_or_report(directory, "source.toml", unreadable)
         if manifest is None:
             raise WorkflowSourceError("%s has no source.toml" % directory)
+        manifest_readable = not unreadable
         available = self._bundle.workflow_names(directory)
         if not available:
             raise WorkflowSourceError("%s has no workflows/*.md" % directory)
         steps = {
-            role: self._read(os.path.join(directory, "steps", "%s.md" % role))
+            role: self._read_or_report(directory, "steps/%s.md" % role, unreadable)
             for role in self._bundle.step_roles(directory)
         }
-        workflows = {
-            n: self._bundle.workflow_text(n, directory) for n in available
-        }
-        fragments_dir = os.path.join(directory, "fragments")
+        workflows = {}
+        for name in available:
+            reported = len(unreadable)
+            text = self._read_or_report(directory, "workflows/%s.md" % name, unreadable)
+            if len(unreadable) == reported:
+                workflows[name] = text
         fragments = {}
-        unreadable = []
-        for rel in self._fs.list_files(fragments_dir):
+        for rel in self._fs.list_files(os.path.join(directory, "fragments")):
             if not rel.endswith(".md") or "/" in rel:
                 continue
-            name = rel[: -len(".md")]
-            try:
-                fragments[name] = self._read(os.path.join(fragments_dir, rel))
-            except UnicodeDecodeError as e:
-                fragments[name] = ""
-                unreadable.append("fragments/%s: could not decode as UTF-8: %s" % (rel, e))
+            fragments[rel[: -len(".md")]] = self._read_or_report(
+                directory, "fragments/%s" % rel, unreadable)
         bundle = FetchedBundle(
-            manifest=manifest, sha=DIR_SHA, steps=steps, workflows=workflows,
-            fragments=fragments)
-        return bundle, sorted(unreadable)
+            manifest=manifest if manifest_readable else None, sha=DIR_SHA, steps=steps,
+            workflows=workflows, fragments=fragments)
+        return bundle, available, sorted(unreadable)
 
     @staticmethod
     def _bound_outcomes(bundle, role):
@@ -129,11 +135,13 @@ class CheckWorkflowDirUseCase:
         if name is not None and ("/" in name or "@" in name):
             raise WorkflowSourceError(
                 "with --dir the workflow is a bare name like 'spec-driven', not %r" % name)
-        bundle, unreadable = self._read_bundle(directory)
-        if name is not None and name not in bundle.workflows:
+        bundle, available, unreadable = self._read_bundle(directory)
+        if name is not None and name not in available:
             raise WorkflowSourceError(
                 "workflow %r not found in %s/workflows" % (name, directory))
-        names = [name] if name is not None else sorted(bundle.workflows)
+        if bundle.manifest is None:
+            return DirCheckResponse(names=[], problems=unreadable)
+        names = [n for n in sorted(bundle.workflows) if name is None or n == name]
         try:
             manifest = parse_source_manifest(bundle.manifest)
         except ValueError as e:
