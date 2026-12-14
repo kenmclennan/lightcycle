@@ -13,6 +13,7 @@ from lightcycle.domain.work import (
 )
 from lightcycle.domain.work.state import ALIASES
 from lightcycle.application.work.activate_item import ActivateItemInput, ActivateItemUseCase
+from lightcycle.application.work.clear_artifact import ClearArtifactInput, ClearArtifactUseCase
 from lightcycle.application.work.link_source import LinkSourceUseCase
 from lightcycle.application.work.refuse_gate_hold import RefuseGateHoldUseCase
 from lightcycle.application.work.resolve_backlog import link_resolves
@@ -381,9 +382,23 @@ def cmd_attach(argv):
         if value == "":
             sys.stderr.write("file '%s' is empty; pass a file with content\n" % a.file)
             return 1
-    if a.clear and a.type != "stack":
-        sys.stderr.write("--clear is no longer supported\n")
-        return 1
+    if a.clear:
+        if a.replace or a.internal or a.kind is not None:
+            sys.stderr.write("--clear takes only --label; drop --replace, --internal and --kind\n")
+            return 1
+        try:
+            removed = ClearArtifactUseCase(container().store, _flow()).execute(
+                ClearArtifactInput(
+                    node=a.id, atype=a.type, label=a.label,
+                    worker=container().config.is_worker(), step=_acting_step_id(),
+                )
+            )
+        except UseCaseError as e:
+            sys.stderr.write("%s\n" % e)
+            return 1
+        labeled = "" if a.label is None else " labeled '%s'" % a.label
+        print("cleared '%s'%s on %s (removed from %s)" % (a.type, labeled, a.id, ", ".join(removed)))
+        return 0
     if a.type in _REFLECTION_TYPES:
         try:
             ReflectUseCase(container().store, container().fs, _worktrees(), _flow()).execute(

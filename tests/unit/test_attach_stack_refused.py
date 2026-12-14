@@ -31,12 +31,6 @@ class TestAttachStackIsRefused(unittest.TestCase):
     def test_clear_is_refused_and_stores_nothing(self):
         self._assert_refused_and_nothing_stored("--clear")
 
-    def test_clear_on_another_type_is_refused(self):
-        rc, _out, err = call(cli.cmd_attach, self.item, "spec", "--clear")
-        self.assertEqual(rc, 1)
-        self.assertEqual(err, "--clear is no longer supported\n")
-        self.assertEqual(self.store.item_artifacts(self.item), [])
-
     def test_the_use_case_refuses_a_step_and_an_unknown_id(self):
         step = self.store.create_step(stage="code-open-pr", item=self.item)
         for node in (step, "LC-999"):

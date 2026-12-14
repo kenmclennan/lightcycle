@@ -915,6 +915,24 @@ class StoreContractBase:
                 raise RuntimeError("abort")
         self.assertEqual([a.type for a in s.item_artifacts(sid)], ["spec"])
 
+    def test_remove_labelled_artifact_removes_only_that_label(self):
+        s = self.make_store()
+        sid = s.create_item("item: foo", "a description", shortcode="GRID")
+        s.add_artifact(sid, "design", "plain")
+        s.add_artifact(sid, "design", "one", label="x")
+        s.add_artifact(sid, "design", "two", label="y")
+        s.add_artifact(sid, "findings", "f", label="x")
+
+        def left():
+            return [(a.type, a.value) for a in s.item_artifacts(sid)]
+
+        s.remove_labelled_artifact(sid, "design", "x")
+        self.assertEqual(left(), [("design", "plain"), ("design", "two"), ("findings", "f")])
+        s.remove_labelled_artifact(sid, "design", None)
+        self.assertEqual(left(), [("design", "two"), ("findings", "f")])
+        with self.assertRaisesRegex(NodeNotFoundError, "unknown node 'GRID-999'"):
+            s.remove_labelled_artifact("GRID-999", "design", None)
+
     def test_replace_artifact_is_generic_for_any_type(self):
         s = self.make_store()
         sid = s.create_item("item: foo", "a description", shortcode="GRID")

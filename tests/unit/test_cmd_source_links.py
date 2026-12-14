@@ -31,6 +31,9 @@ class _Config:
     def spawn_id(self):
         return None
 
+    def is_worker(self):
+        return False
+
 
 class _Container:
     def __init__(self, store):

@@ -321,6 +321,15 @@ class FakeStore(StorePort):
         ]
         b["metadata"] = meta
 
+    def remove_labelled_artifact(self, item_id, atype, label):
+        b = self._get(item_id)
+        meta = dict(b.get("metadata") or {})
+        meta["artifacts"] = [
+            a for a in (meta.get("artifacts") or [])
+            if not (a.get("type") == atype and a.get("label") == label)
+        ]
+        b["metadata"] = meta
+
     def artifacts_of_type(self, atype):
         found = []
         for item_id, b in self._records.items():

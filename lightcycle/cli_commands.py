@@ -238,7 +238,8 @@ COMMANDS = {
     "attach": CommandSpec(prog="lc attach", args=(
         Arg("id"), Arg("type"),
         MutexGroup(required=True, args=(
-            Arg("value", nargs="?"), Arg("--file"), Arg("--clear", action="store_true"),
+            Arg("value", nargs="?"), Arg("--file"), Arg("--clear", action="store_true",
+                help="remove the artifact of this type (and --label) from the node"),
         )),
         Arg("--label"), Arg("--replace", action="store_true"),
         Arg("--internal", action="store_true"), Arg("--kind"),

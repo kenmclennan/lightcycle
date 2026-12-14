@@ -91,6 +91,14 @@ class ItemsAggregate:
         )
         self._commit()
 
+    def remove_labelled_artifact(self, item_id, atype, label):
+        self._require_node(item_id)
+        self._conn.execute(
+            "DELETE FROM artifacts WHERE item_id = ? AND atype = ? AND label IS ?",
+            (item_id, atype, label),
+        )
+        self._commit()
+
     def all_nodes(self):
         return self.all_steps() + self.all_items()
 
