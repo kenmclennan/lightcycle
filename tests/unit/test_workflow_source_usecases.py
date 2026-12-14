@@ -303,6 +303,11 @@ class TestAdd(unittest.TestCase):
     def test_add_refuses_a_missing_nested_include_and_registers_nothing(self):
         self._refuse_fragment("@include gone\n", "@include gone")
 
+    def test_add_refuses_an_indented_include_in_an_origin_fragment_and_registers_nothing(self):
+        self._refuse_fragment(
+            "  @include plain-language\n",
+            "fragments/x.md line 1: @include plain-language is indented")
+
     def test_restarted_list_raises_and_registers_nothing(self):
         source = FakeSource()
         source.add_remote(

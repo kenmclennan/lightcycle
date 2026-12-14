@@ -128,6 +128,13 @@ class TestCheckPromptsFragments(unittest.TestCase):
             bundle, {"x": "`lc set X --branch b`\n"}, _SURFACE, _JSON_KEYS)
         self.assertEqual(list(problems), ["engine fragments/x.md"])
 
+    def test_a_layout_problem_in_an_engine_fragment_is_reported_as_an_engine_fragment(self):
+        bundle = SimpleNamespace(
+            steps={"s": "@include x\n"}, workflows={}, fragments={})
+        problems = check_step_structure_for(
+            bundle, {"x": "a\n\n  @include y\n", "y": "local\n"})
+        self.assertEqual(list(problems), ["engine fragments/x.md"])
+
     def test_the_shipped_engine_fragments_pass(self):
         fragments = EngineFragments(FsAdapter(None)).read()
         self.assertTrue(fragments)

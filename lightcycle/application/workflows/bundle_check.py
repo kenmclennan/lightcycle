@@ -9,7 +9,7 @@ from lightcycle.domain.flow.graph import parse_graph
 from lightcycle.domain.workflows.includes import IncludeGraph
 from lightcycle.domain.workflows.lifecycle import parse_lifecycle
 from lightcycle.domain.workflows.step_config import step_config_problems
-from lightcycle.domain.workflows.step_structure import check_step_structure
+from lightcycle.domain.workflows.step_structure import IncludeLayout, check_step_structure
 
 
 class NumberedBody:
@@ -56,6 +56,12 @@ class BundleIncludes:
         for broken in self._graph.broken():
             problems.setdefault(self._key(broken.fragment), []).append(
                 broken.message(self._bodies))
+        for name in self._graph.steps_reaching():
+            layout = IncludeLayout(self._bodies[name].splitlines()).problems()
+            if layout:
+                key = self._key(name)
+                problems[key] = sorted(
+                    problems.get(key, []) + layout, key=IncludeLayout.line_of)
         return problems
 
 
