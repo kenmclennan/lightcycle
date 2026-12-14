@@ -108,23 +108,6 @@ def clone_identity(identity, dest):
     return proc.returncode == 0
 
 
-def sync_to_default_branch(root):
-    if not git_ok(root, "fetch", "origin"):
-        return False
-    base = worktree_base(root)
-    if base is None:
-        return False
-    branch = base.split("/", 1)[1]
-    current = git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
-    if not git_ok(root, "checkout", branch) and not git_ok(root, "checkout", "--track", base):
-        return False
-    if git_ok(root, "merge", "--ff-only", base):
-        return True
-    if current and current != branch:
-        git_ok(root, "checkout", current)
-    return False
-
-
 def remove_worktree(root, path):
     proc = git(root, "worktree", "remove", "--force", path)
     if proc.returncode != 0:
@@ -448,7 +431,54 @@ class GitAdapter(GitPort):
         return clone_identity(identity, dest)
 
     def sync_to_default_branch(self, root):
-        return sync_to_default_branch(root)
+        fetch = ("fetch", "origin")
+        fetched = git(root, *fetch)
+        if fetched.returncode != 0:
+            fetched = git(root, *fetch)
+        if fetched.returncode != 0:
+            return GitOutcome(ok=False, detail=self._failure_detail(fetch, fetched))
+
+        base = worktree_base(root)
+        if base is None:
+            return GitOutcome(
+                ok=False,
+                detail="no default branch found: "
+                "origin/HEAD, origin/main and origin/master do not resolve",
+            )
+
+        branch = base.split("/", 1)[1]
+        current = git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+
+        checkout = ("checkout", branch)
+        checked_out = git(root, *checkout)
+        if checked_out.returncode != 0:
+            track = ("checkout", "--track", base)
+            tracked = git(root, *track)
+            if tracked.returncode != 0:
+                return GitOutcome(
+                    ok=False,
+                    detail="%s; %s" % (
+                        self._failure_detail(checkout, checked_out),
+                        self._failure_detail(track, tracked),
+                    ),
+                )
+
+        merge = ("merge", "--ff-only", base)
+        merged = git(root, *merge)
+        if merged.returncode == 0:
+            return GitOutcome(ok=True)
+
+        if current and current != branch:
+            git(root, "checkout", current)
+        return GitOutcome(ok=False, detail=self._failure_detail(merge, merged))
+
+    def _failure_detail(self, args, proc):
+        output = (
+            " ".join(proc.stderr.split())
+            or " ".join(proc.stdout.split())
+            or "exit status %d" % proc.returncode
+        )
+        return "git %s failed: %s" % (" ".join(args), output)
 
     def remove_worktree(self, root, path):
         return remove_worktree(root, path)

@@ -7,7 +7,7 @@ lightcycle/adapters/fsio.py: 12
 lightcycle/adapters/gh_shim.py: 2
 lightcycle/adapters/github.py: 5
 lightcycle/adapters/github_budget_status.py: 3
-lightcycle/adapters/gitio.py: 42
+lightcycle/adapters/gitio.py: 41
 lightcycle/adapters/guidance_sync_status.py: 3
 lightcycle/adapters/launcher.py: 5
 lightcycle/adapters/lifecycle_runner.py: 1

@@ -95,7 +95,7 @@ class RecordingGit(GitPort, TeardownLedgerPort):
 
     def sync_to_default_branch(self, root):
         self._record("sync_to_default_branch", root)
-        return True
+        return GitOutcome(ok=True)
 
     def remove_worktree(self, root, path):
         self._record("remove_worktree", root, path)

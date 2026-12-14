@@ -190,6 +190,112 @@ class TestDeleteBranch(unittest.TestCase):
         self.assertFalse([c for c in mock_run.call_args_list if "-D" in c.args[0]])
 
 
+class TestSyncToDefaultBranch(unittest.TestCase):
+    def _sync(self, answers=None, current="main", default_exists=True):
+        queued = {key: list(value) for key, value in (answers or {}).items()}
+        ran = []
+
+        def side_effect(args, **kwargs):
+            command = " ".join(args[3:])
+            if command == "rev-parse --git-dir":
+                return _proc(0)
+            if command.startswith("symbolic-ref"):
+                return _proc(0 if default_exists else 1, stdout="origin/main\n")
+            if command.startswith("rev-parse --verify"):
+                return _proc(0 if default_exists else 1)
+            if command == "rev-parse --abbrev-ref HEAD":
+                return _proc(0, stdout=current + "\n")
+            ran.append(command)
+            queue = queued.get(command)
+            result = queue.pop(0) if queue else _proc(0)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        with patch("lightcycle.adapters.gitio.run_in_group", side_effect=side_effect):
+            outcome = GitAdapter().sync_to_default_branch("/repo")
+        return outcome, ran
+
+    def test_a_fetch_that_fails_once_is_retried_and_the_sync_succeeds(self):
+        outcome, ran = self._sync({"fetch origin": [_proc(128, stderr="fatal: blip")]})
+
+        self.assertTrue(outcome.ok)
+        self.assertEqual(outcome.detail, "")
+        self.assertEqual(ran.count("fetch origin"), 2)
+        self.assertIn("merge --ff-only origin/main", ran)
+
+    def test_a_fetch_that_fails_twice_reports_the_second_error_and_stops(self):
+        outcome, ran = self._sync({"fetch origin": [
+            _proc(128, stderr="fatal: first"), _proc(128, stderr="fatal: second"),
+        ]})
+
+        self.assertFalse(outcome.ok)
+        self.assertEqual(outcome.detail, "git fetch origin failed: fatal: second")
+        self.assertEqual(ran, ["fetch origin", "fetch origin"])
+
+    def test_a_timed_out_fetch_is_retried(self):
+        timeout = subprocess.TimeoutExpired(cmd=["git"], timeout=gitio._GIT_TIMEOUT_SECONDS)
+
+        outcome, ran = self._sync({"fetch origin": [timeout]})
+
+        self.assertTrue(outcome.ok)
+        self.assertEqual(ran.count("fetch origin"), 2)
+
+    def test_a_multi_line_error_is_reported_on_one_line(self):
+        failed = _proc(128, stderr="fatal: a\n\nPlease b\n")
+
+        outcome, _ = self._sync({"fetch origin": [failed, failed]})
+
+        self.assertEqual(outcome.detail, "git fetch origin failed: fatal: a Please b")
+
+    def test_a_failure_with_no_stderr_reports_stdout_then_the_exit_status(self):
+        cases = [
+            (_proc(1, stdout="only\nstdout\n"), "git fetch origin failed: only stdout"),
+            (_proc(7), "git fetch origin failed: exit status 7"),
+        ]
+        for failed, expected in cases:
+            with self.subTest(expected=expected):
+                outcome, _ = self._sync({"fetch origin": [failed, failed]})
+
+                self.assertEqual(outcome.detail, expected)
+
+    def test_a_failed_checkout_reports_both_checkout_errors(self):
+        outcome, ran = self._sync({
+            "checkout main": [_proc(1, stderr="error: dirty")],
+            "checkout --track origin/main": [_proc(128, stderr="fatal: exists")],
+        })
+
+        self.assertFalse(outcome.ok)
+        self.assertEqual(
+            outcome.detail,
+            "git checkout main failed: error: dirty; "
+            "git checkout --track origin/main failed: fatal: exists",
+        )
+        self.assertFalse([c for c in ran if c.startswith("merge")])
+
+    def test_a_failed_merge_is_not_retried_and_restores_the_previous_branch(self):
+        outcome, ran = self._sync(
+            {"merge --ff-only origin/main": [_proc(128, stderr="fatal: diverged")]},
+            current="other",
+        )
+
+        self.assertFalse(outcome.ok)
+        self.assertEqual(
+            outcome.detail, "git merge --ff-only origin/main failed: fatal: diverged"
+        )
+        self.assertEqual(ran.count("merge --ff-only origin/main"), 1)
+        self.assertEqual(ran[-1], "checkout other")
+
+    def test_a_missing_default_branch_is_reported(self):
+        outcome, _ = self._sync(default_exists=False)
+
+        self.assertFalse(outcome.ok)
+        self.assertEqual(
+            outcome.detail,
+            "no default branch found: origin/HEAD, origin/main and origin/master do not resolve",
+        )
+
+
 class TestCloneIdentity(unittest.TestCase):
     def test_invokes_gh_repo_clone_and_returns_true_on_success(self):
         dest = tempfile.mkdtemp() + "/widget"

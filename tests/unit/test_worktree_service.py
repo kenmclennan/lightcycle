@@ -671,11 +671,18 @@ class TestSyncSpecs(unittest.TestCase):
             svc.sync_context()
 
     def test_raises_when_sync_to_default_branch_fails(self):
-        git = FakeGit(repos={"/specs"}, sync_default_result=False)
+        git = FakeGit(repos={"/specs"}, sync_default_result=False,
+                      sync_default_detail="git fetch origin failed: boom")
         svc = WorktreeService(self._store(), git=git, fs=None, config=_Cfg("/proj"), flow=NoFlow())
 
-        with self.assertRaises(UseCaseError):
+        with self.assertRaises(UseCaseError) as ctx:
             svc.sync_context()
+
+        self.assertEqual(
+            str(ctx.exception),
+            "cannot read spec: failed to sync specs checkout '/specs' to the origin default "
+            "branch: git fetch origin failed: boom",
+        )
 
     def test_syncs_the_project_named_by_config(self):
         store = FakeStore()
