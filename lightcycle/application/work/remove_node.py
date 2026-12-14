@@ -2,6 +2,7 @@ import sys
 from dataclasses import dataclass
 
 from lightcycle.application.errors import UseCaseError
+from lightcycle.application.flow.feedback_route import FeedbackRoute
 from lightcycle.application.work.live_worker import live_claimed_step
 from lightcycle.ports.git import GitReadError
 from lightcycle.ports.workers import RegistryUnreadable
@@ -57,6 +58,15 @@ class RemoveNodeUseCase:
                 "refusing to delete %s: step %s is claimed by a live worker "
                 "- stop the pool or sweep first" % (node.id, live)
             )
+
+        if node.type == "step":
+            watchers = FeedbackRoute.watchers(self._store, node)
+            if watchers:
+                named = ", ".join(watchers)
+                raise UseCaseError(
+                    "refusing to delete %s: open feedback step %s watches it "
+                    "- close or remove %s first" % (node.id, named, named)
+                )
 
         if node.type == "item" and not input.force:
             try:
