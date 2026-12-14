@@ -450,7 +450,7 @@ _TARGETLESS_TERMINAL_WORKFLOW_TEXT = _WORKFLOW_TEXT.replace(
     "  resolve-conflict  escalate     review-conflict\n",
     "  resolve-conflict  escalate     review-conflict\n"
     "  review-ci         reviewed\n",
-)
+) + "\ndisposition:\n  reviewed completed\n"
 
 
 class TestTargetlessTerminalEdgeSimulatesCleanly(SimulateTestCase):
@@ -474,7 +474,7 @@ _MIXED_TERMINAL_WORKFLOW_TEXT = _WORKFLOW_TEXT.replace(
     "  write-code        done         open-pr\n",
     "  write-code        done         open-pr\n"
     "  write-code        clean\n",
-)
+) + "\ndisposition:\n  clean completed\n"
 
 
 class TestMixedStageTargetlessEdgeIsExercised(SimulateTestCase):
@@ -625,7 +625,7 @@ _OWNED_EDGE_BEARING_ESCALATION_WORKFLOW_TEXT = _WORKFLOW_TEXT.replace(
     "  resolve-conflict  escalate     review-conflict\n"
     "  review-conflict   resolved     open-pr\n"
     "  review-ci         reviewed\n",
-)
+) + "\ndisposition:\n  reviewed completed\n"
 
 
 class TestOwnedEdgeBearingCapEscalationTargetSimulatesCleanly(SimulateTestCase):

@@ -592,6 +592,47 @@ class TestDispositionProblems(unittest.TestCase):
         self.assertEqual(a._flow.step_def("gate").pr_close, "abandoned")
         self.assertEqual(a.disposition_problems(), [])
 
+    def _edge_message(self, outcome):
+        return (
+            "edge outcome '%s' can close the item but declares no disposition; "
+            "add '%s completed' or '%s abandoned' under disposition:"
+            % (outcome, outcome, outcome))
+
+    def test_an_edge_outcome_with_no_target_is_a_problem(self):
+        a = contracts({"gate": {"step": "gate", "model": "x", "routes": {"abandoned": ""}}})
+        self.assertEqual(
+            a.disposition_problems(), [("gate", self._edge_message("abandoned"))])
+        self.assertFalse(a.ok())
+
+    def test_an_edge_outcome_routed_to_an_owned_stage_needs_no_disposition(self):
+        a = contracts({
+            "gate": {"step": "gate", "model": "x", "routes": {"done": "next"}},
+            "next": {"step": "next", "model": "x"},
+        })
+        self.assertEqual(a._flow.step_def("gate").routes, {"done": "next"})
+        self.assertEqual(a.disposition_problems(), [])
+
+    def test_an_edge_outcome_routed_to_a_stage_with_no_step_file_needs_no_disposition(self):
+        a = contracts({"gate": {"step": "gate", "model": "x", "routes": {"gave-up": "nowhere"}}})
+        self.assertEqual(a._flow.step_def("gate").routes, {"gave-up": "nowhere"})
+        self.assertEqual(a.disposition_problems(), [])
+
+    def test_only_the_undeclared_edge_outcome_is_listed(self):
+        a = contracts(
+            {"gate": {"step": "gate", "model": "x", "routes": {"done": "", "abandoned": ""}}},
+            disposition={"done": "completed"})
+        self.assertEqual(set(a._flow.step_def("gate").routes), {"done", "abandoned"})
+        self.assertEqual(
+            a.disposition_problems(), [("gate", self._edge_message("abandoned"))])
+
+    def test_an_outcome_that_is_both_an_edge_and_a_pr_hook_is_listed_once_as_the_hook(self):
+        a = contracts({"gate": {
+            "step": "gate", "model": "x", "on_pr_close": "abandoned",
+            "routes": {"abandoned": ""}}})
+        self.assertEqual(set(a._flow.step_def("gate").routes), {"abandoned"})
+        self.assertEqual(
+            a.disposition_problems(), [("gate", self._message(PR_CLOSE, "abandoned"))])
+
     def test_as_dict_carries_the_problems(self):
         a = contracts({"gate": {"step": "gate", "on_pr_close": "abandoned"}})
         self.assertTrue(a.disposition_problems())

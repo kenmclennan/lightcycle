@@ -273,6 +273,7 @@ class FlowContracts:
 
     def disposition_problems(self):
         problems = []
+        hooked = set()
         for stage in self._flow.merge_stages():
             step_def = self._flow.step_def(stage)
             for hook, outcome in ((PR_MERGE, step_def.pr_merge), (PR_CLOSE, step_def.pr_close)):
@@ -281,10 +282,22 @@ class FlowContracts:
                     and self._flow.closes_item(stage, outcome)
                     and self._flow.disposition_for(outcome) is None
                 ):
+                    hooked.add((stage, outcome))
                     problems.append((stage, (
                         "%s outcome '%s' closes the item but declares no disposition; "
                         "add '%s completed' or '%s abandoned' under disposition:"
                         % (hook, outcome, outcome, outcome))))
+        for stage in self._steps:
+            for outcome in self._flow.step_def(stage).routes:
+                if (
+                    (stage, outcome) not in hooked
+                    and self._flow.next(stage, outcome) is None
+                    and self._flow.disposition_for(outcome) is None
+                ):
+                    problems.append((stage, (
+                        "edge outcome '%s' can close the item but declares no disposition; "
+                        "add '%s completed' or '%s abandoned' under disposition:"
+                        % (outcome, outcome, outcome))))
         return sorted(problems)
 
     def disposition_value_problems(self):

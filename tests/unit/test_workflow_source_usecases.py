@@ -278,7 +278,7 @@ class TestAdd(unittest.TestCase):
             "u", 'name = "acme"\ncontract = 1\n', "sha1",
             steps={"code": _step_text(
                 {"model": "x", "step": "code"}, "1. Run `lc done STEP nope` and exit.")},
-            workflows={"build": "entry: code\n\nedges:\n  code  done\n"})
+            workflows={"build": "entry: code\n\nedges:\n  code  done\n\ndisposition:\n  done completed\n"})
         with self.assertRaises(WorkflowSourceError) as caught:
             _add(source).execute(url="u", ref="main", name=None)
         self.assertIn("steps/code.md", str(caught.exception))
@@ -431,7 +431,7 @@ class TestUpgrade(unittest.TestCase):
             "u", 'name = "acme"\ncontract = 1\n', "sha2",
             steps={"code": _step_text(
                 {"model": "x", "step": "code"}, "1. Run `lc done STEP nope` and exit.")},
-            workflows={"build": "entry: code\n\nedges:\n  code  done\n"})
+            workflows={"build": "entry: code\n\nedges:\n  code  done\n\ndisposition:\n  done completed\n"})
         cfg = FakeConfig()
         with self.assertRaises(WorkflowSourceError) as caught:
             UpgradeWorkflowSourceUseCase(source, FakeStore(), cfg, FsAdapter(cfg), lifecycle_for(source)).execute("acme")
