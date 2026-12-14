@@ -11,6 +11,7 @@ from lightcycle.application.pool.dispatch_pr_feedback import (
 from lightcycle.application.pool.resolve_merged_prs import ResolveMergedPrsUseCase
 from lightcycle.domain.feedback import LC_MARKER
 from lightcycle.domain.work import State
+from lightcycle.domain.work.outputs import BOOKKEEPING_TYPES
 from lightcycle.ports.github import Comment, Review
 from tests.support.fake_fs import flow_from_metas
 from tests.support.fake_github import FakeGitHub
@@ -248,6 +249,18 @@ class TestMonitorPrsFeedback(unittest.TestCase):
         self.assertEqual(store.get_step(spawned[0].id).watched_step, step)
         run = store.current_run(item, None)
         self.assertEqual(run.comments_dispatched_through, "1500.0")
+
+    def test_the_feedback_step_records_its_pr(self):
+        url = "https://github.com/x/y/pull/30-recorded"
+        gh = FakeGitHub(push_time=1000.0, timed_comments=[self._mention_comment(1500.0)])
+        store, item, step, worktrees, uc = self._setup(url, gh)
+
+        uc.execute()
+
+        (spawned,) = self._spawned_feedback_steps(store, step)
+        recorded = [a.value for a in store.item_artifacts(spawned.id) if a.type == "feedback-pr"]
+        self.assertEqual(recorded, [url])
+        self.assertIn("feedback-pr", BOOKKEEPING_TYPES)
 
     def test_inline_comment_without_mention_token_still_spawns(self):
         url = "https://github.com/x/y/pull/30-inline"

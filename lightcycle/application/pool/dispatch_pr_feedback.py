@@ -207,6 +207,7 @@ class DispatchPrFeedbackUseCase:
             comments = outstanding.admitted + outstanding.approved
             keys = [h.key for h in comments]
             self._store.add_artifact(tid, "admitted-comments", "\n".join(keys), internal=True)
+            self._store.add_artifact(tid, "feedback-pr", run.pr, internal=True)
             self._store.add_artifact(
                 tid, "feedback-cutoff", str(outstanding.cutoff), internal=True)
             for held in outstanding.approved:

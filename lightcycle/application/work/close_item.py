@@ -4,6 +4,7 @@ from typing import FrozenSet, Optional
 
 from lightcycle.application.errors import UseCaseError
 from lightcycle.application.flow.park_step import ParkInput, ParkStepUseCase
+from lightcycle.application.work.overtaken_comments import OvertakenComments
 from lightcycle.application.work.resolve_backlog import retire_resolved
 from lightcycle.domain.runs import RunState
 from lightcycle.domain.work import State
@@ -68,6 +69,7 @@ class CloseItemUseCase:
         return "item close refused: %s" % finding_text
 
     def close_in_transaction(self, input: CloseItemInput) -> None:
+        OvertakenComments(self._store).file(input.item)
         for kt in self._store.children(input.item):
             if kt.state != State.DONE:
                 self._store.complete_node(kt.id, input.reason)

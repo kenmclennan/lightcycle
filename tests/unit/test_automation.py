@@ -7,6 +7,7 @@ from lightcycle.application.flow.engine_steps import (
     RETRO_ORIGIN_LABEL,
     SCHEDULE_ORIGIN_LABEL,
     SUMMARY_ORIGIN_LABEL,
+    OVERTAKEN_COMMENTS_ORIGIN_LABEL,
 )
 from lightcycle.application.work import (
     CATEGORY_ALL,
@@ -42,12 +43,12 @@ def _closed(store, id, label=None, step="build", closed_at="2026-01-01T10:00:00+
 
 
 class TestMembershipIsByLabel(unittest.TestCase):
-    def test_the_label_set_is_the_four_origin_labels(self):
+    def test_the_label_set_is_the_five_origin_labels(self):
         self.assertEqual(
             AUTOMATION_LABELS,
             frozenset({
                 SUMMARY_ORIGIN_LABEL, RETRO_ORIGIN_LABEL, HELD_COMMENT_ORIGIN_LABEL,
-                SCHEDULE_ORIGIN_LABEL,
+                SCHEDULE_ORIGIN_LABEL, OVERTAKEN_COMMENTS_ORIGIN_LABEL,
             }),
         )
 

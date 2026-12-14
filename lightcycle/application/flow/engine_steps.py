@@ -14,6 +14,8 @@ HELD_COMMENT_STEP = "review-held-comment"
 TRIAGE_HELD_COMMENT_STEP = "triage-held-comment"
 LIFECYCLE_ORIGIN_LABEL = "lifecycle-origin"
 LIFECYCLE_FAILURE_STEP = "review-lifecycle-failure"
+OVERTAKEN_COMMENTS_ORIGIN_LABEL = "overtaken-comments-origin"
+OVERTAKEN_COMMENTS_STEP = "review-overtaken-comments"
 
 ENGINE_STEP_DISPLAY = {
     AUDIT_STEP: "Auditing recent work",
@@ -23,6 +25,7 @@ ENGINE_STEP_DISPLAY = {
     HELD_COMMENT_STEP: "A reviewer's comment needs you",
     TRIAGE_HELD_COMMENT_STEP: "Judging a reviewer's comment",
     LIFECYCLE_FAILURE_STEP: "Look into a failed maintenance run",
+    OVERTAKEN_COMMENTS_STEP: "Check PR comments a close overtook",
 }
 
 ENGINE_STEP_OUTCOMES = {
@@ -33,6 +36,7 @@ ENGINE_STEP_OUTCOMES = {
     HELD_COMMENT_STEP: ("dealt", "superseded", "withdrawn", "reject"),
     TRIAGE_HELD_COMMENT_STEP: ("asks", "quiet", "superseded", "withdrawn", "reject"),
     LIFECYCLE_FAILURE_STEP: ("done",),
+    OVERTAKEN_COMMENTS_STEP: ("done",),
 }
 
 ENGINE_STEP_DISPOSITIONS = {
@@ -59,6 +63,8 @@ def engine_outcomes_for_node(store, node):
     if node.stage in (HELD_COMMENT_STEP, TRIAGE_HELD_COMMENT_STEP) and HELD_COMMENT_ORIGIN_LABEL in labels:
         return engine_outcomes_of(node.stage)
     if node.stage == LIFECYCLE_FAILURE_STEP and LIFECYCLE_ORIGIN_LABEL in labels:
+        return engine_outcomes_of(node.stage)
+    if node.stage == OVERTAKEN_COMMENTS_STEP and OVERTAKEN_COMMENTS_ORIGIN_LABEL in labels:
         return engine_outcomes_of(node.stage)
     return None
 

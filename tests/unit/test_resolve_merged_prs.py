@@ -859,6 +859,51 @@ class TestMonitorPrsMerged(unittest.TestCase):
 
 
 
+class TestMergeClosesAnItemWithAnOpenFeedbackStep(unittest.TestCase):
+    URL = "https://github.com/x/y/pull/7"
+
+    def _setup(self):
+        store = FakeStore()
+        item = store.create_item("a no-change spec", "a description", shortcode="LC")
+        plant_pr(store, item, self.URL)
+        gate = store.create_step(stage="ready-merge", role="human", item=item)
+        feedback = store.create_step(stage="handle-feedback", role="agent", item=item)
+        store.set_watched_step(feedback, gate)
+        store.add_artifact(feedback, "admitted-comments", "inline:11\nmention:12", internal=True)
+        store.add_artifact(feedback, "feedback-pr", self.URL, internal=True)
+        gh = FakeGitHub(merged_prs={self.URL})
+        uc = ResolveMergedPrsUseCase(
+            store, gh, FakeWorktrees(), _FlowAdapter(_FLOW), None,
+            CheckContentPinUseCase(
+                store, gh, _FlowAdapter(_FLOW), trusted_authors=lambda: frozenset()),
+        )
+        return store, item, feedback, uc
+
+    def _assert_reported(self, store, item):
+        self.assertEqual(store.get_node(item).state, "done")
+        (notice,) = [s for s in store.all_steps() if s.stage == "review-overtaken-comments"]
+        self.assertEqual(notice.role, "human")
+        filed = store.get_item(notice.item)
+        self.assertEqual(filed.title, "PR comments to check: x/y#7")
+        self.assertIn(self.URL + "#discussion_r11", filed.description)
+        self.assertIn(self.URL + "#issuecomment-12", filed.description)
+
+    def test_a_running_feedback_step_is_reported(self):
+        store, item, feedback, uc = self._setup()
+        self.assertEqual(store.claim_ready("agent", "w1").id, feedback)
+
+        uc.execute()
+
+        self._assert_reported(store, item)
+
+    def test_an_unclaimed_feedback_step_is_reported(self):
+        store, item, feedback, uc = self._setup()
+
+        uc.execute()
+
+        self._assert_reported(store, item)
+
+
 class TestMonitorPrsClosedUnmerged(unittest.TestCase):
     def _setup(self, pr_url, github, flow=None):
         store = FakeStore()
