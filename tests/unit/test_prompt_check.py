@@ -1,4 +1,5 @@
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 from lightcycle.adapters.fsio import FsAdapter
@@ -6,6 +7,7 @@ from lightcycle.application.workflows.bundle_check import check_prompts, check_s
 from lightcycle.application.workflows.prompt_check import (
     EngineFragments,
     check_prompt_commands,
+    check_step_outcomes,
     engine_sources,
 )
 from lightcycle.application.workflows.prompt_commands import json_field_reads, lc_calls
@@ -22,6 +24,7 @@ _COMMANDS = {
 
 _SURFACE = flags_by_verb(_COMMANDS)
 _JSON_KEYS = {"id", "item", "stage", "item_artifacts"}
+_LIBRARY_STEPS = Path(__file__).resolve().parents[1] / "support" / "library" / "steps"
 
 
 class TestCliSurface(unittest.TestCase):
@@ -67,6 +70,68 @@ class TestExtractingCallsFromProse(unittest.TestCase):
         self.assertEqual(
             [r["field"] for r in json_field_reads("take `.parent` as ITEM")], ["parent"]
         )
+
+
+class TestWrappedCalls(unittest.TestCase):
+    def _check(self, text):
+        return check_prompt_commands({"s.md": text}, _SURFACE, _JSON_KEYS).get("s.md", [])
+
+    def _outcome_messages(self, text):
+        outcomes = {"s.md": [("write-code", ["done"])]}
+        return check_step_outcomes({"s.md": text}, outcomes).get("s.md", [])
+
+    def test_a_call_wrapped_over_two_lines_is_checked(self):
+        messages = self._check("run `lc set X\n--branch b` now")
+        self.assertEqual(len(messages), 1)
+        self.assertIn("line 1", messages[0])
+        self.assertIn("does not accept --branch", messages[0])
+
+    def test_a_wrapped_span_does_not_hide_the_call_after_it(self):
+        messages = self._check("a `foo\nbar` then `lc set X --branch b`")
+        self.assertEqual(len(messages), 1)
+        self.assertIn("line 2", messages[0])
+
+    def test_a_wrapped_outcome_is_judged(self):
+        messages = self._outcome_messages("close `lc done STEP\nci-failed`")
+        self.assertEqual(len(messages), 1)
+        self.assertIn("outcome ci-failed is not declared", messages[0])
+
+    def test_a_trailing_backslash_does_not_hide_the_outcome(self):
+        calls = lc_calls("`lc done STEP \\\nci-failed`")
+        self.assertEqual([c["outcome"] for c in calls], ["ci-failed"])
+
+    def test_a_wrapped_call_in_a_blockquote_is_read(self):
+        calls = lc_calls("> `lc done STEP\n> ci-failed`")
+        self.assertEqual([c["outcome"] for c in calls], ["ci-failed"])
+
+    def test_a_stray_backtick_does_not_hide_a_one_line_call(self):
+        calls = lc_calls("a ` stray\nrun `lc set X --branch b`")
+        self.assertEqual([c["line"] for c in calls], [2])
+
+    def test_a_stray_backtick_does_not_reach_the_next_list_item(self):
+        calls = lc_calls("1. a ` stray\n2. run `lc set X\n--branch b`")
+        self.assertEqual([c["line"] for c in calls], [2])
+
+    def test_a_span_does_not_cross_a_blank_line(self):
+        self.assertEqual(len(lc_calls("`lc set X\n--branch b`")), 1)
+        self.assertEqual(lc_calls("`lc set X\n\n--branch b`"), [])
+
+    def test_identical_calls_on_a_line_are_both_read(self):
+        self.assertEqual(len(lc_calls("`lc done` or `lc done`")), 2)
+
+    def test_text_between_a_wrapped_span_and_the_next_is_not_a_call(self):
+        self.assertEqual(lc_calls("see `foo\nbar` lc made it; see `x`"), [])
+
+    def test_the_library_fixture_wrapped_calls_are_read(self):
+        def calls(name):
+            return lc_calls((_LIBRARY_STEPS / name).read_text())
+
+        self.assertTrue(any(
+            c["text"].startswith("lc done WATCHED changes --note")
+            for c in calls("handle-feedback.md")))
+        self.assertIn(
+            "lc set STEP --state ready", [c["text"] for c in calls("review-ci.md")])
+        self.assertIn("ci-failed", [c["outcome"] for c in calls("watch-ci.md")])
 
 
 class TestCheckRefusals(unittest.TestCase):
