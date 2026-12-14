@@ -236,6 +236,11 @@ def _workflow_check(selector, as_json, flow=None):
     hook_phase_mismatches = an["hook_phase_mismatches"]
     unresolved_hook_targets = an["unresolved_hook_targets"]
     disposition_problems = an["disposition_problems"]
+    malformed_hook_occurrences = an["malformed_hook_occurrences"]
+    feedback_route_problems = an["feedback_route_problems"]
+    presents_problems = an["presents_problems"]
+    detail_problems = an["detail_problems"]
+    principal_output_problems = an["principal_output_problems"]
 
     hooks = resp.hooks
     if as_json:
@@ -264,6 +269,11 @@ def _workflow_check(selector, as_json, flow=None):
                     "hook_phase_mismatches": hook_phase_mismatches,
                     "unresolved_hook_targets": unresolved_hook_targets,
                     "disposition_problems": disposition_problems,
+                    "malformed_hook_occurrences": malformed_hook_occurrences,
+                    "feedback_route_problems": feedback_route_problems,
+                    "presents_problems": presents_problems,
+                    "detail_problems": detail_problems,
+                    "principal_output_problems": principal_output_problems,
                     "ok": ok,
                 },
                 indent=2,
@@ -335,8 +345,19 @@ def _workflow_check(selector, as_json, flow=None):
             "pass-end: names an outcome the stage cannot emit (no such edge): %s\n"
             % ", ".join(unreachable_pass_ends)
         )
-    for stage, message in disposition_problems:
+    for hook, gate, got, want in malformed_hook_occurrences:
+        sys.stderr.write(
+            "step '%s': %s has %d token(s), needs at least %d\n" % (gate, hook, got, want)
+        )
+    for stage, outcome, message in feedback_route_problems:
+        sys.stderr.write("step '%s': pr_feedback_route '%s': %s\n" % (stage, outcome, message))
+    for stage, message in presents_problems + detail_problems + disposition_problems:
         sys.stderr.write("step '%s': %s\n" % (stage, message))
+    for name, message in principal_output_problems:
+        if message.startswith("phase "):
+            sys.stderr.write("%s\n" % message)
+        else:
+            sys.stderr.write("step '%s': %s\n" % (name, message))
     return 0 if ok else 1
 
 
