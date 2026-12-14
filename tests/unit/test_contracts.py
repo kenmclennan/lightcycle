@@ -773,7 +773,7 @@ class TestRealStepsFlowComposition(unittest.TestCase):
         self.assertEqual(graph.target("spec-await-merge", "changes"), "spec-writer")
         self.assertEqual(flow.step_def("spec-await-merge").pr_merge, "spec-merged")
         self.assertEqual(flow.step_def("spec-await-merge").pr_close, "abandoned")
-        self.assertEqual(flow.step_def("spec-await-merge").mention_token, "@lc")
+        self.assertEqual(flow.step_def("spec-await-merge").mention_token, "/lc")
 
     def test_spec_merge_continues_into_the_code_phase(self):
         graph, flow, _ = self._graph_flow()

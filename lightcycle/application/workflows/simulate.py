@@ -7,6 +7,7 @@ from lightcycle.application.errors import UseCaseError
 from lightcycle.application.flow.claim_step import ClaimInput
 from lightcycle.application.flow.complete_step import CompleteInput
 from lightcycle.application.flow.script_result import apply_stage_result
+from lightcycle.application.pool.feedback_window import feedback_stage_of
 from lightcycle.application.pool.pr_writes import InlinePrWrites
 from lightcycle.application.pool.monitor_prs import MonitorPrsUseCase
 from lightcycle.application.work.close_item import CloseItemInput, CloseItemUseCase
@@ -262,7 +263,9 @@ class WorkflowSimulateUseCase:
         github = self._github_factory()
         github.script_ci_result(pr, (CheckRun(name="sim", status="completed", conclusion="success"),))
         if feedback:
-            github.script_feedback(pr, "@lc please take a look")
+            step_def = feedback_stage_of(dom_flow, stage)
+            token = (step_def.mention_token if step_def else None) or "/lc"
+            github.script_feedback(pr, "%s please take a look" % token)
         try:
             self._monitor(github).execute()
         except UseCaseError as e:

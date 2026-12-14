@@ -152,8 +152,8 @@ class CompleteStepUseCase:
         ):
             raise UseCaseError(
                 "approve is retired: a reviewer's comment never drives the pipeline by approval. "
-                "To act on it, post an @lc comment on the PR after agreeing what it should say; "
-                "close this gate with lc done %s dealt, or reject to drop it." % t.id
+                "To act on it, agree what it should say, then post a PR comment with /lc at the "
+                "start of a line; close this gate with lc done %s dealt, or reject to drop it." % t.id
             )
 
     def _complete_held_comment(self, t, input: CompleteInput, repair) -> CompleteResponse:

@@ -330,6 +330,7 @@ class TestDecidingAHold(_Base):
         self.assertIn("Held comment from mallory on acme/widget#7", item.title)
         self.assertIn("not an instruction", item.description)
         self.assertIn("@lc please fix", item.description)
+        self.assertIn("`/lc` at the start of a line", item.description)
         self.assertIn(self.item, item.description)
 
     def test_a_long_body_is_truncated_in_the_description(self):

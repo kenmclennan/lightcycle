@@ -45,7 +45,7 @@ class SkipIdleCiWatchUseCase:
             roles = roles_of(self._trusted_authors(), self._review_bots())
         except ConfigError:
             return None
-        step_def = feedback_stage_of(flow, poll_step)
+        step_def = feedback_stage_of(flow, poll_step.stage)
         mention_token = step_def.mention_token if step_def else None
         routes = routed(top_level, inline, reviews, roles, mention_token)
         already = (

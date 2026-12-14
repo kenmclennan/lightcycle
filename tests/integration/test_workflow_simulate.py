@@ -681,6 +681,15 @@ class TestCiSkipProbe(SimulateTestCase):
         self.assertIn("ci-skip probe: watch-ci skipped", resp.trace)
         self.assertIn("ci-skip probe: watch-ci kept (feedback)", resp.trace)
 
+    def test_a_slash_lc_workflow_is_probed_skipped_and_kept_on_feedback(self):
+        workflow = _CI_WORKFLOW_TEXT.replace("@lc", "/lc")
+        self.assertIn("await-merge  /lc", workflow)
+
+        resp, _store = self._run_direct(workflow, _CI_STEPS)
+
+        self.assertTrue(resp.ok, resp.violations)
+        self.assertIn("ci-skip probe: watch-ci kept (feedback)", resp.trace)
+
     def test_an_always_run_watcher_is_probed_kept_and_never_skipped(self):
         resp, _store = self._run_direct(_CI_WORKFLOW_TEXT, _CI_ALWAYS_RUN_STEPS)
 

@@ -1037,6 +1037,7 @@ class TestDoneRefusesUnexplainedSendBack(unittest.TestCase):
             self.assertIn("await-merge", str(ctx.exception))
             self.assertIn("changes", str(ctx.exception))
             self.assertIn("--note", str(ctx.exception))
+            self.assertIn("/lc at the start of a line", str(ctx.exception))
         self.assertNotEqual(store.get_node(gate).state.value, "done")
 
     def test_a_send_back_outcome_with_a_note_is_accepted(self):
