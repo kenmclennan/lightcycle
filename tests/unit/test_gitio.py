@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from lightcycle.adapters import gitio
 from lightcycle.adapters.gitio import GitAdapter
-from lightcycle.ports.git import GitReadError
+from lightcycle.ports.git import GitOutcome, GitReadError
 
 
 def _proc(returncode=0, stdout="", stderr=""):
@@ -294,6 +294,68 @@ class TestSyncToDefaultBranch(unittest.TestCase):
             outcome.detail,
             "no default branch found: origin/HEAD, origin/main and origin/master do not resolve",
         )
+
+
+class TestSyncToOrigin(unittest.TestCase):
+    UPSTREAM = "rev-parse --abbrev-ref --symbolic-full-name @{upstream}"
+
+    def _sync(self, answers=None):
+        queued = {key: list(value) for key, value in (answers or {}).items()}
+        ran = []
+
+        def side_effect(args, **kwargs):
+            command = " ".join(args[3:])
+            ran.append(command)
+            queue = queued.get(command)
+            result = queue.pop(0) if queue else _proc(0)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        with patch("lightcycle.adapters.gitio.run_in_group", side_effect=side_effect):
+            outcome = GitAdapter().sync_to_origin("/repo")
+        return outcome, ran
+
+    def test_a_fetch_that_fails_once_is_retried_and_the_sync_succeeds(self):
+        outcome, ran = self._sync({"fetch origin": [_proc(128, stderr="fatal: blip")]})
+
+        self.assertEqual(outcome, GitOutcome(ok=True))
+        self.assertEqual(ran.count("fetch origin"), 2)
+        self.assertEqual(ran[-1], "merge --ff-only @{upstream}")
+
+    def test_a_timed_out_fetch_is_retried(self):
+        timeout = subprocess.TimeoutExpired(cmd=["git"], timeout=gitio._GIT_TIMEOUT_SECONDS)
+
+        outcome, ran = self._sync({"fetch origin": [timeout]})
+
+        self.assertTrue(outcome.ok)
+        self.assertEqual(ran.count("fetch origin"), 2)
+
+    def test_a_fetch_that_fails_twice_reports_the_second_error_on_one_line(self):
+        outcome, ran = self._sync({"fetch origin": [
+            _proc(128, stderr="fatal: first"), _proc(128, stderr="fatal: second\n\nPlease b\n"),
+        ]})
+
+        self.assertFalse(outcome.ok)
+        self.assertEqual(outcome.detail, "git fetch origin failed: fatal: second Please b")
+        self.assertEqual(ran, ["fetch origin", "fetch origin"])
+
+    def test_a_branch_with_no_upstream_succeeds_without_merging(self):
+        outcome, ran = self._sync({self.UPSTREAM: [_proc(128, stderr="fatal: no upstream")]})
+
+        self.assertEqual(outcome, GitOutcome(ok=True))
+        self.assertFalse([c for c in ran if c.startswith("merge")])
+
+    def test_a_failed_merge_is_not_retried_and_names_the_command_and_error(self):
+        outcome, ran = self._sync(
+            {"merge --ff-only @{upstream}": [_proc(128, stderr="fatal: diverged")]}
+        )
+
+        self.assertFalse(outcome.ok)
+        self.assertEqual(
+            outcome.detail, "git merge --ff-only @{upstream} failed: fatal: diverged"
+        )
+        self.assertEqual(ran.count("merge --ff-only @{upstream}"), 1)
 
 
 class TestCloneIdentity(unittest.TestCase):

@@ -171,10 +171,11 @@ class WorktreeService:
         except GitReadError:
             is_new_branch = True
         if is_new_branch:
-            if not self._git.sync_to_origin(target):
+            synced = self._git.sync_to_origin(target)
+            if not synced.ok:
                 raise UseCaseError(
-                    "cannot set up workspace for %s: failed to sync '%s' with origin "
-                    "(fetch failed, or the local base has diverged)" % (item, target)
+                    "cannot set up workspace for %s: failed to sync '%s' with origin: %s"
+                    % (item, target, synced.detail)
                 )
             base = self._git.worktree_base(target)
             if base is None:
