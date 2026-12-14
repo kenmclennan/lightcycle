@@ -33,6 +33,8 @@ HOOK_MIN_ARITY = {
     MENTION_TOKEN: 2,
 }
 
+RETIRED_HOOKS = frozenset({"review_bot_allowlist", "pr_stack_shape"})
+
 
 CONSECUTIVE = "consecutive"
 TOTAL = "total"

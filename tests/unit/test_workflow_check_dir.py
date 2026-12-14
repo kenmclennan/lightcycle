@@ -77,6 +77,14 @@ def _drop_disposition(root, name="spec-driven"):
         return f.read()
 
 
+def _line_of(root, needle, name="spec-driven"):
+    with open(os.path.join(root, "workflows", name + ".md")) as f:
+        for number, line in enumerate(f.read().splitlines(), start=1):
+            if needle in line:
+                return number
+    raise AssertionError(needle)
+
+
 def run_check(*args):
     out, err = io.StringIO(), io.StringIO()
     with redirect_stdout(out), redirect_stderr(err):
@@ -176,6 +184,28 @@ class TestDispositionChecks(unittest.TestCase):
             ["code-await-merge", "spec-await-merge"])
 
 
+class TestWorkflowCheckDirUnknownHook(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        cli.set_container(_Container())
+        self.root = _bundle(self.tmp)
+
+    def test_a_misspelled_hook_fails_naming_the_file_line_and_hook_once(self):
+        path = os.path.join(self.root, "workflows", "spec-driven.md")
+        with open(path) as f:
+            text = f.read()
+        self.assertIn("hooks:\n", text)
+        with open(path, "w") as f:
+            f.write(text.replace("hooks:\n", "hooks:\n  on_pr_mrege  code-await-merge  merged\n", 1))
+        rc, out, err = run_check("--dir", self.root, "spec-driven")
+        self.assertEqual(rc, 1, err)
+        self.assertIn("spec-driven: FAILED", out)
+        message = "workflows/spec-driven.md line %d: unknown hook 'on_pr_mrege'" % _line_of(
+            self.root, "on_pr_mrege")
+        self.assertEqual(err.count(message), 1, err)
+
+
 class TestPinnedCheckNamesEveryProblem(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -205,6 +235,13 @@ class TestPinnedCheckNamesEveryProblem(unittest.TestCase):
         rc, out, _err = run_check(self.pin, "--json")
         self.assertEqual(rc, 1)
         self.assertTrue(json.loads(out)[key], out)
+
+    def test_an_unknown_hook_is_named_with_file_and_line(self):
+        self._add_hook("on_pr_mrege  code-await-merge  merged")
+        line = _line_of(self.root, "on_pr_mrege")
+        self._assert_named(
+            "workflows/spec-driven.md line %d: unknown hook 'on_pr_mrege'" % line,
+            "unknown_hooks")
 
     def test_a_presents_problem_is_named(self):
         self._edit("steps/write-code.md", "---\n", "---\npresents: pr\n")

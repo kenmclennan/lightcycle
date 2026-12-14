@@ -12,6 +12,7 @@ from lightcycle.domain.flow.hooks import (
     CI_FAILED_CAP,
     CI_FAILURE,
     CI_SUCCESS,
+    HOOK_MIN_ARITY,
     MENTION_TOKEN,
     PR_CLOSE,
     PR_CONFLICT,
@@ -20,6 +21,7 @@ from lightcycle.domain.flow.hooks import (
     PR_CONFLICT_ESCALATE,
     PR_FEEDBACK,
     PR_MERGE,
+    RETIRED_HOOKS,
     REVIEW_ROUNDS_CAP,
 )
 from tests.support.fake_fs import graph_text_from_metas
@@ -123,6 +125,45 @@ class TestFlowContracts(unittest.TestCase):
         a = contracts(metas)
         self.assertTrue(a.ok())
         self.assertEqual(a.as_dict()["ok"], True)
+
+def _hook_graph(*lines):
+    text = "entry: build\n\nhooks:\n" + "".join("  %s\n" % line for line in lines)
+    return parse_graph(text)
+
+
+def _hook_contracts(graph, metas):
+    return FlowContracts(Flow.from_graph(graph, metas), graph, metas)
+
+
+_HOOK_METAS = {"build": {"step": "build", "model": "x"}}
+
+
+class TestUnknownHooks(unittest.TestCase):
+    def test_only_the_names_neither_known_nor_retired_are_listed_with_their_lines(self):
+        graph = _hook_graph(
+            "pr_merge  build  merged",
+            "on_pr_mrege  build  merged",
+            "review_bot_allowlist  build  bot",
+            "pr_stack_shape  build  shape",
+            "nonsense",
+        )
+        a = _hook_contracts(graph, _HOOK_METAS)
+        expected = [[5, "on_pr_mrege"], [8, "nonsense"]]
+        self.assertEqual(a.unknown_hooks(), expected)
+        self.assertEqual(a.as_dict()["unknown_hooks"], expected)
+        self.assertFalse(a.ok())
+
+    def test_every_known_and_retired_name_is_accepted(self):
+        lines = ["%s  build  1  1  1" % name for name in [*HOOK_MIN_ARITY, *RETIRED_HOOKS]]
+        a = _hook_contracts(_hook_graph(*lines), _HOOK_METAS)
+        self.assertEqual(a.unknown_hooks(), [])
+
+    def test_a_graph_with_an_unknown_hook_still_loads(self):
+        graph = _hook_graph("on_pr_mrege  build  merged")
+        flow = Flow.from_graph(graph, _HOOK_METAS)
+        self.assertIsNone(flow.step_def("build").pr_merge)
+        self.assertIn("on_pr_mrege", graph.hooks)
+
 
 class TestUnresolvedSteps(unittest.TestCase):
     def test_destination_only_fileless_target_is_not_unresolved(self):
