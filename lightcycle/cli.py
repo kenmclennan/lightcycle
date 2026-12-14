@@ -160,9 +160,9 @@ COMMAND_GROUPS = [
         ("ps", "[--all] [--json]", "running workers (alive only; --all includes dead)"),
         ("logs", "<step|stage|run> [-f]", "tail a worker's or the loop's log"),
         ("show", "<id>", "one step or item as JSON (artifacts, resume-state)"),
-        ("peek", "<id> <stage>", "print a stage's step guidance as currently pinned for the given "
-         "item/step's workflow origin - lets a worker read another stage's instructions without "
-         "claiming them"),
+        ("peek", "<id> <stage>", "print a stage's step guidance for the given item/step's workflow, "
+         "at the origin's currently installed version - lets a worker read another stage's "
+         "instructions without claiming them"),
         ("trace", "<item> [--json]", "an item end to end: artifacts + child steps + logs"),
         ("worklog", "[start] [end]", "items shipped in a period (today, yesterday, YYYY-MM-DD)"),
         ("tui", "[--start]", "launch the interactive dashboard (priority list + pool/breaker status); --start first starts the pool in the background if it is not already running"),
