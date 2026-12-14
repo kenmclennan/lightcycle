@@ -783,6 +783,59 @@ class TestOwnFiles(unittest.TestCase):
         self.assertEqual(files, frozenset({"a.py", "b.py"}))
 
 
+def _contents(answers):
+    calls = []
+
+    def answer(argv, *a, **kw):
+        calls.append(argv)
+        if argv[1] == "pr":
+            return _proc(json.dumps({"baseRefName": "trunk"}))
+        url = argv[2]
+        if "/compare/" in url:
+            return _proc("mergebase\n")
+        for path, reply in answers.items():
+            if "/contents/%s?" % path in url:
+                if isinstance(reply, BaseException):
+                    raise reply
+                return reply
+        raise AssertionError("unexpected call %r" % (argv,))
+
+    return MagicMock(side_effect=answer), calls
+
+
+class TestBaseCopies(unittest.TestCase):
+    def setUp(self):
+        self.adapter = GitHubEventsAdapter()
+
+    def test_base_copies_reads_each_path_at_the_merge_base(self):
+        mock_run, calls = _contents({
+            "here.py": _proc("blob1\n"),
+            "gone.py": _proc("", returncode=1, stderr="gh: Not Found (HTTP 404)"),
+        })
+        with patch("lightcycle.adapters.github.run_in_group", mock_run):
+            copies = self.adapter.base_copies(_PR, "sha1", frozenset({"here.py", "gone.py"}))
+
+        self.assertEqual(copies, {"here.py": "blob1", "gone.py": None})
+        urls = [c[2] for c in calls if "/contents/" in c[2]]
+        self.assertEqual(len(urls), 2)
+        for url in urls:
+            self.assertTrue(url.endswith("?ref=mergebase"), url)
+
+    def test_base_copies_fails_on_an_unreadable_path(self):
+        cases = {
+            "other error": _proc("", returncode=1, stderr="gh: boom (HTTP 500)"),
+            "empty sha": _proc(""),
+            "timeout": subprocess.TimeoutExpired(cmd=["gh"], timeout=30),
+        }
+        for name, reply in cases.items():
+            with self.subTest(name):
+                mock_run, _calls = _contents({"here.py": reply})
+                with patch("lightcycle.adapters.github.run_in_group", mock_run):
+                    copies = self.adapter.base_copies(_PR, "sha1", frozenset({"here.py"}))
+
+                self.assertIsInstance(copies, ReadFailure)
+
+
 class TestCheckRuns(unittest.TestCase):
     def setUp(self):
         self.adapter = GitHubEventsAdapter()

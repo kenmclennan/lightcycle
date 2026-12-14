@@ -237,6 +237,15 @@ def test_own_files_passes_through_to_the_port():
     assert github.calls == [("own_files", _PR, "h1")]
 
 
+def test_base_copies_passes_through_to_the_port():
+    github = FakeGitHub(base_copies_by_sha={(_PR, "h1"): {"a.py": "blob"}})
+    snap = PrSnapshot(github)
+
+    assert snap.base_copies(_PR, "h1", frozenset({"a.py"})) == {"a.py": "blob"}
+
+    assert github.calls == [("base_copies", _PR, "h1")]
+
+
 class TestHeadLagsBranch(unittest.TestCase):
     def _lags(self, **view):
         snap = PrSnapshot(FakeGitHub())

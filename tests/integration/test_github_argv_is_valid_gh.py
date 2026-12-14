@@ -58,7 +58,7 @@ def _captured_argvs():
         adapter.pr_view(_PR)
         adapter.changed_files(_PR, "deadbeef", "main")
         adapter.own_files(_PR, "deadbeef")
-        adapter.deleted_on_base(_PR, "deadbeef", frozenset({"a/b c.py"}))
+        adapter.base_copies(_PR, "deadbeef", frozenset({"a/b c.py"}))
 
     return [c for c in calls if c and c[0] == "gh"]
 

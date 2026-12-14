@@ -158,9 +158,7 @@ class GitHubEventsPort(ABC):
         pass
 
     @abstractmethod
-    def deleted_on_base(
-        self, pr: str, sha: str, paths: frozenset
-    ) -> Union[frozenset, ReadFailure]:
+    def base_copies(self, pr: str, sha: str, paths: frozenset) -> Union[dict, ReadFailure]:
         pass
 
     @abstractmethod

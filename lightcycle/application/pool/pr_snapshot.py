@@ -198,8 +198,8 @@ class PrSnapshot(GitHubEventsPort):
     def own_files(self, pr, sha):
         return self._github.own_files(pr, sha)
 
-    def deleted_on_base(self, pr, sha, paths):
-        return self._github.deleted_on_base(pr, sha, paths)
+    def base_copies(self, pr, sha, paths):
+        return self._github.base_copies(pr, sha, paths)
 
     def pr_view(self, pr):
         return self._github.pr_view(pr)
