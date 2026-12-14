@@ -127,7 +127,8 @@ class DispatchPrFeedbackUseCase:
             reason = (
                 _unread_reason(pr, ["last_push_time"]) if isinstance(last_push, NotYetRead) else None)
             return _Feedback(failed=True), reason
-        since = feedback_window_start(run, last_push)
+        cutoff = feedback_window_start(run, last_push)
+        since = feedback_window_start(run, 0.0)
         top_level = self._github.comments_since(pr, since)
         inline = self._github.pull_comments(pr, since)
         reviews = self._github.reviews(pr, since)
@@ -169,11 +170,12 @@ class DispatchPrFeedbackUseCase:
         for kind, items in (
             ("inline", gates.inline), ("review", gates.review), ("mention", gates.mention),
         ):
-            for held in self._keyed(step, run, kind, items):
+            newer = [i for i in items if i.created_at > max(last_push, since)]
+            for held in self._keyed(step, run, kind, newer):
                 self._hold.execute(run, origin, pr, held, mention_token)
 
         return _Feedback(
-            admitted=admitted, approved=self._store.approved_holds(run.id), cutoff=since), None
+            admitted=admitted, approved=self._store.approved_holds(run.id), cutoff=cutoff), None
 
     def _settle(self, step, reason):
         held = [

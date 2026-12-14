@@ -19,8 +19,8 @@ class _Log:
         pass
 
 
-def _comment(ts):
-    return (ts, Comment(author="reviewer", body="@lc fix this", is_top_level=True,
+def _comment(ts, author="reviewer"):
+    return (ts, Comment(author=author, body="@lc fix this", is_top_level=True,
                         id=str(ts), created_at=ts))
 
 
@@ -57,6 +57,10 @@ class _Rig:
     def feedback_steps(self):
         return [n for n in self.store.all_nodes()
                 if n.type == "step" and n.stage == "handle-feedback"]
+
+    def hold_steps(self):
+        return [n for n in self.store.all_nodes_including_done()
+                if n.type == "step" and n.stage == "review-held-comment"]
 
     def cutoff_artifacts(self):
         return [r.artifact.value for r in self.store.artifact_log(self.item)
@@ -99,21 +103,21 @@ class TestFeedbackCutoff(unittest.TestCase):
         run = rig.store.current_run(rig.item, None)
         self.assertEqual(run.comments_dispatched_through, "2500.0")
 
-    def test_a_comment_at_exactly_the_carried_cutoff_is_not_dispatched(self):
-        at = _Rig([_comment(1000.0)], strict_bases=[_BASE], behind_prs=[_PR],
+    def test_an_untrusted_comment_at_exactly_the_carried_cutoff_is_not_held(self):
+        at = _Rig([_comment(1000.0, "mallory")], strict_bases=[_BASE], behind_prs=[_PR],
                   base_keys={_PR: _BASE}, update_pushed_at=2000.0)
         at.poll_once()
         at.request_update()
         at.poll_once()
         at.dispatch.execute()
-        self.assertEqual(at.feedback_steps(), [])
+        self.assertEqual(at.hold_steps(), [])
 
-        after = self._updating_rig([_comment(1000.5)])
+        after = self._updating_rig([_comment(1000.5, "mallory")])
         after.poll_once()
         after.request_update()
         after.poll_once()
         after.dispatch.execute()
-        self.assertEqual(len(after.feedback_steps()), 1)
+        self.assertEqual(len(after.hold_steps()), 1)
 
     def test_a_chain_of_pool_updates_before_the_next_full_read_keeps_the_cutoff(self):
         rig = self._updating_rig()

@@ -161,6 +161,26 @@ class TestEachRouteAppliesTheSameRule(_Base):
         self.assertEqual(self._feedback_steps(), [])
 
 
+class TestUntrustedBeforeAPush(_Base):
+    def test_an_untrusted_comment_before_the_push_is_not_held(self):
+        self._build(FakeGitHub(push_time=1000.0, timed_comments=[
+            _mention(500.0, "ken", "c1"), _mention(600.0, "mallory", "c2")]))
+
+        self.uc.execute()
+
+        self.assertEqual(self._artifact(self._feedback_steps()[0].id), ["mention:c1"])
+        self.assertEqual(self._hold_steps(), [])
+
+    def test_an_untrusted_comment_before_the_push_is_not_held_after_a_dispatch(self):
+        self._build(FakeGitHub(push_time=1000.0, timed_comments=[
+            _mention(500.0, "ken", "c1"), _mention(600.0, "mallory", "c2")]))
+
+        self.uc.execute()
+        self.uc.execute()
+
+        self.assertEqual(self._hold_steps(), [])
+
+
 class TestMixedFeedback(_Base):
     def test_a_trusted_comment_with_an_untrusted_reply_dispatches_one_and_holds_the_other(self):
         gh = FakeGitHub(push_time=1000.0, timed_comments=[
