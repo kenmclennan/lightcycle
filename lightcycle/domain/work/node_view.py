@@ -12,5 +12,6 @@ class NodeView:
 
     def as_dict(self) -> dict:
         d = self.step.as_dict()
-        d["item_artifacts"] = [a.as_dict() for a in self.item_artifacts]
+        if self.step.type == "step":
+            d["item_artifacts"] = [a.as_dict() for a in self.item_artifacts]
         return d
