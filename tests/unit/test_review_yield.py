@@ -846,7 +846,7 @@ if __name__ == "__main__":
 class TestDoneRefusesUnexplainedSendBack(unittest.TestCase):
     def _rig(self):
         store = FakeStore()
-        item = store.create_item("f", "d", workflow="o/w@0ld")
+        item = store.create_item("f", "d")
         flow = flow_from_metas({
             "w": {"model": "sonnet", "step": "write-code", "routes": {"done": "await-merge"},
                   "phase": "code"},
