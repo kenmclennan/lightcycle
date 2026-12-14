@@ -1,10 +1,14 @@
 from tests.support.store_seed import held_comment, seed_hold_state
 import dataclasses
 import json
+import os
+import tempfile
 import unittest
 from unittest import mock
 from tests.support.null_collaborators import NoopWorktrees
 
+from lightcycle.adapters.workflow_bundle import WorkflowBundleAdapter
+from lightcycle.adapters.workflow_source import WorkflowSourceAdapter
 from lightcycle.application.errors import UseCaseError
 from lightcycle.application.feedback.review_yield import ReviewYieldUseCase
 from lightcycle.application.flow import CompleteStepUseCase
@@ -12,6 +16,7 @@ from lightcycle.application.flow.complete_step import CompleteInput
 from lightcycle.application.flow.escapes import EscapeRecorder
 from lightcycle.application.flow.refuse_unexplained_send_back import RefuseUnexplainedSendBackUseCase
 from lightcycle.application.pool.dispatch_pr_feedback import DispatchPrFeedbackUseCase
+from lightcycle.application.services.flow import FlowService
 from lightcycle.application.work.link_artifact import LinkArtifactInput, LinkArtifactUseCase
 from lightcycle.application.work.link_source import LinkSourceUseCase
 from lightcycle.domain.feedback.review_yield import (
@@ -19,6 +24,8 @@ from lightcycle.domain.feedback.review_yield import (
     parse_findings,
 )
 from lightcycle.domain.money import Cost
+from lightcycle.domain.work.artifact import Artifact
+from lightcycle.domain.work.outputs import classify_step_rows
 from lightcycle.ports.github import Comment
 from tests.support.fake_fs import flow_from_metas
 from tests.support.fake_github import FakeGitHub
@@ -74,6 +81,34 @@ class _Rig:
     def to_gate(self):
         self.done("done")
         return self.done("done")
+
+
+def _unrecord(store, *items):
+    for item in items:
+        for step in store.children(item):
+            store.remove_artifact(step.id, "review-verdict")
+
+
+def _records_of(store, step):
+    return [a for a in store.item_artifacts(step) if a.type == "review-verdict"]
+
+
+class _PinnedFlows(_FlowAdapter):
+    def __init__(self, flows, pins=None):
+        super().__init__(_FLOW)
+        self.flows = flows
+        self.pins = pins or {}
+
+    def workflow_for(self, step):
+        return self.pins.get(step.item, "o/w@old")
+
+    def resolve_selection(self, selector):
+        return selector if "@" in selector else "%s@new" % selector
+
+    def load_flow(self, name=None, project=None):
+        if name not in self.flows:
+            raise ValueError("workflow %r not found" % name)
+        return self.flows[name]
 
 
 class TestFlowParsing(unittest.TestCase):
@@ -415,7 +450,8 @@ class TestReviewYield(unittest.TestCase):
         self.assertEqual(stage["cost_usd"], sum(r["cost_usd"] for r in stage["verdict_rows"]))
         self.assertEqual(
             {k for k in stage["verdict_rows"][0]},
-            {"step", "item", "pass", "phase", "outcome", "closed_at", "cost_usd", "findings", "effort"})
+            {"step", "item", "pass", "phase", "outcome", "closed_at", "cost_usd", "findings", "effort",
+             "resolved_by"})
 
     def test_a_stored_finding_with_a_layer_key_is_counted_and_returned_unchanged(self):
         rig = _Rig()
@@ -499,6 +535,7 @@ class TestReviewYield(unittest.TestCase):
 
     def test_steps_whose_stage_the_flow_does_not_declare_are_counted_not_dropped(self):
         rig, _r, _p = self._setup()
+        _unrecord(rig.store, rig.item)
         report = ReviewYieldUseCase(rig.store, _FlowAdapter(flow_from_metas({
             "x": {"model": "sonnet", "step": "other", "routes": {"done": "more"}},
         }))).execute(None)
@@ -529,7 +566,8 @@ class TestReviewYield(unittest.TestCase):
         rig, _r, _p = self._setup()
         report = self._report(rig, "2026-01-01")
         self.assertEqual(
-            set(report), {"since", "stages", "unattributed_escapes", "undeclared_steps"})
+            set(report), {"since", "stages", "unattributed_escapes", "unattributed_verdicts",
+                          "undeclared_steps", "unresolved_steps"})
         self.assertEqual(
             set(report["stages"][0]),
             {"workflow", "stage", "pass_outcome", "verdicts", "passes", "rejections", "cost_usd",
@@ -621,6 +659,186 @@ class TestPrFigures(unittest.TestCase):
         self.assertEqual((stage["rejections"], stage["findings"]["count"]), (0, 1))
 
 
+class TestVerdictRecord(unittest.TestCase):
+    def test_closing_a_review_step_records_its_pass_outcomes_and_phase(self):
+        rig = _Rig()
+        rig.done("done")
+        review = rig.done("done")
+        self.assertEqual(
+            [(json.loads(a.value), a.internal) for a in _records_of(rig.store, review)],
+            [({"pass": ["done"], "phase": "code"}, True)])
+
+    def test_a_non_review_step_or_a_repair_close_records_nothing_more(self):
+        rig = _Rig()
+        write = rig.done("done")
+        review = rig.done("done")
+        self.assertEqual(len(_records_of(rig.store, review)), 1)
+        for step in (write, review):
+            rig.complete.execute(CompleteInput(step=step, outcome="done"))
+        self.assertEqual(_records_of(rig.store, write), [])
+        self.assertEqual(len(_records_of(rig.store, review)), 1)
+        rig.store.remove_artifact(review, "review-verdict")
+        rig.complete.execute(CompleteInput(step=review, outcome="done"))
+        self.assertEqual(_records_of(rig.store, review), [])
+
+    def test_attach_refuses_review_verdict(self):
+        rig = _Rig()
+        rig.done("done")
+        review = rig.done("done")
+        before = _records_of(rig.store, review)
+        with self.assertRaises(UseCaseError) as ctx:
+            LinkArtifactUseCase(rig.store, _FlowAdapter(_FLOW)).execute(LinkArtifactInput(
+                item=review, atype="review-verdict", value="{}", replace=True))
+        self.assertEqual(
+            str(ctx.exception),
+            "'review-verdict' is written by the engine when a review step closes; "
+            "it cannot be attached")
+        self.assertEqual(_records_of(rig.store, review), before)
+
+    def test_a_verdict_record_is_bookkeeping_not_a_record(self):
+        verdict = Artifact(type="review-verdict", value="{}", internal=True)
+        reflection = Artifact(type="reflection", value="r", internal=True)
+        outputs, records = classify_step_rows([verdict, reflection], frozenset({"review-verdict"}))
+        self.assertEqual((outputs, records), ([], [reflection]))
+
+
+class TestPrunedPins(unittest.TestCase):
+    def _reviewed(self):
+        rig = _Rig()
+        rig.done("done")
+        review = rig.done("done")
+        return rig, review
+
+    def _report(self, rig, flows, pins=None):
+        return ReviewYieldUseCase(rig.store, _PinnedFlows(flows, pins)).execute(None)
+
+    def test_a_recorded_verdict_is_counted_when_no_workflow_loads(self):
+        rig, _review = self._reviewed()
+        report = self._report(rig, {})
+        (stage,) = report["stages"]
+        self.assertEqual(
+            (stage["verdicts"], stage["passes"], stage["verdict_rows"][0]["resolved_by"]),
+            (1, 1, "record"))
+        self.assertEqual(report["unresolved_steps"], 1)
+
+    def test_an_unrecorded_verdict_is_counted_from_the_installed_version(self):
+        rig, review = self._reviewed()
+        _unrecord(rig.store, rig.item)
+        report = self._report(rig, {"o/w@new": _FLOW})
+        (row,) = report["stages"][0]["verdict_rows"]
+        self.assertEqual((row["step"], row["resolved_by"]), (review, "current"))
+        self.assertEqual(report["unresolved_steps"], 0)
+
+    def test_a_pinned_version_that_loads_wins_over_the_installed_one(self):
+        rig, _review = self._reviewed()
+        _unrecord(rig.store, rig.item)
+        (stage,) = self._report(rig, {"o/w@old": _FLOW, "o/w@new": _SEVERAL_FLOW})["stages"]
+        self.assertEqual(
+            (stage["pass_outcome"], stage["verdict_rows"][0]["resolved_by"]), ("done", "pin"))
+
+    def test_a_step_with_findings_that_nothing_resolves_is_listed_as_unattributed(self):
+        rig = _Rig()
+        rig.done("done")
+        rejected = rig.done("rejected")
+        rig.done("done")
+        rig.done("done")
+        rig.store.add_artifact(rejected, "review-findings", json.dumps([_finding()]), internal=True)
+        _unrecord(rig.store, rig.item)
+        report = self._report(rig, {})
+        (row,) = report["unattributed_verdicts"]
+        self.assertEqual(
+            (row["step"], row["item"], row["stage"], row["outcome"], row["findings"]),
+            (rejected, rig.item, "review-code", "rejected", [_finding()]))
+        self.assertEqual(
+            set(row),
+            {"step", "item", "workflow", "stage", "outcome", "closed_at", "cost_usd", "findings"})
+        self.assertEqual(report["unresolved_steps"], 3)
+        self.assertEqual(report["stages"], [])
+
+    def test_a_window_mixing_resolvable_and_unresolvable_steps_counts_each_once(self):
+        rig, review = self._reviewed()
+        odd = rig.store.create_step(stage="mystery", role="agent", item=rig.item)
+        rig.store.complete_step_atomic(odd, "done", None, None)
+        gone = rig.store.create_item("gone", "d")
+        plant_pr(rig.store, gone, "https://github.com/x/y/pull/2", phase="code")
+        rig.current = rig.store.create_step(stage="write-code", role="agent", item=gone)
+        rig.done("done")
+        rig.done("done")
+        _unrecord(rig.store, rig.item, gone)
+        report = self._report(rig, {"o/w@old": _FLOW}, {gone: "p/x@gone"})
+        (stage,) = report["stages"]
+        self.assertEqual([r["step"] for r in stage["verdict_rows"]], [review])
+        self.assertEqual((report["unresolved_steps"], report["undeclared_steps"]), (2, 1))
+        self.assertEqual(report["unattributed_verdicts"], [])
+
+    def test_escapes_against_a_pruned_pin_verdict_are_attributed(self):
+        rig = _Rig()
+        review = rig.to_gate()
+        rig.done("changes", note="rename")
+        fix = rig.store.create_item("fix", "d")
+        LinkSourceUseCase(rig.store).execute(fix, [rig.item], None)
+        report = self._report(rig, {})
+        (stage,) = report["stages"]
+        self.assertEqual(
+            sorted((r["kind"], r["verdict_step"]) for r in stage["escape_rows"]),
+            [("post-merge", review), ("rework", review)])
+        self.assertEqual(report["unattributed_escapes"], [])
+
+    def test_passes_follow_each_rows_own_pass_outcomes(self):
+        store = FakeStore()
+        item = store.create_item("f", "d")
+        for outcomes in (["next"], ["next", "complete"]):
+            step = store.create_step(stage="review-code", role="agent", item=item)
+            store.complete_step_atomic(step, "complete", None, None)
+            store.replace_artifact(
+                step, "review-verdict", json.dumps({"pass": outcomes, "phase": "code"}),
+                internal=True)
+        (stage,) = ReviewYieldUseCase(store, _PinnedFlows({})).execute(None)["stages"]
+        self.assertEqual(
+            (stage["passes"], stage["rejections"], stage["pass_outcome"]),
+            (1, 1, "next, complete"))
+
+
+class _DataRootConfig:
+    def __init__(self, data_root, prompts_root):
+        self._data_root = data_root
+        self._prompts_root = prompts_root
+
+    def data_root(self):
+        return self._data_root
+
+    def prompts_root(self):
+        return self._prompts_root
+
+
+class TestDeletedVersionDirectory(unittest.TestCase):
+    def _write(self, root, relative, text):
+        path = os.path.join(root, relative)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(text)
+
+    def test_a_deleted_version_directory_resolves_from_the_installed_version(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        config = _DataRootConfig(tmp.name, os.path.join(tmp.name, "prompts"))
+        installed = os.path.join(tmp.name, "workflows", "o", "new")
+        self._write(installed, "workflows/w.md", "edges:\n  review-code  done  await-merge\n")
+        self._write(installed, "steps/review-code.md",
+                    "---\nmodel: sonnet\nreview: done\n---\n\nreview\n")
+        bundle = WorkflowBundleAdapter()
+        source = WorkflowSourceAdapter(config, bundle)
+        source.write_registry("o", "https://example.invalid/o", None, "new", False)
+        store = FakeStore()
+        item = store.create_item("f", "d", workflow="o/w@0ld")
+        step = store.create_step(stage="review-code", role="agent", item=item)
+        store.complete_step_atomic(step, "done", None, None)
+        flow = FlowService(bundle, store, config=config, workflow_source=source)
+        (stage,) = ReviewYieldUseCase(store, flow).execute(None)["stages"]
+        self.assertEqual((stage["workflow"], stage["verdicts"], stage["passes"]), ("o/w", 1, 1))
+        self.assertEqual(stage["verdict_rows"][0]["resolved_by"], "current")
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -628,7 +846,7 @@ if __name__ == "__main__":
 class TestDoneRefusesUnexplainedSendBack(unittest.TestCase):
     def _rig(self):
         store = FakeStore()
-        item = store.create_item("f", "d")
+        item = store.create_item("f", "d", workflow="o/w@0ld")
         flow = flow_from_metas({
             "w": {"model": "sonnet", "step": "write-code", "routes": {"done": "await-merge"},
                   "phase": "code"},

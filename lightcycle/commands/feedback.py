@@ -98,6 +98,8 @@ def cmd_review_yield(argv):
             g["workflow"] or "-", g["stage"], g["verdicts"], g["passes"], g["rejections"],
             g["findings"]["count"], g["escapes"]["count"], g["cost_usd"], g["prs"]))
     print("unattributed escapes: %d" % len(report["unattributed_escapes"]))
+    print("unattributed verdicts: %d" % len(report["unattributed_verdicts"]))
+    print("unresolved steps: %d" % report["unresolved_steps"])
     print("undeclared steps: %d" % report["undeclared_steps"])
     return 0
 
