@@ -272,7 +272,7 @@ class CompleteStepUseCase:
             return None
         close = CloseItemInput(
             item=t.item, reason=_AUTO_CLOSE_REASON,
-            disposition=closing_disposition(self._store, self._flow, node, outcome))
+            disposition=closing_disposition(self._store, self._flow, node, t, outcome))
         return ClosePlan(close=close, findings=tuple(self._closer.teardown_findings(close)))
 
     def _complete_workflow(self, t, input: CompleteInput, repair) -> CompleteResponse:

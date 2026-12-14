@@ -29,6 +29,7 @@ from lightcycle.application.flow.engine_steps import (
 )
 from lightcycle.application.flow.next_step import NextStepResolver
 from lightcycle.application.services.flow import FlowService
+from lightcycle.domain.flow.flow import Flow
 from lightcycle.domain.work import State, compose_step_title
 from lightcycle.ports.workers import RegistryUnreadable
 from tests.support.fake_fs import FakeFs, graph_text_from_metas
@@ -599,6 +600,61 @@ class TestEngineStepOutcomes(unittest.TestCase):
                 _, sid = self._step(s, stage, label)
                 self._uc(s).execute(CompleteInput(step=sid, outcome=outcome))
                 self.assertEqual(s.get_node(sid).state, "done")
+
+
+class TestEngineStepDisposition(unittest.TestCase):
+    def _close(self, stage, label, outcome, flow=None, workflow=None):
+        s = FakeStore()
+        item = s.create_item("engine", "a description", workflow=workflow, shortcode="GRID")
+        s.label_add(item, label)
+        sid = s.create_step(stage=stage, role="agent", item=item)
+        if stage != DAILY_SUMMARY_STEP:
+            s.file_hold("run-1", "inline:1", "a", "b", None, None, 1.0)
+            s.attach_hold("run-1", "inline:1", item, sid)
+        CompleteStepUseCase(
+            s, flow or flow_for(METAS, s), FakeWorktrees(), config=None,
+        ).execute(CompleteInput(step=sid, outcome=outcome, by_engine=True))
+        return s.get_node(item)
+
+    def _assert_abandoned(self, stage, label, outcome):
+        item = self._close(stage, label, outcome)
+        self.assertEqual(item.state, "done")
+        self.assertEqual(item.disposition, "abandoned")
+
+    def test_abandoned_daily_summary_records_abandoned(self):
+        self._assert_abandoned(DAILY_SUMMARY_STEP, "summary-origin", "abandoned")
+
+    def test_rejected_held_comment_records_abandoned(self):
+        self._assert_abandoned(HELD_COMMENT_STEP, "held-comment-origin", "reject")
+
+    def test_withdrawn_held_comment_records_abandoned(self):
+        self._assert_abandoned(HELD_COMMENT_STEP, "held-comment-origin", "withdrawn")
+
+    def test_superseded_held_comment_records_abandoned(self):
+        self._assert_abandoned(HELD_COMMENT_STEP, "held-comment-origin", "superseded")
+
+    def test_rejected_triage_records_abandoned(self):
+        self._assert_abandoned(TRIAGE_HELD_COMMENT_STEP, "held-comment-origin", "reject")
+
+    def test_withdrawn_triage_records_abandoned(self):
+        self._assert_abandoned(TRIAGE_HELD_COMMENT_STEP, "held-comment-origin", "withdrawn")
+
+    def test_superseded_triage_records_abandoned(self):
+        self._assert_abandoned(TRIAGE_HELD_COMMENT_STEP, "held-comment-origin", "superseded")
+
+    def test_unmapped_engine_outcome_records_completed(self):
+        item = self._close(HELD_COMMENT_STEP, "held-comment-origin", "dealt")
+        self.assertEqual(item.disposition, "completed")
+
+    def test_workflow_declared_disposition_wins_over_the_engine_one(self):
+        class Declaring:
+            def flow_for(self, item):
+                return Flow({}, disposition={"abandoned": "completed"})
+
+        item = self._close(
+            DAILY_SUMMARY_STEP, "summary-origin", "abandoned",
+            flow=Declaring(), workflow="spec-driven")
+        self.assertEqual(item.disposition, "completed")
 
 
 class TestCompleteStepCascadeClose(unittest.TestCase):

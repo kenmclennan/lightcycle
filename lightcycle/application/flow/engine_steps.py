@@ -35,6 +35,12 @@ ENGINE_STEP_OUTCOMES = {
     LIFECYCLE_FAILURE_STEP: ("done",),
 }
 
+ENGINE_STEP_DISPOSITIONS = {
+    DAILY_SUMMARY_STEP: {"abandoned": "abandoned"},
+    HELD_COMMENT_STEP: {"superseded": "abandoned", "withdrawn": "abandoned", "reject": "abandoned"},
+    TRIAGE_HELD_COMMENT_STEP: {"superseded": "abandoned", "withdrawn": "abandoned", "reject": "abandoned"},
+}
+
 
 def engine_display_of(step):
     return ENGINE_STEP_DISPLAY.get(step)
