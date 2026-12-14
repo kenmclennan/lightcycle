@@ -1,4 +1,5 @@
 from tests.support.store_seed import seed_day_summary_claim, seed_usage
+import asyncio
 import datetime
 import os
 import threading
@@ -74,6 +75,8 @@ from tests.support.tui_harness import (
     make_test_container,
 )
 from tests.support.step_factory import create_owned_step
+
+HANG_GUARD_SECONDS = 60
 
 
 def _cell_text(value):
@@ -3658,28 +3661,32 @@ class TestReportOffTheUiThread(unittest.TestCase):
     def _blocked_report(self, store):
         release = threading.Event()
         started = threading.Event()
+        finished = threading.Event()
 
         def compute(day):
             started.set()
-            release.wait(10)
+            release.wait(HANG_GUARD_SECONDS)
+            finished.set()
             return ReportUseCase(store).execute(ReportInput(day))
 
         self.addCleanup(release.set)
-        return compute, started, release
+        return compute, started, release, finished
 
     def test_switching_to_report_returns_before_the_use_case_finishes_and_shows_loading(self):
         store = FakeStore()
         item = store.create_item("done item", "a description")
         store.complete_node(item, "merged", disposition="completed")
         _store_summary(store, "Closed one item.")
-        compute, started, release = self._blocked_report(store)
+        compute, started, release, finished = self._blocked_report(store)
         session = launch(make_test_container(store=store), report_compute=compute)
         self.addCleanup(session.close)
 
         for _ in range(3):
             session._run(session.pilot.press("]"))
 
-        self.assertTrue(started.wait(5))
+        self.assertTrue(session._run(asyncio.to_thread(started.wait, HANG_GUARD_SECONDS)))
+        session._run(session.pilot.pause())
+        self.assertFalse(finished.is_set())
         self.assertEqual(session.app._view, "report")
         loading = session.app.query_one("#report-loading", Static)
         self.assertTrue(loading.display)
@@ -3719,7 +3726,7 @@ class TestReportOffTheUiThread(unittest.TestCase):
 
     def test_a_result_that_lands_after_leaving_the_tab_is_not_applied(self):
         store = FakeStore()
-        compute, started, release = self._blocked_report(store)
+        compute, started, release, _ = self._blocked_report(store)
         session = launch(make_test_container(store=store), report_compute=compute)
         self.addCleanup(session.close)
         for _ in range(3):
