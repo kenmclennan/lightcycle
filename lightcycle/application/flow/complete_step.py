@@ -29,6 +29,7 @@ from lightcycle.application.work.step_inputs import StepInputs
 from lightcycle.application.work.pending_reflections import pass_reflection_count
 from lightcycle.domain.contracts import StepContract
 from lightcycle.domain.work import NodeSpec
+from lightcycle.domain.work.review_verdict import REVIEW_VERDICT, ReviewVerdict
 from lightcycle.domain.work.state import State
 
 HOLD_OUTCOME_STATES = {
@@ -383,7 +384,14 @@ class CompleteStepUseCase:
             ScheduleCompletion(self._store, self._flow).execute(t, input.outcome)
             if not repair:
                 flow = self._flow.load_flow(name)
-                if input.outcome in flow.step_def(t.stage).sends_back:
+                definition = flow.step_def(t.stage)
+                if definition.review:
+                    self._store.replace_artifact(
+                        t.id, REVIEW_VERDICT,
+                        ReviewVerdict(definition.review, definition.phase).to_json(),
+                        internal=True,
+                    )
+                if input.outcome in definition.sends_back:
                     self._escapes.record_change_request(flow, t, input.note)
             if repair:
                 target = self._human_successor(t)

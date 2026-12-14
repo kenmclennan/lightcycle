@@ -18,6 +18,7 @@ from lightcycle.domain.feedback.review_yield import (
 from lightcycle.domain.money import Cost
 from lightcycle.domain.runs import prs_of
 from lightcycle.domain.work import State
+from lightcycle.domain.work.review_verdict import REVIEW_VERDICT, ReviewVerdict
 from lightcycle.domain.workflows.identity import parse_pin
 from lightcycle.ports.store import NodeNotFoundError
 
@@ -29,19 +30,27 @@ _ENGINE_STAGES = frozenset({
 POST_MERGE = "post-merge"
 REWORK = "rework"
 
+BY_RECORD = "record"
+BY_PIN = "pin"
+BY_CURRENT = "current"
+
+_NOT_REVIEW = "not-review"
+_UNDECLARED = "undeclared"
+_UNRESOLVED = "unresolved"
+
 
 class _Stage:
-    def __init__(self, workflow, stage, pass_outcomes):
+    def __init__(self, workflow, stage):
         self.workflow = workflow
         self.stage = stage
-        self.pass_outcomes = pass_outcomes
+        self.pass_outcomes = {}
+        self.passes = 0
         self.prs = 0
         self.items = set()
         self.verdict_rows = []
         self.escape_rows = []
 
     def as_dict(self):
-        passes = sum(1 for r in self.verdict_rows if r["outcome"] in self.pass_outcomes)
         reported = [r for r in self.verdict_rows if r["findings"] is not None]
         by_source = {}
         for row in self.escape_rows:
@@ -55,8 +64,8 @@ class _Stage:
             "stage": self.stage,
             "pass_outcome": ", ".join(self.pass_outcomes),
             "verdicts": len(self.verdict_rows),
-            "passes": passes,
-            "rejections": len(self.verdict_rows) - passes,
+            "passes": self.passes,
+            "rejections": len(self.verdict_rows) - self.passes,
             "items": len(self.items),
             "prs": self.prs,
             "cost_usd": cost.to_usd(),
@@ -78,16 +87,22 @@ class ReviewYieldUseCase:
 
     def execute(self, since):
         floor = since or ""
+        self._loaded = {}
         stages = {}
-        undeclared = 0
+        counts = {_NOT_REVIEW: 0, _UNDECLARED: 0, _UNRESOLVED: 0}
+        unattributed_verdicts = []
         for step in self._store.nodes_closed_since(floor):
             if step.type != "step" or step.state != State.DONE or step.stage in _ENGINE_STAGES:
                 continue
-            definition = self._definition(step)
-            if definition is None:
-                undeclared += 1
-            elif definition.review:
-                self._verdict_row(stages, step, definition)
+            verdict, resolution = self._classify(step)
+            if verdict is not None:
+                self._verdict_row(stages, step, verdict, resolution)
+                continue
+            findings = self._findings_of(step)
+            if findings is None:
+                counts[resolution] += 1
+            else:
+                unattributed_verdicts.append(self._unattributed_verdict_row(step, findings))
         unattributed = []
         for escape in self._store.escapes_since(floor):
             group = self._group_of(stages, escape.verdict_step)
@@ -104,25 +119,59 @@ class ReviewYieldUseCase:
             "since": since,
             "stages": [g.as_dict() for g in ordered],
             "unattributed_escapes": unattributed,
-            "undeclared_steps": undeclared,
+            "unattributed_verdicts": unattributed_verdicts,
+            "undeclared_steps": counts[_UNDECLARED],
+            "unresolved_steps": counts[_UNRESOLVED],
         }
 
-    def _definition(self, step):
-        flow = self._flow.flow_for(step)
-        if not flow.declared(step.stage):
-            return None
-        return flow.step_def(step.stage)
+    def _classify(self, step):
+        recorded = self._record_of(step)
+        if recorded is not None:
+            return recorded, BY_RECORD
+        selection = self._flow.workflow_for(step)
+        pinned = self._load(selection)
+        if pinned is not None:
+            return self._from_definition(pinned, step.stage, BY_PIN, _UNDECLARED)
+        parsed = parse_pin(selection) if selection else None
+        installed = self._load("%s/%s" % parsed[:2]) if parsed else None
+        if installed is None:
+            return None, _UNRESOLVED
+        return self._from_definition(installed, step.stage, BY_CURRENT, _UNRESOLVED)
+
+    def _from_definition(self, flow, stage, resolved_by, when_undeclared):
+        if not flow.declared(stage):
+            return None, when_undeclared
+        definition = flow.step_def(stage)
+        if not definition.review:
+            return None, _NOT_REVIEW
+        return ReviewVerdict(definition.review, definition.phase), resolved_by
+
+    def _load(self, selection):
+        if selection not in self._loaded:
+            try:
+                pin = self._flow.resolve_selection(selection) if selection is not None else None
+                self._loaded[selection] = self._flow.load_flow(pin)
+            except ValueError:
+                self._loaded[selection] = None
+        return self._loaded[selection]
 
     def _workflow_name(self, item):
         pin = self._store.item_workflow(item)
         parsed = parse_pin(pin) if pin else None
         return "%s/%s" % (parsed[0], parsed[1]) if parsed else pin
 
-    def _group(self, stages, step, definition):
+    def _group(self, stages, step, verdict):
         key = (self._workflow_name(step.item), step.stage)
         if key not in stages:
-            stages[key] = _Stage(key[0], key[1], definition.review)
+            stages[key] = _Stage(*key)
+        stages[key].pass_outcomes.update(dict.fromkeys(verdict.pass_outcomes))
         return stages[key]
+
+    def _record_of(self, step):
+        for artifact in self._store.item_artifacts(step.id):
+            if artifact.type == REVIEW_VERDICT:
+                return ReviewVerdict.from_json(artifact.value)
+        return None
 
     def _findings_of(self, step):
         for artifact in self._store.item_artifacts(step.id):
@@ -130,40 +179,49 @@ class ReviewYieldUseCase:
                 return json.loads(artifact.value)
         return None
 
-    def _verdict_row(self, stages, step, definition):
-        group = self._group(stages, step, definition)
-        findings = self._findings_of(step)
+    def _unattributed_verdict_row(self, step, findings):
+        return {
+            "step": step.id, "item": step.item, "workflow": self._workflow_name(step.item),
+            "stage": step.stage, "outcome": step.outcome, "closed_at": step.closed_at,
+            "cost_usd": step.usage_cost_usd.to_usd(), "findings": findings,
+        }
+
+    def _verdict_row(self, stages, step, verdict, resolved_by):
+        group = self._group(stages, step, verdict)
+        if step.outcome in verdict.pass_outcomes:
+            group.passes += 1
         group.verdict_rows.append({
             "step": step.id, "item": step.item, "pass": step.pass_id,
-            "phase": definition.phase, "outcome": step.outcome, "closed_at": step.closed_at,
-            "cost_usd": step.usage_cost_usd.to_usd(), "findings": findings,
-            "effort": step.effort,
+            "phase": verdict.phase, "outcome": step.outcome, "closed_at": step.closed_at,
+            "cost_usd": step.usage_cost_usd.to_usd(), "findings": self._findings_of(step),
+            "effort": step.effort, "resolved_by": resolved_by,
         })
         if step.item not in group.items:
             group.items.add(step.item)
             group.prs += prs_of(
-                r for r in self._store.runs_of(step.item) if r.phase == definition.phase
+                r for r in self._store.runs_of(step.item) if r.phase == verdict.phase
             )
 
     def _group_of(self, stages, verdict_step):
         try:
-            verdict = self._store.get_node(verdict_step)
+            step = self._store.get_node(verdict_step)
         except (KeyError, NodeNotFoundError):
             return None
-        definition = self._definition(verdict)
-        if definition is None or not definition.review:
+        verdict, _resolution = self._classify(step)
+        if verdict is None:
             return None
-        return self._group(stages, verdict, definition)
+        return self._group(stages, step, verdict)
 
     def _passing_verdict(self, item):
-        passed = []
+        passed = {}
         for child in self._store.children(item):
             if getattr(child, "type", None) != "step" or child.state != State.DONE:
                 continue
-            definition = self._definition(child)
-            if definition is not None and child.outcome in definition.review:
-                passed.append(child)
-        return latest_passing_verdict(passed)
+            verdict, _resolution = self._classify(child)
+            if verdict is not None and child.outcome in verdict.pass_outcomes:
+                passed[child.id] = (child, verdict)
+        latest = latest_passing_verdict([child for child, _verdict in passed.values()])
+        return passed[latest.id] if latest else (None, None)
 
     def _post_merge(self, stages, unattributed, floor, fix_item, source_item):
         try:
@@ -174,13 +232,13 @@ class ReviewYieldUseCase:
             return
         found_by = next(
             (a.value for a in self._store.item_artifacts(fix_item) if a.type == FOUND_BY), None)
-        verdict = self._passing_verdict(source_item)
+        step, verdict = self._passing_verdict(source_item)
         row = {
             "kind": POST_MERGE, "item": fix_item, "at": fix.created_at,
-            "verdict_step": verdict.id if verdict else None, "linked_item": source_item,
+            "verdict_step": step.id if step else None, "linked_item": source_item,
             "found_by": found_by, "authors": None, "note": None, "via": None,
         }
-        if verdict is None:
+        if step is None:
             unattributed.append(row)
             return
-        self._group(stages, verdict, self._definition(verdict)).escape_rows.append(row)
+        self._group(stages, step, verdict).escape_rows.append(row)

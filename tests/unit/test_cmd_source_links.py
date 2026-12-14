@@ -134,7 +134,8 @@ class TestReviewYieldCommand(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         report = json.loads(out)
         self.assertEqual(
-            set(report), {"since", "stages", "unattributed_escapes", "undeclared_steps"})
+            set(report), {"since", "stages", "unattributed_escapes", "unattributed_verdicts",
+                          "undeclared_steps", "unresolved_steps"})
         self.assertEqual(report["since"], "2000-01-01")
         self.assertEqual(report["stages"][0]["escapes"]["count"], 1)
 
@@ -145,6 +146,8 @@ class TestReviewYieldCommand(unittest.TestCase):
         self.assertIn("review-code: 1 verdicts (1 pass, 0 reject)", out)
         self.assertRegex(out, r"(?m)review-code: .* \d+ PRs$")
         self.assertIn("unattributed escapes: 0", out)
+        self.assertIn("unattributed verdicts: 0", out)
+        self.assertIn("unresolved steps: 0", out)
         self.assertIn("undeclared steps: 0", out)
 
     def test_a_bad_since_is_refused(self):

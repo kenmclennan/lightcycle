@@ -46,6 +46,9 @@ class _FlowAdapter:
     def unpinned_workflow(self, node):
         return None
 
+    def resolve_selection(self, selector):
+        return selector
+
     def load_flow(self, name=None, project=None):
         return self._flow
 

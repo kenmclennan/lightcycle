@@ -15,6 +15,7 @@ from lightcycle.domain.feedback.review_yield import (
 from lightcycle.domain.guidance.guidance import parse_citation
 from lightcycle.domain.runs import RUN_FIELDS
 from lightcycle.domain.work import State
+from lightcycle.domain.work.review_verdict import REVIEW_VERDICT
 from lightcycle.domain.workspace.isolation import has_worktrees_component
 from lightcycle.ports.store import NodeNotFoundError, ProjectResolutionError
 
@@ -60,6 +61,11 @@ class LinkArtifactUseCase:
             raise UseCaseError(
                 "'%s' is set when creating or editing an item: use `lc new item --%s` or "
                 "`lc set <item> --%s`" % (input.atype, input.atype, input.atype)
+            )
+        if input.atype == REVIEW_VERDICT:
+            raise UseCaseError(
+                "'%s' is written by the engine when a review step closes; it cannot be attached"
+                % input.atype
             )
         if input.atype == REVIEW_FINDINGS:
             self._record_findings(input)
