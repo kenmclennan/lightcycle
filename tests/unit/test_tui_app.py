@@ -3726,13 +3726,15 @@ class TestReportOffTheUiThread(unittest.TestCase):
 
     def test_a_result_that_lands_after_leaving_the_tab_is_not_applied(self):
         store = FakeStore()
-        compute, started, release, _ = self._blocked_report(store)
+        compute, started, release, finished = self._blocked_report(store)
         session = launch(make_test_container(store=store), report_compute=compute)
         self.addCleanup(session.close)
         for _ in range(3):
             session._run(session.pilot.press("]"))
-        self.assertTrue(started.wait(5))
+        self.assertTrue(session._run(asyncio.to_thread(started.wait, HANG_GUARD_SECONDS)))
         session._run(session.pilot.press("]"))
+        session._run(session.pilot.pause())
+        self.assertFalse(finished.is_set())
 
         release.set()
         session.pause()
