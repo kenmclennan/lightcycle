@@ -512,7 +512,7 @@ class TestMonitorPrsContentPin(unittest.TestCase):
                 (url, "P1"): frozenset({"a.py", "gone.py"}),
                 (url, "P2"): frozenset({"a.py"}),
             },
-            deleted_on_base_by_sha={(url, "P2"): frozenset({"gone.py"})},
+            base_copies_by_sha={(url, "P1"): {"gone.py": "old"}},
         )
         store, item, step, uc = self._setup(gh)
         uc.execute()
@@ -532,7 +532,7 @@ class TestMonitorPrsContentPin(unittest.TestCase):
                 (url, "P1"): frozenset({"a.py", "b.py", "gone.py"}),
                 (url, "P2"): frozenset({"a.py"}),
             },
-            deleted_on_base_by_sha={(url, "P2"): frozenset({"gone.py"})},
+            base_copies_by_sha={(url, "P1"): {"gone.py": "old"}},
         )
         store, item, step, uc = self._setup(gh)
         uc.execute()
@@ -545,7 +545,99 @@ class TestMonitorPrsContentPin(unittest.TestCase):
         self.assertIn("b.py", node.notes)
         self.assertNotIn("gone.py", node.notes)
 
-    def test_a_deleted_on_base_read_failure_defers_without_advancing_the_pin(self):
+    def test_a_file_the_base_changed_added_or_deleted_is_not_a_drop(self):
+        url = self._URL
+        cases = {
+            "changed": ("aa23f87c", "d3aca0b8"),
+            "deleted": ("aa23f87c", None),
+            "added": (None, "d3aca0b8"),
+        }
+        for name, (at_pin, at_head) in cases.items():
+            with self.subTest(name):
+                gh = FakeGitHub(
+                    head_shas={url: "P1"},
+                    files_by_sha={
+                        (url, "P1"): frozenset({"a.py", "b.py"}),
+                        (url, "P2"): frozenset({"a.py"}),
+                    },
+                    base_copies_by_sha={
+                        (url, "P1"): {"b.py": at_pin},
+                        (url, "P2"): {"b.py": at_head},
+                    },
+                )
+                store, item, step, uc = self._setup(gh)
+                uc.execute()
+
+                gh._head_shas[url] = "P2"
+                uc.execute()
+
+                self.assertIn(("base_copies", url, "P1"), gh.calls)
+                self.assertIn(("base_copies", url, "P2"), gh.calls)
+                self.assertEqual(self._pin(store, item), "P2")
+                self.assertIsNone(store.get_node(step).notes)
+                self.assertEqual(store.get_node(step).role, "agent")
+
+    def test_a_file_restored_to_an_unchanged_base_copy_still_parks(self):
+        url = self._URL
+        gh = FakeGitHub(
+            head_shas={url: "P1"},
+            files_by_sha={(url, "P1"): frozenset({"a.py", "b.py"}), (url, "P2"): frozenset({"a.py"})},
+            base_copies_by_sha={
+                (url, "P1"): {"b.py": "aa23f87c"},
+                (url, "P2"): {"b.py": "aa23f87c"},
+            },
+        )
+        store, item, step, uc = self._setup(gh)
+        uc.execute()
+
+        gh._head_shas[url] = "P2"
+        uc.execute()
+
+        node = store.get_node(step)
+        self.assertEqual(node.role, "human")
+        self.assertIn("b.py", node.notes)
+
+    def test_a_dropped_file_the_base_never_had_still_parks(self):
+        url = self._URL
+        gh = FakeGitHub(
+            head_shas={url: "P1"},
+            files_by_sha={(url, "P1"): frozenset({"a.py", "b.py"}), (url, "P2"): frozenset({"a.py"})},
+        )
+        store, item, step, uc = self._setup(gh)
+        uc.execute()
+
+        gh._head_shas[url] = "P2"
+        uc.execute()
+
+        node = store.get_node(step)
+        self.assertEqual(node.role, "human")
+        self.assertIn("b.py", node.notes)
+
+    def test_a_base_change_does_not_hide_a_genuine_drop_beside_it(self):
+        url = self._URL
+        gh = FakeGitHub(
+            head_shas={url: "P1"},
+            files_by_sha={
+                (url, "P1"): frozenset({"a.py", "landed.py", "lost.py"}),
+                (url, "P2"): frozenset({"a.py"}),
+            },
+            base_copies_by_sha={
+                (url, "P1"): {"landed.py": "old", "lost.py": "same"},
+                (url, "P2"): {"landed.py": "new", "lost.py": "same"},
+            },
+        )
+        store, item, step, uc = self._setup(gh)
+        uc.execute()
+
+        gh._head_shas[url] = "P2"
+        uc.execute()
+
+        node = store.get_node(step)
+        self.assertEqual(node.role, "human")
+        self.assertIn("lost.py", node.notes)
+        self.assertNotIn("landed.py", node.notes)
+
+    def test_a_base_copies_read_failure_defers_without_advancing_the_pin(self):
         url = self._URL
         gh = FakeGitHub(
             head_shas={url: "P1"},
@@ -554,7 +646,7 @@ class TestMonitorPrsContentPin(unittest.TestCase):
         store, item, step, uc = self._setup(gh)
         uc.execute()
         gh._head_shas[url] = "P2"
-        gh._failing_calls = {"deleted_on_base"}
+        gh._failing_calls = {"base_copies"}
 
         uc.execute()
 
@@ -860,7 +952,8 @@ class TestMonitorPrsContentPin(unittest.TestCase):
         self.assertIn("b.py", node.notes)
 
     def _review_move(self, comment, outcomes=("rejected",), before=("a.py", "b.py"),
-                     after=("a.py",), comments_failing=False, flow=_REVIEW_FLOW):
+                     after=("a.py",), comments_failing=False, flow=_REVIEW_FLOW,
+                     base_copies=None):
         gh = FakeGitHub(
             head_shas={self._URL: "sha1"},
             files_by_sha={
@@ -868,6 +961,9 @@ class TestMonitorPrsContentPin(unittest.TestCase):
                 (self._URL, "sha2"): frozenset(after),
             },
             timed_comments=[(100.0, comment)] if comment is not None else [],
+            base_copies_by_sha={
+                (self._URL, sha): copies for sha, copies in (base_copies or {}).items()
+            },
         )
         store, item, step, uc = self._setup(gh, flow=flow)
         uc.execute()
@@ -938,6 +1034,33 @@ class TestMonitorPrsContentPin(unittest.TestCase):
         node = store.get_node(step)
         self.assertEqual(node.role, "human")
         self.assertIn("b.py", node.notes)
+
+    def test_a_kept_file_the_base_changed_still_parks(self):
+        store, item, step = self._review_move(
+            verdict("sha1", "\nKeep: c.py"),
+            before=("a.py", "b.py", "c.py"),
+            base_copies={
+                "sha1": {"b.py": "old", "c.py": "old"},
+                "sha2": {"b.py": "new", "c.py": "new"},
+            },
+        )
+
+        node = store.get_node(step)
+        self.assertEqual(node.role, "human")
+        self.assertIn("did not find one accounting for c.py", node.park.reason)
+        self.assertNotIn("b.py", node.park.reason)
+
+    def test_a_base_change_is_not_excused_when_keep_lines_cannot_be_read(self):
+        store, item, step = self._review_move(
+            verdict("sha1"),
+            comments_failing=True,
+            base_copies={"sha1": {"b.py": "old"}, "sha2": {"b.py": "new"}},
+        )
+
+        node = store.get_node(step)
+        self.assertEqual(node.role, "human")
+        self.assertIn("Could not read", node.park.reason)
+        self.assertIn("b.py", node.park.reason)
 
     def test_review_ordered_fails_closed_when_the_thread_cannot_be_read(self):
         store, item, step = self._review_move(verdict("sha1"), comments_failing=True)

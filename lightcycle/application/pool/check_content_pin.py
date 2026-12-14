@@ -120,6 +120,22 @@ class CheckContentPinUseCase:
             review_ordered = {f for f in remaining if f not in kept}
         return remaining - review_ordered, False, False, review_ordered
 
+    def _landed_on_base(self, pr_value, pin, head, dropped):
+        before = self._github.base_copies(pr_value, pin, dropped)
+        if isinstance(before, ReadFailure):
+            return before
+        after = self._github.base_copies(pr_value, head, dropped)
+        if isinstance(after, ReadFailure):
+            return after
+        return {path for path in dropped if before[path] != after[path]}
+
+    def _not_kept(self, pr_value, pin, landed):
+        read = self._verdict_keep(pr_value, pin)
+        if read is None:
+            return set()
+        _, kept = read
+        return landed - kept
+
     def execute(self, item, pr_value, phase):
         run = self._store.current_run(item.id, phase)
         if run is None:
@@ -148,12 +164,14 @@ class CheckContentPinUseCase:
                 return False
             dropped = dropped & own
         if dropped:
-            gone = self._github.deleted_on_base(pr_value, head, frozenset(dropped))
-            if isinstance(gone, ReadFailure):
-                return False
-            dropped = dropped - gone
-        if dropped:
             review_rejected = self._review_rejected(item, phase)
+            landed = self._landed_on_base(pr_value, pin, head, frozenset(dropped))
+            if isinstance(landed, ReadFailure):
+                return False
+            if landed and review_rejected:
+                landed = self._not_kept(pr_value, pin, landed)
+            dropped = dropped - landed
+        if dropped:
             unauthorized, lookup_failed, round_ordered, review_ordered = self._unauthorized_drops(
                 item, phase, pr_value, dropped, pin, review_rejected
             )

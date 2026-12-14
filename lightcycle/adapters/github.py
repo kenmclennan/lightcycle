@@ -443,9 +443,7 @@ class GitHubEventsAdapter(GitHubEventsPort):
             return ReadFailure(-1, "gh api returned an empty default_branch for %r" % pr)
         return self._touched_paths(owner, repo, default, sha)
 
-    def deleted_on_base(
-        self, pr: str, sha: str, paths: frozenset
-    ) -> Union[frozenset, ReadFailure]:
+    def base_copies(self, pr: str, sha: str, paths: frozenset) -> Union[dict, ReadFailure]:
         parts = _repo_parts(pr)
         if not parts:
             return ReadFailure(-1, "pr is not a parseable GitHub PR URL: %r" % pr)
@@ -467,27 +465,31 @@ class GitHubEventsAdapter(GitHubEventsPort):
             merge_base = m.stdout.strip()
             if not merge_base:
                 return ReadFailure(-1, "gh api returned an empty merge base for %r" % pr)
-            absent = set()
+            copies = {}
             for path in sorted(paths):
                 r = run_in_group(
                     [
                         "gh", "api",
                         "/repos/%s/%s/contents/%s?ref=%s"
                         % (owner, repo, urllib.parse.quote(path), merge_base),
-                        "--jq", ".path",
+                        "--jq", ".sha",
                     ],
                     capture_output=True, text=True,
                     timeout=_GH_TIMEOUT_SECONDS,
                 )
                 if r.returncode == 0:
+                    blob = r.stdout.strip()
+                    if not blob:
+                        return ReadFailure(-1, "gh api returned an empty sha for %r" % path)
+                    copies[path] = blob
                     continue
                 if "404" in r.stderr:
-                    absent.add(path)
+                    copies[path] = None
                     continue
                 return ReadFailure(r.returncode, r.stderr)
         except subprocess.TimeoutExpired:
             return _timeout_read_failure()
-        return frozenset(absent)
+        return copies
 
     def check_runs(self, pr: str, sha: str) -> Union[Tuple[CheckRun, ...], ReadFailure]:
         parts = _repo_parts(pr)

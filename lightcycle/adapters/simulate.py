@@ -247,8 +247,8 @@ class ScriptedGitHub(GitHubEventsPort):
     def own_files(self, pr, sha):
         return frozenset()
 
-    def deleted_on_base(self, pr, sha, paths):
-        return frozenset()
+    def base_copies(self, pr, sha, paths):
+        return {path: None for path in paths}
 
     def list_prs(self, repo, cutoff):
         return ()
