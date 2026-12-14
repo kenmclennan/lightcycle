@@ -8,6 +8,7 @@ from lightcycle.domain.flow import Flow
 from lightcycle.domain.flow.graph import parse_graph
 from lightcycle.domain.schedule.guards import is_script_guard, script_guard_path
 from lightcycle.domain.schedule.state import SCHEDULE_STATE_ARTIFACT
+from lightcycle.domain.workflows.includes import IncludeError
 from lightcycle.domain.workflows.script_stage import (
     GUARD_OUTCOMES,
     fixture_path,
@@ -138,17 +139,19 @@ class WorkflowScripts:
         except ValueError as e:
             raise ValueError("fixture %s: %s" % (rel, e))
 
-    def _step_parse_problem(self, directory):
+    def _step_parse_error(self, directory):
         try:
             self._step_metas(directory)
         except ValueError as e:
-            return str(e)
+            return e
         return None
 
-    def problems(self, directory, name):
-        parse_problem = self._step_parse_problem(directory)
-        if parse_problem:
-            return ["cannot check script stages: %s" % parse_problem]
+    def problems(self, directory, name, reported=()):
+        parse_error = self._step_parse_error(directory)
+        if isinstance(parse_error, IncludeError) and parse_error.reported_in(reported):
+            return []
+        if parse_error:
+            return ["cannot check script stages: %s" % parse_error]
         decls = self.declarations(directory, name)
         found = []
         for decl in decls.stages:

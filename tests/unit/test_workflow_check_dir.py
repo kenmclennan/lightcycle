@@ -2,6 +2,7 @@ import copy
 import io
 import json
 import os
+import re
 import shutil
 import tempfile
 import unittest
@@ -309,9 +310,37 @@ class TestWorkflowCheckDirNamesEachProblemOnce(unittest.TestCase):
         self._edit("workflows/spec-driven.md", "edges:\n", "edges:\n  lonely\n")
         self._assert_named_once("lonely")
 
-    def test_a_step_that_cannot_be_loaded(self):
+    def _assert_include_named_once(self, name, location):
+        for extra in ((), ("--graph",)):
+            rc, _out, err = run_check("--dir", self.root, "spec-driven", *extra)
+            self.assertEqual(rc, 1, err)
+            lines = [x for x in err.splitlines() if re.search(r"(@include |fragment ')%s\b" % name, x)]
+            self.assertEqual(len(lines), 1, err)
+            self.assertIn(location, lines[0])
+
+    def test_a_missing_step_include(self):
         _break(self.root)
-        self._assert_named_once("fragment 'nonexistent-frag' included by steps/cleanup.md not found")
+        self._assert_include_named_once("nonexistent-frag", "steps/cleanup.md line")
+
+    def _add_fragment(self, name, body):
+        os.makedirs(os.path.join(self.root, "fragments"), exist_ok=True)
+        with open(os.path.join(self.root, "fragments", "%s.md" % name), "w") as f:
+            f.write(body)
+
+    def _include_from_cleanup(self, name):
+        with open(os.path.join(self.root, "steps", "cleanup.md"), "a") as f:
+            f.write("\n@include %s\n" % name)
+
+    def test_a_missing_nested_include(self):
+        self._include_from_cleanup("outer")
+        self._add_fragment("outer", "a\n\n@include gone\n")
+        self._assert_include_named_once("gone", "fragments/outer.md line 3")
+
+    def test_an_include_cycle(self):
+        self._include_from_cleanup("first")
+        self._add_fragment("first", "@include second\n")
+        self._add_fragment("second", "@include first\n")
+        self._assert_include_named_once("first", "fragments/second.md line 1")
 
     def test_a_composition_problem_is_still_named(self):
         self._edit("steps/write-code.md", "accepts:\n", "accepts:\n  nonsense: required\n")
@@ -364,12 +393,12 @@ class TestWorkflowCheckDir(unittest.TestCase):
         rc, _out, err = run_check("--dir", self._require(">=0.6.318,<0.7.0"), "spec-driven")
         self.assertEqual(rc, 0, err)
 
-    def test_missing_fragment_fails_with_the_not_found_message(self):
+    def test_missing_fragment_fails_with_the_does_not_resolve_message(self):
         _bundle(self.tmp)
         _break(self.tmp)
         rc, _out, err = run_check("--dir", self.tmp, "spec-driven")
         self.assertEqual(rc, 1)
-        self.assertIn("fragment 'nonexistent-frag' included by steps/cleanup.md not found", err)
+        self.assertIn("steps/cleanup.md line 4: @include nonexistent-frag does not resolve", err)
 
     def _write_binary_fragment(self, name):
         os.makedirs(os.path.join(self.tmp, "fragments"), exist_ok=True)
@@ -384,7 +413,7 @@ class TestWorkflowCheckDir(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("fragments/unused.md: could not decode as UTF-8", err)
         self.assertIn("can't decode byte 0xff", err)
-        self.assertIn("fragment 'nonexistent-frag' included by steps/cleanup.md not found", err)
+        self.assertIn("steps/cleanup.md line 4: @include nonexistent-frag does not resolve", err)
 
     def test_an_included_non_utf8_fragment_is_reported_without_a_traceback(self):
         self._set_step("Do it.\n\n@include binary\n")
