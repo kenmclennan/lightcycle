@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 from typing import List
 
 from lightcycle.application.flow.complete_step import CompleteInput
+from lightcycle.application.flow.feedback_route import FeedbackRoute
 from lightcycle.application.pool.pr_lookups import (
     flow_for, latest_artifact, latest_judged_artifact, run_of, skip_unpinned,
 )
@@ -35,12 +36,6 @@ class DetectHeadMovedUseCase:
     def _judged_sha(self, step, flow):
         return self._judged(step, flow, CI_JUDGED_SHA)
 
-    def _feedback_in_flight(self, step):
-        return any(
-            node.type == "step" and node.state != State.DONE and node.watched_step == step.id
-            for node in self._store.children(step.item)
-        )
-
     def _observe(self, step, flow, sd):
         self._gate_hold.observe(
             step, "PR head moved (would route to %s)" % route_name(flow, step, sd.pr_head_moved))
@@ -63,7 +58,7 @@ class DetectHeadMovedUseCase:
             sync = reads.read(pr)
             if isinstance(sync, ReadFailure) or not sync.head_sha:
                 continue
-            if self._feedback_in_flight(step):
+            if FeedbackRoute.in_flight(self._store, step):
                 continue
             recorded = self._artifact(step.id, PR_HEAD_SHA)
             if recorded is None:

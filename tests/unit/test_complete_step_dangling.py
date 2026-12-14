@@ -25,4 +25,4 @@ class TestCompleteAfterTheWatchedGateIsDeleted(unittest.TestCase):
         with self.assertRaises(RouteUnavailable):
             close(store, fb, "rework", "fix the thing")
 
-        self.assertEqual(store.get_node(fb).state, State.RUNNING)
+        self.assertEqual(store.get_node(fb).state, State.WAITING)

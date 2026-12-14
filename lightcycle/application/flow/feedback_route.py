@@ -12,3 +12,10 @@ class FeedbackRoute:
         if watched_outcome is None:
             return None
         return (node.watched_step, watched_outcome)
+
+    @staticmethod
+    def in_flight(store, gate):
+        return any(
+            node.type == "step" and node.state != State.DONE and node.watched_step == gate.id
+            for node in store.children(gate.item)
+        )

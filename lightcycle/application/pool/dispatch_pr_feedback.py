@@ -4,6 +4,7 @@ from typing import List
 from lightcycle.application.flow.cap_restart import last_gate_firing_key, step_order_key
 from lightcycle.application.flow.complete_step import CompleteInput
 from lightcycle.application.flow.escapes import EscapeRecorder
+from lightcycle.application.flow.feedback_route import FeedbackRoute
 from lightcycle.application.pool.feedback_window import (
     already_admitted_keys,
     feedback_window_start,
@@ -317,7 +318,8 @@ class DispatchPrFeedbackUseCase:
                     self._settle(step, reason)
                 seen.add(step.id)
             hit, base_sync = None, None
-            if not advanced and conflict_outcome:
+            if (not advanced and conflict_outcome
+                    and not FeedbackRoute.in_flight(self._store, step)):
                 sync = reads.read(pr_value)
                 if _is_conflicted(sync, step) and not false_on_failure(
                         self._github.is_merged(pr_value)):
