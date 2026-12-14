@@ -9,6 +9,10 @@ _SET_FORBIDDEN_FIELDS = (
 
 ATTACH_FORBIDDEN_TYPES = ("repo", "resolves", "resolved-by")
 
+WORKER_RECORD_TYPES = (
+    "reflection", "feedback", "guidance-cited", "review-findings", "rework-decision",
+)
+
 
 def worker_permitted(verb, parsed_flags):
     if verb == "attach":

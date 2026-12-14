@@ -4,6 +4,7 @@ from typing import Optional
 
 from lightcycle.application.errors import UseCaseError
 from lightcycle.application.work.item_outputs import ItemOutputs
+from lightcycle.application.work.worker_scope import WorkerScope
 from lightcycle.domain.feedback.review_yield import CAUSED_BY, FOUND_BY
 from lightcycle.domain.runs import RUN_FIELDS
 from lightcycle.domain.work import State
@@ -32,7 +33,8 @@ class ClearArtifactUseCase:
             raise UseCaseError("unknown node '%s'" % input.node)
         item = input.node if node_type == "item" else self._store.get_node(input.node).item
         if input.worker:
-            self._refuse_foreign_item(input, item)
+            WorkerScope(self._store).refuse_foreign_item(
+                input.step, input.node, item, "clear", "cleared")
         nodes = self._matched_nodes(input, node_type)
         if not nodes:
             labeled = "" if input.label is None else " labeled '%s'" % input.label
@@ -58,15 +60,6 @@ class ClearArtifactUseCase:
             raise UseCaseError(
                 "'%s' is set when creating or editing an item: use `lc set <item> --unset %s`"
                 % (atype, atype))
-
-    def _refuse_foreign_item(self, input, item):
-        if not input.step or self._store.type_of(input.step) != "step":
-            raise UseCaseError(
-                "cannot tell which step this worker is running, so nothing was cleared")
-        if self._store.get_node(input.step).item != item:
-            raise UseCaseError(
-                "a worker may clear only artifacts on its own item; '%s' is not on it"
-                % input.node)
 
     def _rows(self, node, input):
         return [

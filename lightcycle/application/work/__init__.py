@@ -1,4 +1,8 @@
 from lightcycle.application.work.active_steps import ActiveStepsUseCase
+from lightcycle.application.work.authorize_attach import (
+    AuthorizeAttachInput,
+    AuthorizeAttachUseCase,
+)
 from lightcycle.application.work.automation import (
     AUTOMATION_LABELS,
     AutomationInput,
@@ -49,6 +53,8 @@ __all__ = [
     "CATEGORY_ALL",
     "CATEGORY_AUTOMATION",
     "CATEGORY_NO_AUTOMATION",
+    "AuthorizeAttachInput",
+    "AuthorizeAttachUseCase",
     "AutomationInput",
     "AutomationTotal",
     "AutomationUseCase",
