@@ -13,6 +13,9 @@ from lightcycle.domain.work import (
 )
 from lightcycle.domain.work.state import ALIASES
 from lightcycle.application.work.activate_item import ActivateItemInput, ActivateItemUseCase
+from lightcycle.application.work.authorize_step_change import (
+    AuthorizeStepChangeInput, AuthorizeStepChangeUseCase,
+)
 from lightcycle.application.work.clear_artifact import ClearArtifactInput, ClearArtifactUseCase
 from lightcycle.application.work.link_source import LinkSourceUseCase
 from lightcycle.application.work.refuse_gate_hold import RefuseGateHoldUseCase
@@ -218,6 +221,17 @@ def cmd_set(argv):
     if node_type is None:
         sys.stderr.write("unknown node '%s'\n" % a.id)
         return 1
+    if a.state == State.WAITING.value and container().config.is_worker():
+        try:
+            AuthorizeStepChangeUseCase(container().store, container().workers).execute(
+                AuthorizeStepChangeInput(
+                    node=a.id, verb="park", done="parked",
+                    spawnid=container().config.spawn_id(),
+                )
+            )
+        except UseCaseError as e:
+            sys.stderr.write("%s\n" % e)
+            return 1
     settable = FIELDS_BY_TYPE["item"] | FIELDS_BY_TYPE["step"]
     given_values = {
         f for f in settable if getattr(a, f.replace("-", "_"), None) is not None}

@@ -23,6 +23,9 @@ from lightcycle.application.flow.refuse_unexplained_send_back import (
 from lightcycle.application.pool.halt_step import HaltInput, HaltStepUseCase
 from lightcycle.application.work.refuse_held_step import RefuseHeldStepUseCase
 from lightcycle.application.work.refuse_gate_hold import RefuseGateHoldUseCase
+from lightcycle.application.work.authorize_step_change import (
+    AuthorizeStepChangeInput, AuthorizeStepChangeUseCase,
+)
 from lightcycle.application.work.hold_gate import HoldGateInput, HoldGateUseCase
 from lightcycle.application.work.release_gate import ReleaseGateInput, ReleaseGateUseCase
 from lightcycle.application.flow.advance_feedback_ledger import AdvanceFeedbackLedgerUseCase
@@ -107,6 +110,17 @@ def cmd_done(argv):
     if node_type is None:
         sys.stderr.write("unknown node '%s'\n" % a.id)
         return 1
+    if container().config.is_worker():
+        try:
+            AuthorizeStepChangeUseCase(container().store, container().workers).execute(
+                AuthorizeStepChangeInput(
+                    node=a.id, verb="close", done="closed",
+                    spawnid=container().config.spawn_id(),
+                )
+            )
+        except UseCaseError as e:
+            sys.stderr.write("%s\n" % e)
+            return 1
     route = None
     if node_type == "step":
         route = FeedbackRoute.watched_close(container().store, _flow(), a.id, a.outcome)
