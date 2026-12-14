@@ -241,6 +241,7 @@ def _workflow_check(selector, as_json, flow=None):
     presents_problems = an["presents_problems"]
     detail_problems = an["detail_problems"]
     principal_output_problems = an["principal_output_problems"]
+    disposition_value_problems = an["disposition_value_problems"]
 
     hooks = resp.hooks
     if as_json:
@@ -274,6 +275,7 @@ def _workflow_check(selector, as_json, flow=None):
                     "presents_problems": presents_problems,
                     "detail_problems": detail_problems,
                     "principal_output_problems": principal_output_problems,
+                    "disposition_value_problems": disposition_value_problems,
                     "ok": ok,
                 },
                 indent=2,
@@ -358,6 +360,8 @@ def _workflow_check(selector, as_json, flow=None):
             sys.stderr.write("%s\n" % message)
         else:
             sys.stderr.write("step '%s': %s\n" % (name, message))
+    for outcome, message in disposition_value_problems:
+        sys.stderr.write("outcome '%s': %s\n" % (outcome, message))
     return 0 if ok else 1
 
 

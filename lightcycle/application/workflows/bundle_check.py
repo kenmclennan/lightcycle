@@ -174,6 +174,8 @@ def check_bundle_references(bundle):
             messages.append("%s: %s" % (stage, message))
         for stage, message in contracts.disposition_problems():
             messages.append("step %r: %s" % (stage, message))
+        for outcome, message in contracts.disposition_value_problems():
+            messages.append("outcome %r: %s" % (outcome, message))
         if contracts.unknown_pass_ends():
             messages.append(
                 "pass-end declared for a stage this bundle does not reference: %s"

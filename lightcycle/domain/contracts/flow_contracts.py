@@ -20,6 +20,8 @@ _PRINCIPAL_OUTPUT = re.compile(r"^[a-z0-9-]+$")
 
 
 class FlowContracts:
+    _DISPOSITIONS = ("completed", "abandoned")
+
     def __init__(self, flow, graph, step_metas):
         self._flow = flow
         self._graph = graph
@@ -285,6 +287,13 @@ class FlowContracts:
                         % (hook, outcome, outcome, outcome))))
         return sorted(problems)
 
+    def disposition_value_problems(self):
+        return sorted(
+            (outcome, "disposition %r is not one of: %s" % (value, ", ".join(self._DISPOSITIONS)))
+            for outcome, value in self._graph.disposition.items()
+            if value not in self._DISPOSITIONS
+        )
+
     def principal_output_problems(self):
         declared = {
             s: self._flow.step_def(s).principal_output for s in self._steps
@@ -368,6 +377,7 @@ class FlowContracts:
             and not self.detail_problems()
             and not self.principal_output_problems()
             and not self.disposition_problems()
+            and not self.disposition_value_problems()
         )
 
     def as_dict(self):
@@ -396,5 +406,6 @@ class FlowContracts:
             "detail_problems": self.detail_problems(),
             "principal_output_problems": self.principal_output_problems(),
             "disposition_problems": self.disposition_problems(),
+            "disposition_value_problems": self.disposition_value_problems(),
             "ok": self.ok(),
         }

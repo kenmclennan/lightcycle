@@ -231,6 +231,35 @@ class TestPinnedCheckNamesEveryProblem(unittest.TestCase):
             "malformed_hook_occurrences")
 
 
+class TestDispositionValueChecks(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        cli.set_container(_Container())
+        self.root = _bundle(self.tmp)
+        path = os.path.join(self.root, "workflows", "spec-driven.md")
+        with open(path) as f:
+            text = f.read()
+        self.assertIn("  abandoned  abandoned", text)
+        with open(path, "w") as f:
+            f.write(text.replace("  abandoned  abandoned", "  abandoned  dropped"))
+
+    def test_an_unknown_value_fails_the_check_naming_workflow_outcome_and_value(self):
+        rc, _out, err = run_check("--dir", self.root, "spec-driven")
+        self.assertEqual(rc, 1)
+        line = "outcome 'abandoned': disposition 'dropped' is not one of: completed, abandoned"
+        lines = err.splitlines()
+        self.assertIn("spec-driven: " + line, lines)
+        self.assertIn(line, lines)
+
+    def test_json_lists_the_unknown_value(self):
+        rc, out, _err = run_check("--dir", self.root, "spec-driven", "--json")
+        self.assertEqual(rc, 1)
+        self.assertEqual(
+            [outcome for outcome, _message in json.loads(out)["disposition_value_problems"]],
+            ["abandoned"])
+
+
 class TestWorkflowCheckDir(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

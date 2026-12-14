@@ -232,6 +232,19 @@ class TestAdd(unittest.TestCase):
         self.assertEqual(source.list_origins(), [])
         self.assertEqual(source.materialized, {})
 
+    def test_add_refuses_an_unknown_disposition_value_and_registers_nothing(self):
+        source = FakeSource()
+        source.add_remote(
+            "u", 'name = "acme"\ncontract = 1\n', "sha1",
+            steps={"code": _step_text({"model": "x", "step": "code"})},
+            workflows={"build": "entry: code\n\ndisposition:\n  abandoned dropped\n"})
+        with self.assertRaises(WorkflowSourceError) as caught:
+            _add(source).execute(url="u", ref="main", name=None)
+        self.assertIn(
+            "outcome 'abandoned': disposition 'dropped' is not one of",
+            str(caught.exception))
+        self.assertEqual(source.list_origins(), [])
+
     def test_malformed_hook_occurrence_raises_and_registers_nothing(self):
         source = FakeSource()
         source.add_remote(
