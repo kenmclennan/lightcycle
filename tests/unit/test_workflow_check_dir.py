@@ -152,9 +152,9 @@ class TestDispositionChecks(unittest.TestCase):
         line = (
             "step 'code-await-merge': pr_close outcome 'abandoned' closes the item but "
             "declares no disposition")
-        lines = err.splitlines()
-        self.assertTrue(any(x.startswith("spec-driven: " + line) for x in lines), err)
-        self.assertTrue(any(x.startswith(line) for x in lines), err)
+        lines = [x for x in err.splitlines() if line in x]
+        self.assertEqual(len(lines), 1, err)
+        self.assertTrue(lines[0].startswith("spec-driven: " + line), err)
 
     def test_json_lists_the_disposition_problem(self):
         rc, out, _err = run_check("--dir", self.root, "spec-driven", "--json")
@@ -248,9 +248,8 @@ class TestDispositionValueChecks(unittest.TestCase):
         rc, _out, err = run_check("--dir", self.root, "spec-driven")
         self.assertEqual(rc, 1)
         line = "outcome 'abandoned': disposition 'dropped' is not one of: completed, abandoned"
-        lines = err.splitlines()
-        self.assertIn("spec-driven: " + line, lines)
-        self.assertIn(line, lines)
+        self.assertEqual(
+            [x for x in err.splitlines() if line in x], ["spec-driven: " + line], err)
 
     def test_json_lists_the_unknown_value(self):
         rc, out, _err = run_check("--dir", self.root, "spec-driven", "--json")
@@ -258,6 +257,80 @@ class TestDispositionValueChecks(unittest.TestCase):
         self.assertEqual(
             [outcome for outcome, _message in json.loads(out)["disposition_value_problems"]],
             ["abandoned"])
+
+
+class TestWorkflowCheckDirNamesEachProblemOnce(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        cli.set_container(_Container())
+        self.root = _bundle(self.tmp)
+
+    def _edit(self, relative, old, new):
+        path = os.path.join(self.root, relative)
+        with open(path) as f:
+            text = f.read()
+        self.assertIn(old, text)
+        with open(path, "w") as f:
+            f.write(text.replace(old, new, 1))
+
+    def _add_hook(self, line):
+        self._edit("workflows/spec-driven.md", "hooks:\n", "hooks:\n  %s\n" % line)
+
+    def _assert_named_once(self, fragment):
+        for extra in ((), ("--graph",)):
+            rc, _out, err = run_check("--dir", self.root, "spec-driven", *extra)
+            self.assertEqual(rc, 1, err)
+            lines = [x for x in err.splitlines() if fragment in x]
+            self.assertEqual(len(lines), 1, err)
+            self.assertTrue(lines[0].startswith("spec-driven: "), err)
+
+    def test_a_presents_problem(self):
+        self._edit("steps/write-code.md", "---\n", "---\npresents: pr\n")
+        self._assert_named_once("presents is only for human steps")
+
+    def test_a_detail_problem(self):
+        self._edit("steps/write-code.md", "---\n", "---\ndetail: [nonsense]\n")
+        self._assert_named_once("detail 'nonsense' is not a known name")
+
+    def test_a_principal_output_problem(self):
+        self._edit("steps/write-code.md", "---\n", "---\nprincipal-output: NOT_VALID\n")
+        self._assert_named_once("principal-output 'NOT_VALID' must match")
+
+    def test_a_feedback_route_problem(self):
+        self._add_hook("pr_feedback_route  write-code  nope  changes")
+        self._assert_named_once("nope is not an outcome of write-code")
+
+    def test_a_malformed_hook(self):
+        self._add_hook("pr_feedback_route  write-code")
+        self._assert_named_once("has 1 token(s), needs at least")
+
+    def test_a_graph_that_does_not_parse(self):
+        self._edit("workflows/spec-driven.md", "edges:\n", "edges:\n  lonely\n")
+        self._assert_named_once("lonely")
+
+    def test_a_step_that_cannot_be_loaded(self):
+        _break(self.root)
+        self._assert_named_once("fragment 'nonexistent-frag' included by steps/cleanup.md not found")
+
+    def test_a_composition_problem_is_still_named(self):
+        self._edit("steps/write-code.md", "accepts:\n", "accepts:\n  nonsense: required\n")
+        rc, _out, err = run_check("--dir", self.root, "spec-driven")
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(
+            len([x for x in err.splitlines() if x.startswith("composition: ")]), 1, err)
+
+    def test_each_workflow_of_a_bundle_names_its_own_problem_once(self):
+        shutil.copy(
+            os.path.join(self.root, "workflows", "spec-driven.md"),
+            os.path.join(self.root, "workflows", "other.md"),
+        )
+        self._edit("steps/write-code.md", "---\n", "---\npresents: pr\n")
+        rc, _out, err = run_check("--dir", self.root)
+        self.assertEqual(rc, 1, err)
+        lines = [x for x in err.splitlines() if "presents is only for human steps" in x]
+        self.assertEqual(
+            [x.split(":")[0] for x in lines], ["other", "spec-driven"], err)
 
 
 class TestWorkflowCheckDir(unittest.TestCase):
