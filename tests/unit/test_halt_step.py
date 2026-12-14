@@ -40,6 +40,9 @@ class _Cfg:
     def max_title_length(self):
         return 200
 
+    def is_worker(self):
+        return False
+
 
 class _Unreadable(FakeWorkers):
     def workers_state(self):

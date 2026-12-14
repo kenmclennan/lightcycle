@@ -34,7 +34,7 @@ class ClearArtifactUseCase:
         item = input.node if node_type == "item" else self._store.get_node(input.node).item
         if input.worker:
             WorkerScope(self._store).refuse_foreign_item(
-                input.step, input.node, item, "clear", "cleared")
+                input.step, input.node, item, "clear", "cleared", "artifacts")
         nodes = self._matched_nodes(input, node_type)
         if not nodes:
             labeled = "" if input.label is None else " labeled '%s'" % input.label

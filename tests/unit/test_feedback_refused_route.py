@@ -22,6 +22,9 @@ class _Config:
     def max_title_length(self):
         return 200
 
+    def is_worker(self):
+        return False
+
     def spawn_id(self):
         return None
 

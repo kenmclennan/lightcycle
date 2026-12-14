@@ -25,6 +25,9 @@ class _FakeConfig:
     def max_title_length(self):
         return 200
 
+    def is_worker(self):
+        return False
+
 
 class _Container:
     def __init__(self, store):

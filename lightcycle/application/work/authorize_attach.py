@@ -28,7 +28,7 @@ class AuthorizeAttachUseCase:
             raise UseCaseError("unknown node '%s'" % input.node)
         item = input.node if node_type == "item" else self._store.get_node(input.node).item
         WorkerScope(self._store).refuse_foreign_item(
-            input.step, input.node, item, "attach", "attached")
+            input.step, input.node, item, "attach", "attached", "artifacts")
         if input.internal:
             raise UseCaseError("a worker may not attach with --internal")
         if input.atype in WORKER_RECORD_TYPES:
