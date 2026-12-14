@@ -3,7 +3,7 @@ from bisect import bisect_right
 
 _ONE_LINE_SPAN = re.compile(r"`([^`\n]+)`")
 _RUN = re.compile(r"`+")
-_FENCE = re.compile(r"^\s*(`{3,}(?=[^`]*$)|~{3,})")
+_FENCE = re.compile(r"^(?:\s*(?:[-*+]|\d+[.)])\s)*\s*(`{3,}(?=[^`]*$)|~{3,})")
 _QUOTE_MARKERS = re.compile(r"^(?:\s*>)+")
 _LIST_MARKER = re.compile(r"^\s*(?:[-*+]|\d+[.)])(?:\s|$)")
 
