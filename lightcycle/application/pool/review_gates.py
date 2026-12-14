@@ -49,7 +49,7 @@ class ReviewGateRefreshUseCase:
         self._store.note_condition(
             step.id, "%s open review gates not refreshed - %s" % (GATE_NOTE_PREFIX, detail))
 
-    def execute(self, step, pr, run):
+    def execute(self, step, pr, run, mention_token):
         holds = self._store.open_holds(run.id)
         if not holds:
             return
@@ -70,7 +70,7 @@ class ReviewGateRefreshUseCase:
                     live["%s:%s" % (kind, obj.id)] = obj
         origin = self._store.get_item(step.item)
         for held in holds:
-            self._refresh_one(step, pr, origin, held, live, inline, roles)
+            self._refresh_one(step, pr, origin, held, live, inline, roles, mention_token)
 
     def _close(self, held, outcome, note):
         if held.step_id is None or self._store.find_node(held.step_id) is None:
@@ -93,7 +93,7 @@ class ReviewGateRefreshUseCase:
         filed = datetime.datetime.fromisoformat(node.created_at).timestamp()
         return self._wall_clock() - filed >= timeout
 
-    def _refresh_one(self, step, pr, origin, held, live, inline, roles):
+    def _refresh_one(self, step, pr, origin, held, live, inline, roles, mention_token):
         obj = live.get(held.key)
         if obj is None:
             self._close(held, "withdrawn", "the reviewer deleted the comment")
@@ -112,4 +112,5 @@ class ReviewGateRefreshUseCase:
             )
             if held.item_id:
                 self._store.edit_node(
-                    held.item_id, description=describe_gate(origin, pr, refreshed, edited=True))
+                    held.item_id,
+                    description=describe_gate(origin, pr, refreshed, mention_token, edited=True))

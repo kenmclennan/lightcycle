@@ -13,6 +13,11 @@ class MentionToken:
             return False
         return any(self._opens(line.lstrip()) for line in body.splitlines())
 
+    def placement(self, quote=""):
+        if not self.text:
+            return ""
+        return " with %s%s%s at the start of a line" % (quote, self.text, quote)
+
     def _opens(self, line):
         if not line.startswith(self.text):
             return False

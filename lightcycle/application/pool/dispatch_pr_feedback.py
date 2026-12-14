@@ -170,7 +170,7 @@ class DispatchPrFeedbackUseCase:
             ("inline", gates.inline), ("review", gates.review), ("mention", gates.mention),
         ):
             for held in self._keyed(step, run, kind, items):
-                self._hold.execute(run, origin, pr, held)
+                self._hold.execute(run, origin, pr, held, mention_token)
 
         return _Feedback(
             admitted=admitted, approved=self._store.approved_holds(run.id), cutoff=since), None
@@ -313,7 +313,8 @@ class DispatchPrFeedbackUseCase:
                             % (PR_FEEDBACK_PREFIX, pr_value, feedback_step, open_step.id))
                 if run.id not in self._refreshed:
                     self._refreshed.add(run.id)
-                    self._gates.execute(step, pr_value, run)
+                    self._gates.execute(
+                        step, pr_value, run, flow.step_def(step.stage).mention_token)
                 if not held:
                     self._settle(step, reason)
                 seen.add(step.id)

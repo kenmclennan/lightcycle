@@ -12,6 +12,7 @@ from lightcycle.application.flow.engine_steps import (
 from lightcycle.application.feedback.hold_comment import pr_label
 from lightcycle.domain.feedback import DEALT, NOTED, REJECTED, SUPERSEDED, WITHDRAWN
 from lightcycle.domain.feedback import RETROED_LABEL
+from lightcycle.domain.feedback.mention import MentionToken
 from lightcycle.domain.flow.hooks import CI_FAILED_CAP
 from lightcycle.application.flow.next_step import NextStepResolver
 from lightcycle.application.flow.feedback_route import FeedbackRoute
@@ -152,9 +153,18 @@ class CompleteStepUseCase:
         ):
             raise UseCaseError(
                 "approve is retired: a reviewer's comment never drives the pipeline by approval. "
-                "To act on it, agree what it should say, then post a PR comment with /lc at the "
-                "start of a line; close this gate with lc done %s dealt, or reject to drop it." % t.id
+                "To act on it, agree what it should say, then post a PR comment%s; close this gate "
+                "with lc done %s dealt, or reject to drop it."
+                % (MentionToken(self._held_mention_token(t)).placement(), t.id)
             )
+
+    def _held_mention_token(self, t):
+        hold = self._store.hold_of_step(t.id)
+        if hold is None:
+            return None
+        run = self._store.get_run(hold.run_id)
+        origin = self._store.get_item(run.item)
+        return self._flow.flow_for(origin).phase_mention_token(run.phase)
 
     def _complete_held_comment(self, t, input: CompleteInput, repair) -> CompleteResponse:
         if input.outcome in ENGINE_ONLY_HOLD_OUTCOMES and not input.by_engine:
