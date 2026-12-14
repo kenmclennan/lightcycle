@@ -134,10 +134,12 @@ class ReviewYieldUseCase:
         for row in rows:
             if row.via == VIA_PR_COMMENT:
                 feedback = self._store.find_node(row.trigger_step)
-                for request in requests:
-                    if request.closed_by_feedback(feedback):
-                        folded.add(request.trigger_step)
-                        row = row.with_rework_note(request)
+                sent_back = [r for r in requests if r.closed_by_feedback(feedback)]
+                if not sent_back:
+                    continue
+                for request in sent_back:
+                    folded.add(request.trigger_step)
+                    row = row.with_rework_note(request)
             counted.append(row)
         return [r for r in counted if r.trigger_step not in folded and r.at[:10] >= floor]
 

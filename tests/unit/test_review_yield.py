@@ -462,7 +462,42 @@ class TestCommentReworkCountsOnce(unittest.TestCase):
 
         self.assertEqual(
             [(r["via"], r["note"]) for r in self._escape_rows(rig)],
-            [("pr-comment", "mention:7"), ("change-request", "later")])
+            [("change-request", "later")])
+
+    def test_a_comment_that_sends_nothing_back_is_no_escape(self):
+        rig, _gate, feedback = self._dispatched()
+
+        self._close(rig, feedback, "done")
+
+        self.assertEqual([e.via for e in rig.store.escapes_since("")], ["pr-comment"])
+        report = self._report(rig)
+        (stage,) = report["stages"]
+        self.assertEqual(stage["escapes"], {"count": 0, "by_source": {}})
+        self.assertEqual(report["unattributed_escapes"], [])
+
+    def test_a_comment_awaiting_its_decision_is_not_counted(self):
+        rig, _gate, _feedback = self._dispatched()
+
+        self.assertEqual([e.via for e in rig.store.escapes_since("")], ["pr-comment"])
+        self.assertEqual(self._escape_rows(rig), [])
+
+    def test_an_answered_comment_then_a_reworked_one_is_one_escape(self):
+        rig, _gate, answered = self._dispatched()
+        self._close(rig, answered, "done")
+        comment = Comment(
+            author="ken", body="@lc and this", is_top_level=True, id="8", created_at=1600.0)
+        gh = FakeGitHub(push_time=1000.0, timed_comments=[(1600.0, comment)])
+        DispatchPrFeedbackUseCase(
+            rig.store, gh, _FlowAdapter(_ROUTED_FLOW), rig.complete, **_TRUST).execute()
+        (reworked,) = [
+            s.id for s in rig.store.children(rig.item)
+            if s.stage == "handle-feedback" and s.id != answered]
+
+        self._close(rig, reworked, "rework", "why")
+
+        self.assertEqual(
+            [(r["via"], r["note"]) for r in self._escape_rows(rig)],
+            [("pr-comment", "mention:8\nwhy")])
 
     def test_a_change_request_at_the_feedback_close_instant_is_folded(self):
         rig, _gate, feedback = self._dispatched()
