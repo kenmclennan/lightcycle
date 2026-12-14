@@ -138,6 +138,22 @@ class TestFeedbackThatDoesNotBlock(unittest.TestCase):
     def test_engine_marked_comment(self):
         self._skipped(_gh(comments=[(_PUSH + 1, _comment(body="done %s" % LC_MARKER))]))
 
+    def test_a_comment_already_sent_to_a_coder_does_not_block_the_skip(self):
+        sent = (_PUSH + 1, _comment(top_level=False, path="a.py", line=1))
+        unsent = (_PUSH + 2, _comment(top_level=False, path="a.py", line=2, id="c2"))
+        for comments, state in (([sent], State.DONE), ([sent, unsent], State.QUEUED)):
+            with self.subTest(comments=len(comments)):
+                rig = _Rig(_gh(comments=comments))
+                coder = rig.store.create_step(stage="watch-ci", role="agent", item=rig.item)
+                rig.store.add_artifact(coder, "feedback-request", "please fix", label="inline:c1")
+                rig.store.complete_node(coder, "done")
+
+                rig.uc.execute()
+
+                watchers = [c for c in rig.store.children(rig.item)
+                            if c.stage == "watch-ci" and c.id != coder]
+                self.assertEqual([w.state for w in watchers], [state])
+
     def test_approved_held_comment_blocks(self):
         rig = _Rig(_gh())
         run = rig.store.current_run(rig.item, None)

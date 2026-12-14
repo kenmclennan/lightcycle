@@ -338,14 +338,85 @@ class TestMonitorPrsFeedback(unittest.TestCase):
         self.assertNotEqual(store.get_node(step).state, "done")
         self.assertEqual(worktrees.removed, [])
 
-    def test_mention_comment_before_push_does_not_fire(self):
+    def test_mention_comment_before_push_is_dispatched_when_never_read(self):
         url = "https://github.com/x/y/pull/35"
         gh = FakeGitHub(push_time=1000.0, timed_comments=[self._mention_comment(500.0)])
         store, item, step, worktrees, uc = self._setup(url, gh)
 
         result = uc.execute()
 
+        self.assertEqual(result.reworked, [item])
+
+    def _open_next_gate(self, store, item, gh, push_time):
+        gh._push_time = push_time
+        return store.create_step(stage="ready-merge", role="human", item=item)
+
+    def _admitted_keys(self, store, step):
+        return [
+            a.value.split("\n")
+            for t in self._spawned_feedback_steps(store, step)
+            for a in store.item_artifacts(t.id)
+            if a.type == "admitted-comments"
+        ]
+
+    def _feedback_request(self, store, item, key, done):
+        coder = store.create_step(stage="ready-merge", role="agent", item=item)
+        store.add_artifact(coder, "feedback-request", "please fix", label=key)
+        if done:
+            store.complete_node(coder, "changes")
+        return coder
+
+    def test_a_comment_posted_before_a_push_is_dispatched_at_the_next_gate(self):
+        url = "https://github.com/x/y/pull/35-push"
+        gh = FakeGitHub(push_time=1000.0, timed_comments=[])
+        store, item, step, worktrees, uc = self._setup(url, gh)
+        self.assertEqual(uc.execute().reworked, [])
+
+        gh._timed_comments = [self._mention_comment(1500.0)]
+        store.complete_node(step, "conflicted")
+        self._open_next_gate(store, item, gh, 2000.0)
+        result = uc.execute()
+
+        self.assertEqual(result.reworked, [item])
+
+    def test_a_comment_admitted_at_an_earlier_gate_is_not_dispatched_again(self):
+        url = "https://github.com/x/y/pull/35-again"
+        gh = FakeGitHub(push_time=1000.0, timed_comments=[self._mention_comment(1500.0)])
+        store, item, step, worktrees, uc = self._setup(url, gh)
+        uc.execute()
+        feedback = self._spawned_feedback_steps(store, step)[0]
+        store.complete_node(feedback.id, "done")
+        store.complete_node(step, "changes")
+        self._open_next_gate(store, item, gh, 2000.0)
+
+        result = uc.execute()
+
         self.assertEqual(result.reworked, [])
+        self.assertEqual(
+            [n.id for n in store.all_nodes_including_done()
+             if n.type == "step" and n.stage == "handle-feedback"],
+            [feedback.id])
+
+    def test_a_comment_watch_ci_sent_to_a_coder_is_not_dispatched_again(self):
+        url = "https://github.com/x/y/pull/35-recorded"
+        gh = FakeGitHub(push_time=1000.0, timed_comments=[
+            self._mention_comment(500.0), self._mention_comment(600.0)])
+        store, item, step, worktrees, uc = self._setup(url, gh)
+        self._feedback_request(store, item, "mention:500.0", done=True)
+
+        uc.execute()
+
+        self.assertEqual(self._admitted_keys(store, step), [["mention:600.0"]])
+
+    def test_a_feedback_request_on_an_unfinished_step_does_not_count_as_read(self):
+        url = "https://github.com/x/y/pull/35-unfinished"
+        gh = FakeGitHub(push_time=1000.0, timed_comments=[self._mention_comment(500.0)])
+        store, item, step, worktrees, uc = self._setup(url, gh)
+        self._feedback_request(store, item, "mention:500.0", done=False)
+
+        uc.execute()
+
+        self.assertEqual(self._admitted_keys(store, step), [["mention:500.0"]])
 
     def test_bot_comment_with_mention_token_does_not_trigger(self):
         url = "https://github.com/x/y/pull/36"

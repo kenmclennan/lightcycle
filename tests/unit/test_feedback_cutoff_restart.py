@@ -74,6 +74,10 @@ class _Rig:
         return [n for n in self.store.all_nodes()
                 if n.type == "step" and n.stage == "handle-feedback"]
 
+    def hold_steps(self):
+        return [n for n in self.store.all_nodes_including_done()
+                if n.type == "step" and n.stage == "review-held-comment"]
+
     def cutoff_artifacts(self):
         return [r.artifact.value for r in self.store.artifact_log(self.item)
                 if r.artifact.type == "feedback-cutoff"]
@@ -193,20 +197,20 @@ class TestFeedbackCutoffAcrossARestart(unittest.TestCase):
         self.assertEqual(restarted.snapshot.entry_of(_PR).push_time, 1000.0)
         self.assertEqual(restarted.snapshot.entry_of(_OTHER).push_time, 3000.0)
 
-    def test_a_comment_at_the_persisted_cutoff_is_not_dispatched_and_one_after_it_is(self):
-        at = _Rig([_comment(1000.0)])
+    def test_an_untrusted_comment_at_the_persisted_cutoff_is_not_held_and_one_after_it_is(self):
+        at = _Rig([_comment(1000.0, "mallory")])
         self._rebased(at)
         restarted = at.restart()
         restarted.poll()
         restarted.dispatch.execute()
-        self.assertEqual(at.feedback_steps(), [])
+        self.assertEqual(at.hold_steps(), [])
 
-        after = _Rig([_comment(1000.5)])
+        after = _Rig([_comment(1000.5, "mallory")])
         self._rebased(after)
         restarted = after.restart()
         restarted.poll()
         restarted.dispatch.execute()
-        self.assertEqual(len(after.feedback_steps()), 1)
+        self.assertEqual(len(after.hold_steps()), 1)
 
 
 class TestFeedbackCutoffFlush(unittest.TestCase):

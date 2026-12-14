@@ -1,3 +1,5 @@
+from lightcycle.domain.work import State
+
 SLACK_SECONDS = 1.0
 
 
@@ -23,6 +25,12 @@ def already_admitted_keys(store, feedback_step, item):
         for artifact in store.item_artifacts(step.id):
             if artifact.type == "admitted-comments":
                 keys.update(k for k in artifact.value.split("\n") if k)
+    for step in store.children(item):
+        if step.state != State.DONE:
+            continue
+        keys.update(
+            a.label for a in store.item_artifacts(step.id)
+            if a.type == "feedback-request" and a.label)
     return keys
 
 
