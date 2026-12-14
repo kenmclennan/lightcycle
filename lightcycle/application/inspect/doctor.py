@@ -23,7 +23,7 @@ from lightcycle.domain.guidance.budget import overflows
 from lightcycle.domain.guidance.guidance import ENTRY, classify
 from lightcycle.domain.pool import HEALTH_IMAGE_STATES, phase_failure_readings, phase_failure_text, png_size
 from lightcycle.domain.guidance.conventions import (
-    CONVENTIONS_VERSION, SKIPPED_NAMES, check_entries,
+    CONVENTIONS_VERSION, SKIPPED_NAMES, MovedToChain, check_entries,
 )
 from lightcycle.config_callouts import callout_problems
 from lightcycle.frontmatter import split_frontmatter
@@ -649,11 +649,13 @@ class DoctorUseCase:
         named = ", ".join(failing[:5])
         if len(failing) > 5:
             named += " and %d more" % (len(failing) - 5)
+        repoints = MovedToChain.retired_target_failures(failing, entry_ids, read_head)
         return [Problem(
             "guidance",
-            "%d guidance entries fail the current conventions: %s" % (len(failing), named),
+            "; ".join(
+                ["%d guidance entries fail the current conventions: %s" % (len(failing), named)] + repoints),
             kind="guidance-entries-nonconforming",
-            fix="file a `guidance-entry` item to backfill them",
+            fix="file a `guidance-entry` item to fix them",
         )]
 
     def _fetch_problems(self, library, root):

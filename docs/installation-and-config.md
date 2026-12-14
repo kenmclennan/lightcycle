@@ -195,5 +195,5 @@ Schema changes are handled separately: when a new engine opens a store it stamps
 - `guidance-conventions-outdated` - the guidance repo records an older conventions version than the engine ships; the update lands by PR.
 - `schedule-not-enabled` - a workflow whose job the engine no longer runs itself has no `schedule-<id>` block in the config; the fix is to add one with `lc config --edit`, naming the workflow and one of your registered projects (`lc schedule list` shows the suggested cron and guard).
 - `guidance-shortcode-missing` - the `guidance` project is registered without an id shortcode; the fix sets the configured `guidance-shortcode` with `lc project set`.
-- `guidance-entries-nonconforming` - guidance entries on the default branch fail the current conventions; the fix is a `guidance-entry` backfill item.
+- `guidance-entries-nonconforming` - guidance entries on the default branch fail the current conventions; the fix is a `guidance-entry` item, and the finding names where to repoint a stub whose `moved-to` names a deprecated entry.
 - `guidance-entry-reverted` - an entry is `draft` on the default branch but was `stable` in its last 200 commits, so it stopped being delivered; the fix is a `guidance-entry` item to restore it to stable.

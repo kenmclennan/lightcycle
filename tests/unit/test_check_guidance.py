@@ -295,6 +295,38 @@ class TestUniversalWarning(_Rig):
         self.assertTrue(warnings[1].startswith("warning: universal entry u"))
 
 
+def _moved_stub(target):
+    return (
+        "---\ntype: Guidance\napplies-to:\n  facets: [kotlin]\nmoved-to: %s\nstatus: deprecated\n"
+        "purpose: p\nwhen: w\nwhy: y\n---\nbody\n" % target
+    )
+
+
+class TestMovedToChains(_Rig):
+    def _failures(self, rows, files):
+        (failures, _), _ = self._run(rows, {**files, **_PAGES})
+        return failures
+
+    def test_retiring_a_moved_to_target_fails_the_unchanged_stub(self):
+        files = {"old.md": _moved_stub("mid"), "mid.md": entry(status="deprecated")}
+        failures = self._failures([("M", "mid.md")], files)
+        self.assertEqual(len(failures), 1)
+        self.assertTrue(failures[0].startswith("old.md: moved-to 'mid' names a deprecated entry"))
+
+    def test_an_old_chain_does_not_fail_an_unrelated_change(self):
+        files = {
+            "old.md": _moved_stub("mid"), "mid.md": entry(status="deprecated"),
+            "other.md": entry(status="deprecated"),
+        }
+        self.assertEqual(self._failures([("M", "other.md")], files), [])
+
+    def test_a_changed_chained_stub_is_reported_once(self):
+        files = {"old.md": _moved_stub("mid"), "mid.md": entry(status="deprecated")}
+        failures = self._failures([("M", "old.md"), ("M", "mid.md")], files)
+        self.assertEqual(len(failures), 1)
+        self.assertTrue(failures[0].startswith("old.md: "))
+
+
 class TestGuidanceCheckCommand(unittest.TestCase):
     def setUp(self):
         self._orig = cli_mod._container

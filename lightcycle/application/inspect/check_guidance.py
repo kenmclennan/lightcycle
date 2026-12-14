@@ -4,7 +4,9 @@ from lightcycle.application.services.installed_agent_steps import InstalledAgent
 from lightcycle.config import ConfigError
 from lightcycle.domain.flow.flow import GUIDANCE_WORKSPACE
 from lightcycle.domain.guidance.budget import heaviest_universal_step, is_universal, overflows
-from lightcycle.domain.guidance.conventions import check_entries, is_checked_path, project_names
+from lightcycle.domain.guidance.conventions import (
+    MovedToChain, check_entries, is_checked_path, project_names,
+)
 from lightcycle.ports.git import GitReadError
 from lightcycle.ports.store import StoreUnreadableError
 
@@ -68,6 +70,7 @@ class CheckGuidanceUseCase:
             if is_checked_path(rel)
         }
         failures = check_entries(mode, changed, deleted, facet_pages, entry_ids, read_head, read_base)
+        failures += MovedToChain.inbound_stub_failures(changed, entry_ids, read_head)
         warnings = []
         if changed:
             more, notes = self._budget_lines(directory, base)
