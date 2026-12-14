@@ -448,6 +448,8 @@ class GitAdapter(GitPort):
 
         branch = base.split("/", 1)[1]
         current = git(root, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+        if current == "HEAD":
+            current = git(root, "rev-parse", "HEAD").stdout.strip()
 
         checkout = ("checkout", branch)
         checked_out = git(root, *checkout)
