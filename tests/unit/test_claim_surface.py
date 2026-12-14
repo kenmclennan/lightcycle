@@ -83,8 +83,8 @@ class TestSingleCopy(unittest.TestCase):
                 "item": [
                     _row("spec", "specs/x.md", history=[]),
                     _row("pr-body", "Body text", history=[
-                        _row("pr-body", "Old body"),
-                        {"name": "pr-body", "label": None, "value_in": "inputs.item"},
+                        {"name": "pr-body", "label": None},
+                        {"name": "pr-body", "label": None},
                     ]),
                 ],
                 "previous": {"outputs": [
@@ -125,15 +125,39 @@ class TestSingleCopy(unittest.TestCase):
 
             self.assertEqual(result["detail"][0]["value_in"], keeper)
 
-    def test_a_history_value_is_named_as_kept_in_history(self):
+    def test_history_rows_keep_their_details_and_no_value(self):
+        older = [
+            _row("a", value, kind="text", step=step, at=at, **{"pass": "APP-1.p1"})
+            for value, step, at in (("new", "APP-1.2", "t2"), ("old", "APP-1.1", "t1"))
+        ]
         surface = {
-            "inputs": {"item": [_row("a", "new", history=[_row("a", "old")])], "previous": None},
-            "records": [_typed("a", "old")],
+            "inputs": {"item": [_row("a", "new", history=older)], "previous": None},
         }
 
         result = single_copy(surface)
 
-        self.assertEqual(result["records"], [{"type": "a", "value_in": "inputs.item.history"}])
+        self.assertEqual(
+            result["inputs"]["item"][0]["history"],
+            [{k: v for k, v in row.items() if k != "value"} for row in older],
+        )
+
+    def test_a_superseded_value_listed_later_is_kept_there(self):
+        surface = {
+            "inputs": {
+                "item": [_row("a", "new", history=[_row("a", "old"), _row("a", "older")])],
+                "previous": None,
+            },
+            "outputs": {"report": None, "artifacts": [_row("a", "old")]},
+            "records": [_typed("a", "old"), _typed("a", "older")],
+        }
+
+        result = single_copy(surface)
+
+        self.assertEqual(result["outputs"]["artifacts"], [_row("a", "old")])
+        self.assertEqual(result["records"], [
+            {"type": "a", "value_in": "outputs.artifacts"},
+            _typed("a", "older"),
+        ])
 
     def test_a_value_listed_only_later_is_kept(self):
         surface = {

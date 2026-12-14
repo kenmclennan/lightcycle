@@ -65,7 +65,9 @@ def single_copy(surface: dict) -> dict:
         for row in current:
             carried.note(row, "inputs.item")
         inputs["item"] = [
-            dict(row, history=carried.once(row["history"], "inputs.item.history"))
+            dict(row, history=[
+                {k: v for k, v in older.items() if k != "value"} for older in row["history"]
+            ])
             if "history" in row else dict(row)
             for row in current
         ]
