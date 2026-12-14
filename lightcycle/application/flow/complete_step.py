@@ -6,7 +6,8 @@ from lightcycle.application.flow.closing_disposition import closing_disposition
 from lightcycle.application.flow.escapes import EscapeRecorder
 from lightcycle.application.flow.engine_steps import (
     AUDIT_STEP, DAILY_SUMMARY_STEP, FINDINGS_STEP, HELD_COMMENT_ORIGIN_LABEL, HELD_COMMENT_STEP,
-    LIFECYCLE_FAILURE_STEP, LIFECYCLE_ORIGIN_LABEL, MATERIAL_AUDIT_STEP, RETRO_ORIGIN_LABEL,
+    LIFECYCLE_FAILURE_STEP, LIFECYCLE_ORIGIN_LABEL, MATERIAL_AUDIT_STEP,
+    OVERTAKEN_COMMENTS_ORIGIN_LABEL, OVERTAKEN_COMMENTS_STEP, RETRO_ORIGIN_LABEL,
     SUMMARY_ORIGIN_LABEL, TRIAGE_HELD_COMMENT_STEP, engine_outcomes_for_node,
 )
 from lightcycle.application.feedback.hold_comment import pr_label
@@ -118,6 +119,8 @@ class CompleteStepUseCase:
             return self._complete_triage(t, input, repair)
         if self._is_lifecycle_origin(t) and t.stage == LIFECYCLE_FAILURE_STEP:
             return self._complete(t, input, repair=repair)
+        if self._is_overtaken_origin(t) and t.stage == OVERTAKEN_COMMENTS_STEP:
+            return self._complete(t, input, repair=repair)
         return self._complete_workflow(t, input, repair)
 
     def _refuse_other_than_refused_route(self, t, input: CompleteInput):
@@ -136,6 +139,9 @@ class CompleteStepUseCase:
 
     def _is_lifecycle_origin(self, t):
         return LIFECYCLE_ORIGIN_LABEL in self._store.labels_of(t.item)
+
+    def _is_overtaken_origin(self, t):
+        return OVERTAKEN_COMMENTS_ORIGIN_LABEL in self._store.labels_of(t.item)
 
     def _is_held_comment_origin(self, t):
         return HELD_COMMENT_ORIGIN_LABEL in self._store.labels_of(t.item)

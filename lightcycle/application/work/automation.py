@@ -4,6 +4,7 @@ from typing import Optional
 
 from lightcycle.application.flow.engine_steps import (
     HELD_COMMENT_ORIGIN_LABEL,
+    OVERTAKEN_COMMENTS_ORIGIN_LABEL,
     RETRO_ORIGIN_LABEL,
     SCHEDULE_ORIGIN_LABEL,
     SUMMARY_ORIGIN_LABEL,
@@ -11,8 +12,10 @@ from lightcycle.application.flow.engine_steps import (
 from lightcycle.application.work.item_partition import is_closed_item
 from lightcycle.domain.work import ItemCost, item_cost, parse_timestamp
 
-AUTOMATION_LABELS = frozenset(
-    {SUMMARY_ORIGIN_LABEL, RETRO_ORIGIN_LABEL, HELD_COMMENT_ORIGIN_LABEL, SCHEDULE_ORIGIN_LABEL})
+AUTOMATION_LABELS = frozenset({
+    SUMMARY_ORIGIN_LABEL, RETRO_ORIGIN_LABEL, HELD_COMMENT_ORIGIN_LABEL, SCHEDULE_ORIGIN_LABEL,
+    OVERTAKEN_COMMENTS_ORIGIN_LABEL,
+})
 
 
 def is_automation_item(store, item):

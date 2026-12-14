@@ -24,6 +24,7 @@ from lightcycle.application.flow import (
 )
 from lightcycle.application.flow.engine_steps import (
     AUDIT_STEP, DAILY_SUMMARY_STEP, ENGINE_STEP_OUTCOMES, FINDINGS_STEP, HELD_COMMENT_STEP, LIFECYCLE_FAILURE_STEP,
+    OVERTAKEN_COMMENTS_STEP,
     TRIAGE_HELD_COMMENT_STEP,
     MATERIAL_AUDIT_STEP,
 )
@@ -547,6 +548,7 @@ class TestEngineStepOutcomes(unittest.TestCase):
                 HELD_COMMENT_STEP: ("dealt", "superseded", "withdrawn", "reject"),
                 TRIAGE_HELD_COMMENT_STEP: ("asks", "quiet", "superseded", "withdrawn", "reject"),
                 LIFECYCLE_FAILURE_STEP: ("done",),
+                OVERTAKEN_COMMENTS_STEP: ("done",),
             },
         )
 
