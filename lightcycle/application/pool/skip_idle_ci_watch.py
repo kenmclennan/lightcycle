@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from lightcycle.application.flow.complete_step import CompleteInput
 from lightcycle.application.pool.pr_lookups import flow_for, run_of
 from lightcycle.config import ConfigError
@@ -71,10 +73,11 @@ class SkipIdleCiWatchUseCase:
         since = self._cutoff_if_idle(run, pr, flow_for(self._flow_service, poll_step), poll_step)
         if since is None:
             return False
+        cutoff = datetime.fromtimestamp(since, timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
         note = (
-            "Skipped by the engine: CI succeeded on %s and PR %s has no comment, inline thread "
-            "or review that routes newer than the feedback cutoff %s, and no approved "
-            "held comment. No agent ran." % (sha, pr, since)
+            "Skipped by the engine, so no agent ran. CI succeeded on %s. "
+            "PR %s has no comment, inline thread or review that routes and is newer than "
+            "the feedback cutoff, %s. It also has no approved held comment." % (sha, pr, cutoff)
         )
         self._complete.execute(CompleteInput(step=next_step_id, outcome=SKIP_OUTCOME, note=note))
         return True
