@@ -2,7 +2,8 @@ import re
 
 from lightcycle.domain.contracts.step_contract import StepContract
 from lightcycle.domain.flow.hooks import (
-    HOOK_MIN_ARITY, PR_CLOSE, PR_FEEDBACK, PR_FEEDBACK_ROUTE, PR_MERGE, cap_target_occurrences,
+    HOOK_MIN_ARITY, PR_CLOSE, PR_FEEDBACK, PR_FEEDBACK_ROUTE, PR_MERGE, RETIRED_HOOKS,
+    cap_target_occurrences,
 )
 from lightcycle.domain.work.detail import (
     EXECUTION_FIELDS,
@@ -235,6 +236,16 @@ class FlowContracts:
                     malformed.append((hook, occ[0], len(occ), min_len))
         return sorted(malformed)
 
+    def unknown_hooks(self):
+        return [
+            [line, name] for line, name in self._graph.hook_lines
+            if name not in HOOK_MIN_ARITY and name not in RETIRED_HOOKS
+        ]
+
+    @staticmethod
+    def unknown_hook_message(workflow, line, hook):
+        return "workflows/%s.md line %d: unknown hook '%s'" % (workflow, line, hook)
+
     def presents_problems(self):
         produced = set()
         for stage in self._steps:
@@ -385,6 +396,7 @@ class FlowContracts:
             and not self.hook_phase_mismatches()
             and not self.unresolved_hook_targets()
             and not self.malformed_hook_occurrences()
+            and not self.unknown_hooks()
             and not self.feedback_route_problems()
             and not self.presents_problems()
             and not self.detail_problems()
@@ -415,6 +427,7 @@ class FlowContracts:
             "unresolved_hook_targets": self.unresolved_hook_targets(),
             "malformed_hook_occurrences": self.malformed_hook_occurrences(),
             "feedback_route_problems": self.feedback_route_problems(),
+            "unknown_hooks": self.unknown_hooks(),
             "presents_problems": self.presents_problems(),
             "detail_problems": self.detail_problems(),
             "principal_output_problems": self.principal_output_problems(),

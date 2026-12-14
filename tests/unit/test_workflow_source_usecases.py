@@ -153,6 +153,13 @@ _NO_DISPOSITION_WORKFLOWS = {"build": "entry: gate\n\nhooks:\n  pr_close  gate  
 _NO_DISPOSITION_MESSAGE = "pr_close outcome 'abandoned' closes the item but declares no disposition"
 
 
+_UNKNOWN_HOOK_STEPS = {"code": _step_text({"model": "x", "step": "code"})}
+_UNKNOWN_HOOK_WORKFLOWS = {"build": (
+    "entry: code\n\nedges:\n  code  done\n\ndisposition:\n  done completed\n\n"
+    "hooks:\n  on_pr_mrege  code  done\n")}
+_UNKNOWN_HOOK_MESSAGE = "workflows/build.md line 10: unknown hook 'on_pr_mrege'"
+
+
 def _add(source, store=None, config=None):
     config = config or FakeConfig()
     return AddWorkflowSourceUseCase(source, store or FakeStore(), config, FsAdapter(config), lifecycle_for(source))
@@ -229,6 +236,17 @@ class TestAdd(unittest.TestCase):
         with self.assertRaises(WorkflowSourceError) as caught:
             _add(source).execute(url="u", ref="main", name=None)
         self.assertIn(_NO_DISPOSITION_MESSAGE, str(caught.exception))
+        self.assertEqual(source.list_origins(), [])
+        self.assertEqual(source.materialized, {})
+
+    def test_add_refuses_an_unknown_hook_and_registers_nothing(self):
+        source = FakeSource()
+        source.add_remote(
+            "u", 'name = "acme"\ncontract = 1\n', "sha1",
+            steps=_UNKNOWN_HOOK_STEPS, workflows=_UNKNOWN_HOOK_WORKFLOWS)
+        with self.assertRaises(WorkflowSourceError) as caught:
+            _add(source).execute(url="u", ref="main", name=None)
+        self.assertIn(_UNKNOWN_HOOK_MESSAGE, str(caught.exception))
         self.assertEqual(source.list_origins(), [])
         self.assertEqual(source.materialized, {})
 
@@ -455,6 +473,20 @@ class TestUpgrade(unittest.TestCase):
         with self.assertRaises(WorkflowSourceError) as caught:
             UpgradeWorkflowSourceUseCase(source, FakeStore(), cfg, FsAdapter(cfg), lifecycle_for(source)).execute("acme")
         self.assertIn(_NO_DISPOSITION_MESSAGE, str(caught.exception))
+        self.assertEqual(source.read_registry("acme").current, "sha1")
+        self.assertFalse(source.has_version("acme", "sha2"))
+
+    def test_upgrade_refuses_an_unknown_hook_and_keeps_the_current_sha(self):
+        source = FakeSource()
+        source.add_remote("u", 'name = "acme"\ncontract = 1\n', "sha1")
+        _add(source).execute(url="u", ref="main", name=None)
+        source.add_remote(
+            "u", 'name = "acme"\ncontract = 1\n', "sha2",
+            steps=_UNKNOWN_HOOK_STEPS, workflows=_UNKNOWN_HOOK_WORKFLOWS)
+        cfg = FakeConfig()
+        with self.assertRaises(WorkflowSourceError) as caught:
+            UpgradeWorkflowSourceUseCase(source, FakeStore(), cfg, FsAdapter(cfg), lifecycle_for(source)).execute("acme")
+        self.assertIn(_UNKNOWN_HOOK_MESSAGE, str(caught.exception))
         self.assertEqual(source.read_registry("acme").current, "sha1")
         self.assertFalse(source.has_version("acme", "sha2"))
 

@@ -19,6 +19,7 @@ from lightcycle.application.workflows.check_dir import (
     CheckWorkflowDirUseCase,
     DirWorkflowSource,
 )
+from lightcycle.domain.contracts import FlowContracts
 from lightcycle.domain.workflows.identity import format_pin
 from lightcycle.domain.workflows.includes import IncludeError
 from lightcycle.domain.workflows.identity import parse_pin
@@ -250,6 +251,7 @@ def _workflow_check(selector, as_json, flow=None, reported=None):
     detail_problems = an["detail_problems"]
     principal_output_problems = an["principal_output_problems"]
     disposition_value_problems = an["disposition_value_problems"]
+    unknown_hooks = an["unknown_hooks"]
 
     hooks = resp.hooks
     if as_json:
@@ -280,6 +282,7 @@ def _workflow_check(selector, as_json, flow=None, reported=None):
                     "disposition_problems": disposition_problems,
                     "malformed_hook_occurrences": malformed_hook_occurrences,
                     "feedback_route_problems": feedback_route_problems,
+                    "unknown_hooks": unknown_hooks,
                     "presents_problems": presents_problems,
                     "detail_problems": detail_problems,
                     "principal_output_problems": principal_output_problems,
@@ -361,6 +364,11 @@ def _workflow_check(selector, as_json, flow=None, reported=None):
         sys.stderr.write(
             "step '%s': %s has %d token(s), needs at least %d\n" % (gate, hook, got, want)
         )
+    pinned = parse_pin(selected)
+    workflow_name = pinned[1] if pinned else selected
+    for line, hook in unknown_hooks:
+        sys.stderr.write(
+            FlowContracts.unknown_hook_message(workflow_name, line, hook) + "\n")
     for stage, outcome, message in feedback_route_problems:
         sys.stderr.write("step '%s': pr_feedback_route '%s': %s\n" % (stage, outcome, message))
     for stage, message in presents_problems + detail_problems + disposition_problems:

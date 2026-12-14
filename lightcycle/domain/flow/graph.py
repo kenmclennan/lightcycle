@@ -31,6 +31,7 @@ class WorkflowGraph:
     display: dict = field(default_factory=dict)
     pass_ends: frozenset = field(default_factory=frozenset)
     disposition: dict = field(default_factory=dict)
+    hook_lines: tuple = ()
 
     def __post_init__(self):
         object.__setattr__(self, "nodes", MappingProxyType(dict(self.nodes)))
@@ -95,6 +96,7 @@ def parse_graph(text):
     display = {}
     pass_ends = set()
     disposition = {}
+    hook_lines = []
     section = None
     for line_no, line in enumerate(text.splitlines(), start=1):
         if not line.strip():
@@ -148,6 +150,7 @@ def parse_graph(text):
                 primary[frm] = outcome
         elif section == "hooks":
             hooks.setdefault(parts[0], []).append(parts[1:])
+            hook_lines.append((line_no, parts[0]))
         elif section == "signals":
             stage, name, decl = _expect(parts, 3, line_no, "signals", "<stage> <name> <decl>")
             signals.setdefault(stage, {})[name] = decl
@@ -178,4 +181,5 @@ def parse_graph(text):
         nodes=nodes, edges=edges, hooks=hooks, signals=signals,
         workspaces=workspaces, phases=phases, primary=primary, display=display,
         pass_ends=frozenset(pass_ends), disposition=disposition,
+        hook_lines=tuple(hook_lines),
     )
