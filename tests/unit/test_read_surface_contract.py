@@ -70,5 +70,5 @@ class TestDeclaredSurfaceCoversWhatTheEngineEmits(unittest.TestCase):
     def test_the_guidance_keys_are_declared(self):
         self.assertLessEqual({"guidance_delivered", "guidance_skipped"}, json_surface())
 
-    def test_the_declared_extra_keys_are_the_scraped_twenty_seven_the_guidance_pair_and_rebase_retried(self):
-        self.assertEqual(len(READ_SURFACE_EXTRA_KEYS), 31)
+    def test_the_declared_extra_keys_are_the_scraped_twenty_seven_the_guidance_pair_rebase_retried_and_steps(self):
+        self.assertEqual(len(READ_SURFACE_EXTRA_KEYS), 32)
