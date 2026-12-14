@@ -26,6 +26,8 @@ from lightcycle.application.work.resolve_workflow_selection import (
     ResolveWorkflowSelectionUseCase,
 )
 from lightcycle.application.work import (
+    AuthorizeAttachInput,
+    AuthorizeAttachUseCase,
     CreateItemInput,
     CreateItemUseCase,
     CreateStepInput,
@@ -399,6 +401,16 @@ def cmd_attach(argv):
         labeled = "" if a.label is None else " labeled '%s'" % a.label
         print("cleared '%s'%s on %s (removed from %s)" % (a.type, labeled, a.id, ", ".join(removed)))
         return 0
+    if container().config.is_worker():
+        try:
+            AuthorizeAttachUseCase(container().store).execute(
+                AuthorizeAttachInput(
+                    node=a.id, atype=a.type, internal=a.internal, step=_acting_step_id(),
+                )
+            )
+        except UseCaseError as e:
+            sys.stderr.write("%s\n" % e)
+            return 1
     if a.type in _REFLECTION_TYPES:
         try:
             ReflectUseCase(container().store, container().fs, _worktrees(), _flow()).execute(

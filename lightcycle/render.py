@@ -295,7 +295,7 @@ def render_workflow_mermaid(graph, flow):
 
 def worker_refusal_message(verb):
     if verb == "attach":
-        return "lc: workers may not attach an artifact of type %s - attach is otherwise permitted\n" % (
+        return "lc: workers may not attach an artifact of type %s - attach is otherwise permitted on the worker's own item\n" % (
             ", ".join(worker_permissions.ATTACH_FORBIDDEN_TYPES),
         )
     return "lc: workers may not run '%s' - permitted: %s, set --state waiting, workflow check --dir, workflow list, config\n" % (
