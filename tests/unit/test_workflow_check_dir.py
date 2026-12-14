@@ -64,6 +64,16 @@ def _break(root):
         f.write("\n@include nonexistent-frag\n")
 
 
+def _drop_disposition(root, name="spec-driven"):
+    path = os.path.join(root, "workflows", name + ".md")
+    with open(path) as f:
+        text = f.read()
+    with open(path, "w") as f:
+        f.write(text.replace("  abandoned  abandoned\n", ""))
+    with open(path) as f:
+        return f.read()
+
+
 def run_check(*args):
     out, err = io.StringIO(), io.StringIO()
     with redirect_stdout(out), redirect_stderr(err):
@@ -124,6 +134,32 @@ class TestWorkflowCheckDirLifecycle(unittest.TestCase):
         self.addCleanup(shutil.rmtree, other, ignore_errors=True)
         rc, _out, err = run_check("--dir", _bundle(other), "spec-driven")
         self.assertEqual(rc, 0, err)
+
+
+class TestDispositionChecks(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        cli.set_container(_Container())
+        self.root = _bundle(self.tmp)
+        self.assertNotIn("  abandoned  abandoned", _drop_disposition(self.root))
+
+    def test_a_missing_disposition_fails_the_check_naming_workflow_and_outcome(self):
+        rc, _out, err = run_check("--dir", self.root, "spec-driven")
+        self.assertEqual(rc, 1)
+        line = (
+            "step 'code-await-merge': pr_close outcome 'abandoned' closes the item but "
+            "declares no disposition")
+        lines = err.splitlines()
+        self.assertTrue(any(x.startswith("spec-driven: " + line) for x in lines), err)
+        self.assertTrue(any(x.startswith(line) for x in lines), err)
+
+    def test_json_lists_the_disposition_problem(self):
+        rc, out, _err = run_check("--dir", self.root, "spec-driven", "--json")
+        self.assertEqual(rc, 1)
+        self.assertEqual(
+            [stage for stage, _message in json.loads(out)["disposition_problems"]],
+            ["code-await-merge", "spec-await-merge"])
 
 
 class TestWorkflowCheckDir(unittest.TestCase):

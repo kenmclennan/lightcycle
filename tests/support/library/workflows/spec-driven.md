@@ -48,6 +48,9 @@ edges:
   resolve-conflict  resolved     code-open-pr
   resolve-conflict  escalate     review-conflict
 
+disposition:
+  abandoned  abandoned
+
 hooks:
   pr_merge              spec-await-merge  spec-merged
   pr_merge              code-await-merge  merged

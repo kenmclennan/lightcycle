@@ -181,8 +181,7 @@ class ResolveMergedPrsUseCase:
                 if merge_outcome and pr_value not in merged_by_pr:
                     merged_by_pr[pr_value] = false_on_failure(self._github.is_merged(pr_value))
                 if merge_outcome and merged_by_pr[pr_value]:
-                    nxt = flow.next(stage, merge_outcome)
-                    if nxt and nxt.to_stage and not nxt.to_terminal:
+                    if not flow.closes_item(stage, merge_outcome):
                         step, via = self._routed_step(item, flow, stage, phase, PR_MERGE)
                         if step is None:
                             continue
@@ -222,8 +221,7 @@ class ResolveMergedPrsUseCase:
                         merged.append(item.id)
                 elif close_outcome and false_on_failure(
                         self._github.is_closed_unmerged(pr_value)):
-                    nxt = flow.next(stage, close_outcome)
-                    if nxt and nxt.to_stage and not nxt.to_terminal:
+                    if not flow.closes_item(stage, close_outcome):
                         step, via = self._routed_step(item, flow, stage, phase, PR_CLOSE)
                         if step is None:
                             continue

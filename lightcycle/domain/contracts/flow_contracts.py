@@ -2,7 +2,7 @@ import re
 
 from lightcycle.domain.contracts.step_contract import StepContract
 from lightcycle.domain.flow.hooks import (
-    HOOK_MIN_ARITY, PR_FEEDBACK, PR_FEEDBACK_ROUTE, cap_target_occurrences,
+    HOOK_MIN_ARITY, PR_CLOSE, PR_FEEDBACK, PR_FEEDBACK_ROUTE, PR_MERGE, cap_target_occurrences,
 )
 from lightcycle.domain.work.detail import (
     EXECUTION_FIELDS,
@@ -269,6 +269,22 @@ class FlowContracts:
                     "presents %r names an artifact no step in the workflow produces" % value))
         return sorted(problems)
 
+    def disposition_problems(self):
+        problems = []
+        for stage in self._flow.merge_stages():
+            step_def = self._flow.step_def(stage)
+            for hook, outcome in ((PR_MERGE, step_def.pr_merge), (PR_CLOSE, step_def.pr_close)):
+                if (
+                    outcome
+                    and self._flow.closes_item(stage, outcome)
+                    and self._flow.disposition_for(outcome) is None
+                ):
+                    problems.append((stage, (
+                        "%s outcome '%s' closes the item but declares no disposition; "
+                        "add '%s completed' or '%s abandoned' under disposition:"
+                        % (hook, outcome, outcome, outcome))))
+        return sorted(problems)
+
     def principal_output_problems(self):
         declared = {
             s: self._flow.step_def(s).principal_output for s in self._steps
@@ -351,6 +367,7 @@ class FlowContracts:
             and not self.presents_problems()
             and not self.detail_problems()
             and not self.principal_output_problems()
+            and not self.disposition_problems()
         )
 
     def as_dict(self):
@@ -378,5 +395,6 @@ class FlowContracts:
             "presents_problems": self.presents_problems(),
             "detail_problems": self.detail_problems(),
             "principal_output_problems": self.principal_output_problems(),
+            "disposition_problems": self.disposition_problems(),
             "ok": self.ok(),
         }
