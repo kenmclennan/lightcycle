@@ -116,6 +116,12 @@ class TestWrappedCalls(unittest.TestCase):
         self.assertEqual(len(lc_calls("`lc set X\n--branch b`")), 1)
         self.assertEqual(lc_calls("`lc set X\n\n--branch b`"), [])
 
+    def test_a_wrapped_call_after_a_list_item_fence_is_checked(self):
+        messages = self._check("- ```\n  x\n  ```\nrun `lc set X\n--branch b` now")
+        self.assertEqual(len(messages), 1)
+        self.assertIn("line 4", messages[0])
+        self.assertIn("does not accept --branch", messages[0])
+
     def test_identical_calls_on_a_line_are_both_read(self):
         self.assertEqual(len(lc_calls("`lc done` or `lc done`")), 2)
 
