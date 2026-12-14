@@ -1,3 +1,4 @@
+import dataclasses
 import pathlib
 import unittest
 
@@ -53,8 +54,14 @@ class TestDeclaredSurfaceCoversWhatTheEngineEmits(unittest.TestCase):
             view=view, surface=node_read_surface(s, flow, view, ItemOutputs(s, flow)), workspace="w", branch="b",
             spec_path="p", description="d", repo_path="r", config={"k": "v"},
             workflow_config={"k": "v"},
-            rebase_retried=[],
+            rebase_retried=[], pr="u", phase="change", pin="s@abc", step_file="f.md",
         )
+        unset = [
+            f.name for f in dataclasses.fields(ClaimResponse)
+            if getattr(claim, f.name)
+            == (f.default if f.default_factory is dataclasses.MISSING else f.default_factory())
+        ]
+        self.assertEqual(unset, [], "the claim fixture leaves these fields at their default: %s" % unset)
         return keys | set(claim.as_dict())
 
     def test_every_emitted_top_level_key_is_declared(self):
