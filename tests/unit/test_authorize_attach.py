@@ -1,8 +1,11 @@
 import unittest
 
 from lightcycle import cli
+from lightcycle.application.pool.dispatch_pr_feedback import CONFLICT_BASE_TIP
+from lightcycle.application.pool.script_stages import SUSPEND_RETRY_ARTIFACT
 from lightcycle.application.work import AuthorizeAttachInput, AuthorizeAttachUseCase
-from lightcycle.domain.work.outputs import BOOKKEEPING_TYPES
+from lightcycle.application.work.close_item import TEARDOWN_REFUSED_ARTIFACT
+from lightcycle.domain.work.outputs import BOOKKEEPING_TYPES, classify_step_rows
 from tests.support.fake_store import FakeStore
 from tests.unit.test_cmd_source_links import _Config, _Container, call
 
@@ -15,6 +18,11 @@ BUNDLE_TYPES = (
     "brief", "digest", "spec-amendment", "feature-amendment", "finding", "feedback-decision",
     "feedback-completed", "feedback-request", "scores", "source", "cold-read-report",
     "cold-read-notes", "plan-review", "pr-body",
+)
+
+ENGINE_TYPES = (
+    "guidance-delivered", "guidance-skipped", "feedback-cutoff",
+    CONFLICT_BASE_TIP, SUSPEND_RETRY_ARTIFACT, TEARDOWN_REFUSED_ARTIFACT,
 )
 
 FOREIGN = "a worker may attach only artifacts on its own item; '%s' is not on it\n"
@@ -105,6 +113,22 @@ class TestWorkerAttach(unittest.TestCase):
         for flags in (("--replace",), ("--label", "second")):
             self._refused(message, self.step, "conflict-base-tip", "x", *flags)
             self.assertEqual(self._rows(self.step), seeded)
+
+    def test_a_worker_may_not_create_an_engine_written_record(self):
+        for atype in ENGINE_TYPES:
+            message = "'%s' is written by the engine; a worker may not attach it\n" % atype
+            for node in (self.item, self.step, self.sibling):
+                for flags in ((), ("--replace",), ("--label", "second")):
+                    self._refused(message, node, atype, "x", *flags)
+                    self.assertEqual(self._rows(node), [])
+
+    def test_engine_written_records_stay_listed_as_records(self):
+        for atype in ENGINE_TYPES:
+            self.store.add_artifact(self.step, atype, "seed", internal=True)
+        outputs, records = classify_step_rows(
+            self.store.item_artifacts(self.step), frozenset())
+        self.assertEqual(sorted(r.type for r in records), sorted(ENGINE_TYPES))
+        self.assertEqual(outputs, [])
 
     def test_record_types_pass_over_their_own_internal_rows(self):
         for atype in RECORD_TYPES:

@@ -13,6 +13,11 @@ WORKER_RECORD_TYPES = (
     "reflection", "feedback", "guidance-cited", "review-findings", "rework-decision",
 )
 
+ENGINE_WRITTEN_TYPES = (
+    "guidance-delivered", "guidance-skipped", "feedback-cutoff", "conflict-base-tip",
+    "suspend-retry", "teardown-refused",
+)
+
 
 def worker_permitted(verb, parsed_flags):
     if verb == "attach":

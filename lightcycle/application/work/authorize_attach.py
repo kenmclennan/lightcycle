@@ -4,7 +4,10 @@ from typing import Optional
 from lightcycle.application.errors import UseCaseError
 from lightcycle.application.work.worker_scope import WorkerScope
 from lightcycle.domain.work.outputs import BOOKKEEPING_TYPES
-from lightcycle.domain.work.worker_permissions import WORKER_RECORD_TYPES
+from lightcycle.domain.work.worker_permissions import (
+    ENGINE_WRITTEN_TYPES,
+    WORKER_RECORD_TYPES,
+)
 
 
 @dataclass(frozen=True)
@@ -37,3 +40,6 @@ class AuthorizeAttachUseCase:
                for a in self._store.item_artifacts(input.node)):
             raise UseCaseError(
                 "'%s' is internal on %s; a worker may not attach it" % (input.atype, input.node))
+        if input.atype in ENGINE_WRITTEN_TYPES:
+            raise UseCaseError(
+                "'%s' is written by the engine; a worker may not attach it" % input.atype)
