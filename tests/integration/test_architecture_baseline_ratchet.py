@@ -21,6 +21,7 @@ BASELINE_FILES = [
     "tests/unit/baselines/required_collaborators.txt",
     "tests/unit/baselines/undeclared_port_calls.txt",
     "tests/unit/baselines/dead_port_methods.txt",
+    "tests/unit/baselines/module_level_functions.txt",
 ]
 
 RATCHET_CODES = {"BLE001", "RUF013", "DTZ", "SIM115"}

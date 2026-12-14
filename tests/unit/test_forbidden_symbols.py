@@ -113,6 +113,18 @@ def scan_import_ast(root, exclude_dirs=(), exclude_files=()):
     return counts
 
 
+def scan_module_level_functions(root, exclude_dirs=(), exclude_files=()):
+    counts = {}
+    for path in _paths(root, exclude_dirs, exclude_files):
+        tree = ast.parse(path.read_text(), filename=str(path))
+        offenders = sum(
+            1 for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        )
+        if offenders:
+            counts[str(path.relative_to(root))] = offenders
+    return counts
+
+
 def scan_unmocked_subprocess_calls(root, exclude_dirs=(), exclude_files=()):
     offenders = []
     for path in _paths(root, exclude_dirs, exclude_files):
@@ -389,6 +401,39 @@ class TestOsExitCalls(unittest.TestCase):
 
     def test_a_baselined_file_with_no_offenders_is_stale(self):
         self.assertEqual(stale_entries({"x.py": 1}, {}), {"x.py": (1, 0)})
+
+
+class TestModuleLevelFunctions(unittest.TestCase):
+    BASELINE = BASELINES / "module_level_functions.txt"
+
+    def test_flags_module_level_sync_and_async_functions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "thing.py").write_text("def a():\n    pass\n\n\nasync def b():\n    pass\n")
+            self.assertEqual(scan_module_level_functions(root), {"thing.py": 2})
+
+    def test_does_not_flag_methods_or_nested_functions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "thing.py").write_text(
+                "class C:\n"
+                "    def method(self):\n"
+                "        def nested():\n"
+                "            pass\n"
+                "\n"
+                "    async def other(self):\n"
+                "        pass\n"
+            )
+            self.assertEqual(scan_module_level_functions(root), {})
+
+    def test_baseline_has_not_grown(self):
+        before = parse_counts(self.BASELINE.read_text())
+        after = scan_module_level_functions(LIGHTCYCLE)
+        after_keyed = {"lightcycle/%s" % k: v for k, v in after.items()}
+        grown = grown_entries(before, after_keyed)
+        self.assertEqual(grown, {}, "module-level functions grew: %s" % grown)
+        stale = stale_entries(before, after_keyed)
+        self.assertEqual(stale, {}, stale_message(stale))
 
 
 class TestUnmockedSubprocessInTestsUnit(unittest.TestCase):
