@@ -1892,6 +1892,20 @@ class StoreContractBase:
         got = {(a.label, a.value) for a in s.item_artifacts(sid) if a.type == "branch"}
         self.assertEqual(got, {("spec", "feat/spec-2"), ("code", "feat/code")})
 
+    def test_artifact_with_an_empty_label_keeps_it_when_added_and_replaced(self):
+        s = self.make_store()
+        sid = s.create_item("item: foo", "a description", shortcode="GRID")
+
+        s.add_artifact(sid, "pr", "https://gh/empty", label="")
+
+        got = [(a.label, a.value) for a in s.item_artifacts(sid) if a.type == "pr"]
+        self.assertEqual(got, [("", "https://gh/empty")])
+
+        s.replace_artifact(sid, "pr", "https://gh/empty-2", label="")
+
+        got = [(a.label, a.value) for a in s.item_artifacts(sid) if a.type == "pr"]
+        self.assertEqual(got, [("", "https://gh/empty-2")])
+
     def test_replace_artifact_without_a_label_leaves_labelled_ones_alone(self):
         s = self.make_store()
         sid = s.create_item("item: foo", "a description", shortcode="GRID")
