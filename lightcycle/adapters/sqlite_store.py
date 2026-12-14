@@ -249,7 +249,8 @@ CREATE TABLE IF NOT EXISTS review_escapes (
     at           TEXT NOT NULL,
     note         TEXT,
     source       TEXT NOT NULL,
-    authors      TEXT
+    authors      TEXT,
+    comments     TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_review_escapes_item ON review_escapes(item);
 CREATE INDEX IF NOT EXISTS idx_review_escapes_verdict ON review_escapes(verdict_step);
@@ -545,6 +546,7 @@ class SqliteStore(
         return "status" in history_cols and "state" not in history_cols
 
     _ADDED_COLUMNS = {
+        "review_escapes": (("comments", "TEXT"),),
         "items": (
             ("disposition", "TEXT"),
             ("note", "TEXT"),

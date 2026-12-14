@@ -555,6 +555,148 @@ class TestCommentReworkCountsOnce(unittest.TestCase):
         self.assertEqual([r["via"] for r in report["unattributed_escapes"]], ["pr-comment"])
 
 
+_BOTH_TRUSTED = dict(_TRUST, trusted_authors=lambda: frozenset({"ken", "helper[bot]"}))
+
+
+class TestEscapeNamesOnlyReworkedComments(unittest.TestCase):
+    def _rig(self):
+        rig = _Rig(_ROUTED_FLOW)
+        rig.to_gate()
+        return rig
+
+    def _dispatch(self, rig, *comments):
+        before = {s.id for s in rig.store.children(rig.item)}
+        timed = [
+            (float(ts), Comment(
+                author=author, body="@lc fix it", is_top_level=True, id=cid,
+                created_at=float(ts)))
+            for cid, author, ts in comments]
+        gh = FakeGitHub(push_time=1000.0, timed_comments=timed)
+        DispatchPrFeedbackUseCase(
+            rig.store, gh, _FlowAdapter(_ROUTED_FLOW), rig.complete, **_BOTH_TRUSTED).execute()
+        (feedback,) = [
+            s.id for s in rig.store.children(rig.item)
+            if s.stage == "handle-feedback" and s.id not in before]
+        return feedback
+
+    def _batch(self):
+        rig = self._rig()
+        step = self._dispatch(rig, ("7", "ken", 1500), ("8", "helper[bot]", 1501))
+        return rig, step
+
+    def _decide(self, rig, step, *keys):
+        for key in keys:
+            rig.store.add_artifact(step, "rework-decision", '{"sha": "a"}', key, internal=True)
+
+    def _close(self, rig, step, outcome, note=None):
+        rig.complete.execute(CompleteInput(step=step, outcome=outcome, note=note))
+
+    def _report(self, rig):
+        return ReviewYieldUseCase(rig.store, _FlowAdapter(_ROUTED_FLOW)).execute(None)
+
+    def _rows(self, rig):
+        return [r for s in self._report(rig)["stages"] for r in s["escape_rows"]]
+
+    def _reported(self, rig):
+        (row,) = self._rows(rig)
+        return row["source"], row["authors"], row["note"]
+
+    def test_only_the_reworked_comments_author_and_source_are_reported(self):
+        rig, step = self._batch()
+        self._decide(rig, step, "mention:8")
+
+        self._close(rig, step, "rework", "why")
+
+        self.assertEqual(self._reported(rig), ("bot", "helper[bot]", "mention:8\nwhy"))
+        (stage,) = self._report(rig)["stages"]
+        self.assertEqual(stage["escapes"]["by_source"], {"bot": 1})
+
+    def test_reworked_comments_of_different_classes_stay_mixed(self):
+        rig, step = self._batch()
+        self._decide(rig, step, "mention:8", "mention:7")
+
+        self._close(rig, step, "rework", "why")
+
+        self.assertEqual(
+            self._reported(rig), ("mixed", "helper[bot],ken", "mention:7\nmention:8\nwhy"))
+
+    def test_a_batch_with_no_recorded_decision_is_reported_whole(self):
+        rig, step = self._batch()
+
+        self._close(rig, step, "rework", "why")
+
+        self.assertEqual(
+            self._reported(rig), ("mixed", "helper[bot],ken", "mention:7\nmention:8\nwhy"))
+
+    def test_a_decision_naming_an_unstored_comment_adds_no_author(self):
+        rig, step = self._batch()
+        self._decide(rig, step, "mention:99")
+        self._close(rig, step, "rework", "why")
+
+        self.assertEqual(self._reported(rig), ("unknown", None, "mention:99\nwhy"))
+
+        rig, step = self._batch()
+        self._decide(rig, step, "mention:99", "mention:7")
+        self._close(rig, step, "rework", "why")
+
+        self.assertEqual(
+            self._reported(rig), ("trusted", "ken", "mention:7\nmention:99\nwhy"))
+
+    def test_a_carried_over_rework_names_its_own_author(self):
+        rig = self._rig()
+        first = self._dispatch(rig, ("7", "helper[bot]", 1500))
+        self._close(rig, first, "done")
+        second = self._dispatch(rig, ("8", "ken", 1600))
+        self._decide(rig, second, "mention:7")
+
+        self._close(rig, second, "rework", "why")
+
+        self.assertEqual(self._reported(rig), ("bot", "helper[bot]", "mention:7\nwhy"))
+
+    def test_a_gate_closed_by_a_person_narrows_to_the_recorded_decisions(self):
+        rig, step = self._batch()
+        self._decide(rig, step, "mention:8")
+
+        rig.done("changes", note="human")
+
+        self.assertEqual(self._reported(rig), ("bot", "helper[bot]", "mention:8\nhuman"))
+
+    def test_a_row_stored_without_comments_is_reported_as_stored(self):
+        rig = _Rig(_ROUTED_FLOW)
+        verdict = rig.to_gate()
+        gate = rig.current
+        feedback = rig.store.create_step(stage="handle-feedback", role="agent", item=rig.item)
+        rig.store.set_watched_step(feedback, gate)
+        self._decide(rig, feedback, "mention:8")
+        for trigger, via, note, source, authors in (
+            (feedback, "pr-comment", "mention:7\nmention:8", "mixed", "helper[bot],ken"),
+            (gate, "change-request", "why", "unknown", None),
+        ):
+            rig.store.record_escape(ReviewEscape(
+                trigger_step=trigger, item=rig.item, run_id=rig.rid, verdict_step=verdict,
+                via=via, at="2026-10-01T09:00:00+00:00", note=note, source=source,
+                authors=authors))
+
+        self.assertEqual(
+            self._reported(rig), ("mixed", "helper[bot],ken", "mention:7\nmention:8\nwhy"))
+
+    def test_the_stored_row_keeps_the_whole_batch(self):
+        rig, step = self._batch()
+        self._decide(rig, step, "mention:8")
+        self._close(rig, step, "rework", "why")
+
+        self._report(rig)
+
+        (row,) = [e for e in rig.store.escapes_since("") if e.via == "pr-comment"]
+        self.assertEqual(
+            (row.note, row.authors, row.source),
+            ("mention:7\nmention:8", "helper[bot],ken", "mixed"))
+        self.assertEqual(json.loads(row.comments), [
+            {"key": "mention:7", "author": "ken", "source": "trusted"},
+            {"key": "mention:8", "author": "helper[bot]", "source": "bot"},
+        ])
+
+
 class TestLinkSources(unittest.TestCase):
     def setUp(self):
         self.store = FakeStore()

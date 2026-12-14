@@ -46,6 +46,13 @@ class StoreContractBase:
         rows = s.escapes_since("2026-10-01")
         self.assertEqual([(e.trigger_step, e.note) for e in rows], [("t1", "first")])
 
+    def test_an_escape_keeps_its_comments(self):
+        s = self.make_store()
+        comments = '[{"key": "mention:7", "author": "ken", "source": "trusted"}]'
+        s.record_escape(self._escape("t1", "i1", "2026-10-02T10:00:00+01:00", comments=comments))
+        s.record_escape(self._escape("t2", "i1", "2026-10-02T11:00:00+01:00"))
+        self.assertEqual([e.comments for e in s.escapes_since("")], [comments, None])
+
     def test_escapes_since_filters_on_the_date_prefix_of_at(self):
         s = self.make_store()
         s.record_escape(self._escape("t1", "i1", "2026-09-30T23:59:59+01:00"))
