@@ -10,6 +10,12 @@ from lightcycle.ports.github import (
 
 _PR = "https://github.com/x/y/pull/7"
 
+_404_ELSEWHERE = (
+    'Get "https://api.github.com/repos/x/y/contents/a?ref=ab404cd": dial tcp: host Not Found',
+    "gh: Server Error at commit 404abc (HTTP 500)",
+    "gh: branch 404-fix is not protected (HTTP 403)",
+)
+
 
 def _proc(stdout="", returncode=0, stderr=""):
     return MagicMock(returncode=returncode, stdout=stdout, stderr=stderr)
@@ -821,6 +827,22 @@ class TestBaseCopies(unittest.TestCase):
         for url in urls:
             self.assertTrue(url.endswith("?ref=mergebase"), url)
 
+    def test_base_copies_does_not_read_404_elsewhere_in_an_error_as_absent(self):
+        for stderr in _404_ELSEWHERE:
+            with self.subTest(stderr):
+                mock_run, _calls = _contents({"here.py": _proc("", returncode=1, stderr=stderr)})
+                with patch("lightcycle.adapters.github.run_in_group", mock_run):
+                    copies = self.adapter.base_copies(_PR, "sha1", frozenset({"here.py"}))
+
+                self.assertEqual(copies, ReadFailure(1, stderr))
+
+    def test_base_copies_reads_a_404_without_a_message_as_absent(self):
+        mock_run, _calls = _contents({"gone.py": _proc("", returncode=1, stderr="gh: HTTP 404\n")})
+        with patch("lightcycle.adapters.github.run_in_group", mock_run):
+            copies = self.adapter.base_copies(_PR, "sha1", frozenset({"gone.py"}))
+
+        self.assertEqual(copies, {"gone.py": None})
+
     def test_base_copies_fails_on_an_unreadable_path(self):
         cases = {
             "other error": _proc("", returncode=1, stderr="gh: boom (HTTP 500)"),
@@ -1299,6 +1321,14 @@ class TestRequiresUpToDate(unittest.TestCase):
 
         self.assertIsInstance(result, ReadFailure)
 
+    def test_404_elsewhere_in_a_protection_error_is_read_failure(self):
+        for stderr in _404_ELSEWHERE:
+            with self.subTest(stderr):
+                with self._run(_proc("[]"), _proc("", returncode=1, stderr=stderr)):
+                    result = self.adapter.requires_up_to_date("x/y@main")
+
+                self.assertEqual(result, ReadFailure(1, stderr))
+
     def test_rules_failures(self):
         for first in (
             _proc("", returncode=1, stderr="HTTP 500"),
@@ -1375,6 +1405,14 @@ class TestRequiredChecks(unittest.TestCase):
     def test_ruleset_with_failing_protection_is_read_failure(self):
         with self._run(self._ruleset("build"), _proc("", returncode=1, stderr="HTTP 403")):
             self.assertIsInstance(self.adapter.required_checks("x/y@main"), ReadFailure)
+
+    def test_404_elsewhere_in_a_protection_error_is_read_failure(self):
+        for stderr in _404_ELSEWHERE:
+            with self.subTest(stderr):
+                with self._run(self._ruleset("build"), _proc("", returncode=1, stderr=stderr)):
+                    result = self.adapter.required_checks("x/y@main")
+
+                self.assertEqual(result, ReadFailure(1, stderr))
 
     def test_rules_failures_and_timeouts(self):
         for first in (_proc("", returncode=1, stderr="HTTP 500"), _proc("not json")):
@@ -1826,6 +1864,12 @@ class TestWorkflowSources(unittest.TestCase):
     def test_a_404_listing_means_no_workflow_directory(self):
         result, _ = self._run([_proc("", 1, "gh: Not Found (HTTP 404)")])
         self.assertEqual(result, ())
+
+    def test_404_elsewhere_in_a_listing_error_is_a_read_failure(self):
+        for stderr in _404_ELSEWHERE:
+            with self.subTest(stderr):
+                result, _ = self._run([_proc("", 1, stderr)])
+                self.assertEqual(result, ReadFailure(1, stderr))
 
     def test_another_listing_failure_is_a_read_failure(self):
         result, _ = self._run([_proc("", 1, "gh: HTTP 500")])

@@ -32,6 +32,7 @@ _TREE_JQ = (
     "{truncated, entries: [.tree[] | select(.type != \"tree\") | {path, mode, sha}]}"
 )
 _PULL_API_URL_RE = re.compile(r"/repos/([^/]+)/([^/]+)/pulls/(\d+)$")
+_GH_NOT_FOUND_RE = re.compile(r"^gh: (?:.*\(HTTP 404\)|HTTP 404)$", re.MULTILINE)
 
 
 def _timeout_read_failure():
@@ -483,7 +484,7 @@ class GitHubEventsAdapter(GitHubEventsPort):
                         return ReadFailure(-1, "gh api returned an empty sha for %r" % path)
                     copies[path] = blob
                     continue
-                if "404" in r.stderr:
+                if _GH_NOT_FOUND_RE.search(r.stderr):
                     copies[path] = None
                     continue
                 return ReadFailure(r.returncode, r.stderr)
@@ -585,7 +586,7 @@ class GitHubEventsAdapter(GitHubEventsPort):
         except subprocess.TimeoutExpired:
             return _timeout_read_failure()
         if listing.returncode != 0:
-            if "404" in listing.stderr or "Not Found" in listing.stderr:
+            if _GH_NOT_FOUND_RE.search(listing.stderr):
                 return ()
             return ReadFailure(listing.returncode, listing.stderr)
         try:
@@ -777,8 +778,7 @@ class GitHubEventsAdapter(GitHubEventsPort):
         except subprocess.TimeoutExpired:
             return _timeout_read_failure()
         if result.returncode != 0:
-            if "404" in result.stderr or "Not Found" in result.stderr \
-                    or "not protected" in result.stderr.lower():
+            if _GH_NOT_FOUND_RE.search(result.stderr):
                 return False
             return ReadFailure(result.returncode, result.stderr)
         try:
@@ -807,8 +807,7 @@ class GitHubEventsAdapter(GitHubEventsPort):
         except subprocess.TimeoutExpired:
             return _timeout_read_failure()
         if result.returncode != 0:
-            if "404" in result.stderr or "Not Found" in result.stderr \
-                    or "not protected" in result.stderr.lower():
+            if _GH_NOT_FOUND_RE.search(result.stderr):
                 return frozenset(names) or None
             return ReadFailure(result.returncode, result.stderr)
         try:
