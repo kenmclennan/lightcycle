@@ -84,8 +84,13 @@ class TestGreenAndIdle(unittest.TestCase):
         self.assertEqual(watch.state, State.DONE)
         self.assertEqual(watch.outcome, "done")
         self.assertIsNone(watch.claimed_by)
-        self.assertIn("Skipped by the engine", watch.report)
-        self.assertIn("sha1", watch.report)
+        self.assertEqual(
+            watch.report,
+            "Skipped by the engine, so no agent ran. CI succeeded on sha1. "
+            "PR %s has no comment, inline thread or review that routes and is newer than "
+            "the feedback cutoff, 1970-01-01 00:01:40 UTC. "
+            "It also has no approved held comment." % _URL,
+        )
         self.assertEqual(rig.step("review").state, State.QUEUED)
         self.assertEqual(result.ci_resolved, [rig.item])
 
