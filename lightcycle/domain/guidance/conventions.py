@@ -1,9 +1,11 @@
 import re
+from dataclasses import dataclass
+from typing import Optional
 
 from lightcycle.domain.guidance.detection import validate_element
 from lightcycle.domain.work.project_identity import ProjectIdentity
 
-CONVENTIONS_VERSION = 7
+CONVENTIONS_VERSION = 8
 
 CONVENTIONS_TEXT = """# Conventions
 
@@ -26,7 +28,7 @@ This guidance repo follows the Open Knowledge Format (OKF) 0.2 with the lightcyc
 - An entry names no item id anywhere in the file. Where a finding came from lives on the `guidance-entry` item.
 - A change that touches only `purpose`, `when` and `why` leaves `status`, `verified` and the body byte-identical, and the entry keeps its `stable` status.
 - Entries of the ratchet class live in `ratchets/`. A ratchet entry catalogues a mechanical guard whose baseline can only shrink, and its body carries these headings in order, each non-empty: `## Stack`, `## Mechanism`, `## Detection`, `## Baseline`, `## Earned by`, `## Size`. Ratchet entries are otherwise ordinary entries.
-- `moved-to: <entry id>` is a plain scalar a `status: deprecated` entry may carry to name the entry that replaces it. The old path stays as a stub, since delivery history keys on the id.
+- `moved-to: <entry id>` is a plain scalar a `status: deprecated` entry may carry to name the entry that replaces it. The named entry must not itself be deprecated. The old path stays as a stub, since delivery history keys on the id.
 - `covers: <issue url>` marks an entry that stands in for an upstream fix until that issue ships.
 
 ## Facets
@@ -39,7 +41,7 @@ A concept page may carry `detected-by`, an inline list on one line of the file n
 
 - `status: stable` is delivered once it is on the default branch. Merging the pull request that sets it is the human approval. `verified` is optional free text and is ignored for delivery.
 - `status: draft` is never delivered.
-- `status: deprecated` is retired and never delivered. To move an entry, write it at the new path and leave the old path as a deprecated stub with `moved-to`.
+- `status: deprecated` is retired and never delivered. To move an entry, write it at the new path and leave the old path as a deprecated stub with `moved-to`. Repoint any stub that named the old id to the new one.
 
 ## Delivery
 
@@ -68,7 +70,7 @@ Both modes run the same rules:
 9. An item id anywhere in the file fails, one failure per match.
 10. A changed file without `type: Guidance` that no changed entry names as a facet fails.
 11. `moved-to` on an entry whose status is not `deprecated` fails.
-12. `moved-to` naming an id with no entry file in the tree fails.
+12. `moved-to` naming an id with no entry file in the tree, or an entry whose status is `deprecated`, fails. A stub that did not change is checked too when its `moved-to` names a changed entry that is now `deprecated`.
 13. A changed concept page whose `detected-by` is not an inline list on one line of valid names or globs fails.
 14. `detected-by` on a `type: Guidance` entry fails.
 
@@ -149,6 +151,78 @@ def _detected_by_failures(path, value):
     ]
 
 
+@dataclass(frozen=True)
+class MovedToChain:
+    path: str
+    target: str
+    live_entry: Optional[str]
+
+    @classmethod
+    def from_stub(cls, path, target, entry_ids, read_head):
+        top = cls._deprecated_front_matter(target, entry_ids, read_head)
+        if top is None:
+            return None
+        visited = {path[:-3], target}
+        while True:
+            hop = top.get("moved-to")
+            if hop not in entry_ids or hop in visited:
+                return cls(path, target, None)
+            visited.add(hop)
+            top = cls._deprecated_front_matter(hop, entry_ids, read_head)
+            if top is None:
+                return cls(path, target, hop)
+
+    @classmethod
+    def retired_target_failures(cls, paths, entry_ids, read_head):
+        failures = []
+        for path in paths:
+            target = cls._stub_target(path, read_head)
+            chain = None if target is None else cls.from_stub(path, target, entry_ids, read_head)
+            if chain is not None:
+                failures.append(chain.failure())
+        return failures
+
+    @classmethod
+    def inbound_stub_failures(cls, changed, entry_ids, read_head):
+        retired = {
+            path[:-3] for path in changed
+            if cls._deprecated_front_matter(path[:-3], entry_ids, read_head) is not None
+        }
+        if not retired:
+            return []
+        paths = ["%s.md" % entry_id for entry_id in sorted(entry_ids)]
+        stubs = [
+            path for path in paths
+            if path not in changed and cls._stub_target(path, read_head) in retired
+        ]
+        return cls.retired_target_failures(stubs, entry_ids, read_head)
+
+    @staticmethod
+    def _deprecated_front_matter(entry_id, entry_ids, read_head):
+        if entry_id not in entry_ids:
+            return None
+        parsed = parse(read_head("%s.md" % entry_id))
+        if parsed is None or parsed[0].get("status") != "deprecated":
+            return None
+        return parsed[0]
+
+    @staticmethod
+    def _stub_target(path, read_head):
+        parsed = parse(read_head(path))
+        if parsed is None:
+            return None
+        top = parsed[0]
+        if top.get("type") != "Guidance" or top.get("status") != "deprecated":
+            return None
+        return top.get("moved-to")
+
+    def failure(self):
+        refused = "%s: moved-to '%s' names a deprecated entry" % (self.path, self.target)
+        if self.live_entry is None:
+            return "%s and its chain reaches no live entry - repoint it or remove moved-to" % refused
+        return "%s - repoint it to the live entry '%s'" % (refused, self.live_entry)
+
+
 def check_entries(mode, changed, deleted, facet_pages, entry_ids, read_head, read_base):
     failures = []
 
@@ -196,6 +270,10 @@ def check_entries(mode, changed, deleted, facet_pages, entry_ids, read_head, rea
                 failures.append("%s: moved-to is only allowed on a status: deprecated entry" % path)
             elif top["moved-to"] not in entry_ids:
                 failures.append("%s: moved-to '%s' names no entry in the tree" % (path, top["moved-to"]))
+            else:
+                chain = MovedToChain.from_stub(path, top["moved-to"], entry_ids, read_head)
+                if chain is not None:
+                    failures.append(chain.failure())
         for found in item_ids(texts[path]):
             failures.append(
                 "%s: names item id '%s' - record its origin on the item's finding artifact instead"

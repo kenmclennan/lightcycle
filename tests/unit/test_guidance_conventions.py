@@ -3,6 +3,7 @@ import unittest
 from lightcycle.domain.guidance.conventions import (
     CONVENTIONS_TEXT,
     CONVENTIONS_VERSION,
+    MovedToChain,
     check_entries,
     is_checked_path,
     item_ids,
@@ -25,18 +26,33 @@ def entry(status="draft", applies="  facets: [kotlin]\n  steps: [write-code]", e
 
 
 class Tree:
-    def __init__(self, head, base=None, pages=("kotlin",), ids=None):
+    def __init__(self, head, base=None, pages=("kotlin",), ids=None, unchanged=None):
         self.ids = ids
         self.head = head
+        self.unchanged = unchanged or {}
         self.base = base or {}
         self.pages = set(pages)
 
+    def entry_ids(self):
+        if self.ids is not None:
+            return set(self.ids)
+        return {p[:-3] for p in {**self.unchanged, **self.head}}
+
+    def read_head(self, path):
+        return {**self.unchanged, **self.head}[path]
+
     def check(self, mode, deleted=()):
         return check_entries(
-            mode, list(self.head), list(deleted), self.pages,
-            set(self.ids if self.ids is not None else (p[:-3] for p in self.head)),
-            lambda p: self.head[p], lambda p: self.base.get(p),
+            mode, list(self.head), list(deleted), self.pages, self.entry_ids(),
+            self.read_head, lambda p: self.base.get(p),
         )
+
+    def inbound(self):
+        return MovedToChain.inbound_stub_failures(list(self.head), self.entry_ids(), self.read_head)
+
+
+def _stub(target):
+    return entry(status="deprecated", extra="moved-to: %s\n" % target)
 
 
 class TestConventionsText(unittest.TestCase):
@@ -44,7 +60,7 @@ class TestConventionsText(unittest.TestCase):
         lines = CONVENTIONS_TEXT.splitlines()
         self.assertEqual(lines[0], "# Conventions")
         self.assertEqual(lines[2], "Conventions version: %d" % CONVENTIONS_VERSION)
-        self.assertEqual(CONVENTIONS_VERSION, 7)
+        self.assertEqual(CONVENTIONS_VERSION, 8)
 
     def test_text_names_every_rule_and_no_item_id(self):
         self.assertEqual(item_ids(CONVENTIONS_TEXT), [])
@@ -65,6 +81,17 @@ class TestConventionsText(unittest.TestCase):
         self.assertIn("- `moved-to: <entry id>`", CONVENTIONS_TEXT)
         self.assertIn("\n11. `moved-to`", CONVENTIONS_TEXT)
 
+    def test_text_states_the_deprecated_target_rule(self):
+        self.assertIn(
+            "\n12. `moved-to` naming an id with no entry file in the tree, or an entry whose status is "
+            "`deprecated`, fails. A stub that did not change is checked too when its `moved-to` names a "
+            "changed entry that is now `deprecated`.\n",
+            CONVENTIONS_TEXT)
+        self.assertIn(
+            "as a deprecated stub with `moved-to`. Repoint any stub that named the old id to the new one.",
+            CONVENTIONS_TEXT)
+        self.assertIn("The named entry must not itself be deprecated.", CONVENTIONS_TEXT)
+
     def test_text_documents_detected_by_and_its_rules(self):
         self.assertIn("`detected-by`", CONVENTIONS_TEXT)
         self.assertIn("`package.json+tsconfig.json`", CONVENTIONS_TEXT)
@@ -77,8 +104,8 @@ class TestConventionsText(unittest.TestCase):
         positions = [CONVENTIONS_TEXT.index("`%s`" % h) for h in headings]
         self.assertEqual(positions, sorted(positions))
 
-    def test_text_is_version_six_and_drops_the_verified_rules(self):
-        self.assertIn("Conventions version: 7", CONVENTIONS_TEXT)
+    def test_text_carries_the_current_version_and_drops_the_verified_rules(self):
+        self.assertIn("Conventions version: 8", CONVENTIONS_TEXT)
         for removed in (
             "fails unless the entry is context-only",
             "with an empty or missing `verified` fails",
@@ -106,7 +133,51 @@ class TestMovedTo(unittest.TestCase):
 
     def test_target_outside_the_changed_set_still_counts_when_in_the_tree(self):
         head = {"old.md": entry(status="deprecated", extra="moved-to: elsewhere/new\n")}
-        self.assertEqual(Tree(head, ids={"old", "elsewhere/new"}).check("final"), [])
+        self.assertEqual(Tree(head, unchanged={"elsewhere/new.md": entry()}).check("final"), [])
+
+    def test_moved_to_naming_a_deprecated_entry_names_the_live_entry(self):
+        stub = {"a.md": _stub("b")}
+        for unchanged, live in (
+            ({"b.md": _stub("c"), "c.md": entry(status="stable")}, "c"),
+            ({"b.md": _stub("c"), "c.md": _stub("d"), "d.md": entry(status="draft")}, "d"),
+        ):
+            with self.subTest(live=live):
+                self.assertEqual(
+                    Tree(stub, unchanged=unchanged).check("final"),
+                    ["a.md: moved-to 'b' names a deprecated entry - repoint it to the live entry '%s'" % live])
+
+    def test_moved_to_chain_with_no_live_entry_says_so(self):
+        for target, unchanged in (
+            ("b", {"b.md": entry(status="deprecated")}),
+            ("b", {"b.md": _stub("a")}),
+            ("b", {"b.md": _stub("gone")}),
+            ("a", {}),
+        ):
+            with self.subTest(target=target, unchanged=unchanged):
+                self.assertEqual(
+                    Tree({"a.md": _stub(target)}, unchanged=unchanged).check("final"),
+                    ["a.md: moved-to '%s' names a deprecated entry and its chain reaches no live entry - "
+                     "repoint it or remove moved-to" % target])
+
+    def test_moved_to_naming_a_concept_page_or_a_stable_entry_passes(self):
+        for target in ("---\ntitle: k\n---\n", entry(status="stable")):
+            with self.subTest(target=target):
+                self.assertEqual(Tree({"a.md": _stub("b")}, unchanged={"b.md": target}).check("final"), [])
+
+    def test_retiring_a_target_fails_the_unchanged_stubs(self):
+        tree = Tree(
+            {"b.md": entry(status="deprecated")},
+            unchanged={"a.md": _stub("b"), "c.md": _stub("d"), "d.md": entry(status="deprecated")})
+        self.assertEqual(
+            tree.inbound(),
+            ["a.md: moved-to 'b' names a deprecated entry and its chain reaches no live entry - "
+             "repoint it or remove moved-to"])
+
+    def test_a_changed_live_target_reports_no_inbound_stub(self):
+        unchanged = {"a.md": _stub("b")}
+        self.assertEqual(Tree({"b.md": entry(status="stable")}, unchanged=unchanged).inbound(), [])
+        self.assertEqual(
+            len(Tree({"b.md": entry(status="deprecated")}, unchanged=unchanged).inbound()), 1)
 
     def test_deprecated_stub_without_moved_to_still_passes(self):
         self.assertEqual(Tree({"old.md": entry(status="deprecated")}).check("final"), [])

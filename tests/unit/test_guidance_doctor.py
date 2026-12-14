@@ -77,6 +77,11 @@ _NO_WHY = _entry().replace(b"why: y\n", b"")
 _NO_PURPOSE = _entry().replace(b"purpose: p\n", b"")
 
 
+def _stub(target):
+    return _entry(status="deprecated").replace(
+        b"status: deprecated\n", ("status: deprecated\nmoved-to: %s\n" % target).encode())
+
+
 class TestDoctorConventionsVersion(unittest.TestCase):
     def test_version_five_is_outdated_and_the_current_version_is_not(self):
         self.assertEqual(
@@ -155,6 +160,16 @@ class TestDoctorNonconformingEntries(unittest.TestCase):
         self.assertIn("7 guidance entries", found.message)
         self.assertIn("e4.md and 2 more", found.message)
         self.assertNotIn("e5.md", found.message)
+
+    def test_a_chained_stub_is_reported_with_where_to_repoint(self):
+        files = self._files(**{
+            "a.md": _stub("b"), "b.md": _stub("c"), "c.md": _entry(), "d.md": _NO_WHY,
+        })
+        (found,) = _of_kind(files, "guidance-entries-nonconforming")
+        self.assertIn("2 guidance entries", found.message)
+        self.assertTrue(found.message.endswith(
+            "a.md, d.md; a.md: moved-to 'b' names a deprecated entry - repoint it to the live entry 'c'"),
+            found.message)
 
     def test_a_concept_page_never_counts(self):
         found = _of_kind(self._files(**{"kotlin.md": b"# kotlin\n"}),
