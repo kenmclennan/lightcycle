@@ -157,6 +157,17 @@ class TestDispositionChecks(unittest.TestCase):
         self.assertEqual(len(lines), 1, err)
         self.assertTrue(lines[0].startswith("spec-driven: " + line), err)
 
+    def test_an_undeclared_edge_outcome_fails_the_check(self):
+        path = os.path.join(self.root, "workflows", "spec-driven.md")
+        with open(path) as f:
+            text = f.read()
+        self.assertIn("edges:\n", text)
+        with open(path, "w") as f:
+            f.write(text.replace("edges:\n", "edges:\n  cleanup  done\n", 1))
+        rc, _out, err = run_check("--dir", self.root, "spec-driven")
+        self.assertEqual(rc, 1)
+        self.assertIn("spec-driven: step 'cleanup': edge outcome 'done'", err)
+
     def test_json_lists_the_disposition_problem(self):
         rc, out, _err = run_check("--dir", self.root, "spec-driven", "--json")
         self.assertEqual(rc, 1)
