@@ -221,13 +221,14 @@ class TestLiveRereadOfGates(_Rig):
 
 
 class TestCompletingAGate(_Rig):
-    def test_approve_is_refused_with_the_at_lc_instruction(self):
+    def test_approve_is_refused_with_the_slash_lc_instruction(self):
         self._build(FakeGitHub(push_time=1000.0, timed_comments=[_top(1200.0, _OUTSIDER, "t")]))
         self.uc.execute()
         (gate,) = self._gates()
         with self.assertRaises(UseCaseError) as caught:
             self.complete.execute(CompleteInput(step=gate.id, outcome="approve"))
-        self.assertIn("@lc", str(caught.exception))
+        self.assertIn("/lc", str(caught.exception))
+        self.assertIn("at the start of a line", str(caught.exception))
         self.assertEqual(held_comment(self.store, self.rid, "mention:t").state, "held")
 
     def test_the_engine_only_outcomes_are_refused_to_a_person(self):

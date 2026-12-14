@@ -124,6 +124,9 @@ class TestFeedbackThatDoesNotBlock(unittest.TestCase):
     def test_comment_dated_at_the_cutoff(self):
         self._skipped(_gh(comments=[(_PUSH, _comment())]))
 
+    def test_a_token_mid_line_does_not_keep_the_watcher(self):
+        self._skipped(_gh(comments=[(_PUSH + 1, _comment(body="please @lc fix"))]))
+
     def test_comment_a_fraction_above_the_cutoff_blocks(self):
         rig = _Rig(_gh(comments=[(_PUSH + 0.001, _comment(body="@lc fix"))]))
         rig.uc.execute()

@@ -1,5 +1,7 @@
 import re
 
+from lightcycle.domain.feedback.mention import MentionToken
+
 LC_MARKER = "<!-- lc -->"
 
 _DECISION_RE = re.compile(r"<!-- lc:decision=(\w+) -->")
@@ -40,12 +42,13 @@ def review_has_signal(review):
 
 def outstanding_reviews(reviews, inline_comments, mention_token):
     linked = {c.review_id for c in inline_comments if c.review_id is not None}
+    token = MentionToken(mention_token)
     return [
         r for r in reviews
         if review_has_signal(r)
         and (
             (r.id is not None and r.id in linked)
-            or (mention_token and mention_token in r.body)
+            or token.opens_a_line_of(r.body)
         )
     ]
 

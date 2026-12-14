@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from typing import List
 
+from lightcycle.domain.feedback.mention import MentionToken
 from lightcycle.domain.feedback.review import (
     is_engine_marked,
     outstanding_reviews,
@@ -42,26 +43,27 @@ class Sorted:
 
 
 def routed(top_level, inline, reviews, roles, mention_token):
+    token = MentionToken(mention_token)
     bot_inline = [c for c in inline if roles.is_bot(c.author)]
     bot_reviews = [r for r in reviews if roles.is_bot(r.author)]
     operator_inline = [
         c for c in inline
         if c.author.casefold() in roles.operators
         and not is_engine_marked(c)
-        and mention_token and mention_token in c.body
+        and token.opens_a_line_of(c.body)
     ]
     operator_reviews = [
         r for r in reviews
         if r.author.casefold() in roles.operators
         and not is_engine_marked(r)
         and review_has_signal(r)
-        and mention_token and mention_token in r.body
+        and token.opens_a_line_of(r.body)
     ]
     mentions = [
         c for c in top_level
         if roles.is_trusted(c.author)
         and not is_engine_marked(c)
-        and mention_token and mention_token in c.body
+        and token.opens_a_line_of(c.body)
     ]
     return Sorted(
         inline=outstanding_threads(bot_inline) + operator_inline,

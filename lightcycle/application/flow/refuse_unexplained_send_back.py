@@ -19,6 +19,7 @@ class RefuseUnexplainedSendBackUseCase:
         raise UseCaseError(
             "%s (%s) sends work back with outcome %s, so lc done %s %s needs --note giving the "
             "reason: the step that receives the rework reads it. A gate with a PR takes its "
-            "change request as an @lc PR comment instead. Nothing was stored."
+            "change request as a PR comment with /lc at the start of a line instead. "
+            "Nothing was stored."
             % (step_id, t.stage, outcome, step_id, outcome)
         )

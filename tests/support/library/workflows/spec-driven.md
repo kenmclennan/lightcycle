@@ -62,8 +62,8 @@ hooks:
   pr_conflict_cap       code-await-merge  3
   pr_conflict_escalate  code-await-merge  gave-up
   ci_failed_cap         watch-ci          ci-failed  3  review-ci
-  mention_token         spec-await-merge  @lc
-  mention_token         code-await-merge  @lc
+  mention_token         spec-await-merge  /lc
+  mention_token         code-await-merge  /lc
   review_bot_allowlist  code-await-merge  copilot-pull-request-reviewer[bot]
 
 signals:

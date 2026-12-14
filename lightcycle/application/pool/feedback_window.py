@@ -26,8 +26,8 @@ def already_admitted_keys(store, feedback_step, item):
     return keys
 
 
-def feedback_stage_of(flow, poll_step):
-    phase = flow.step_def(poll_step.stage).phase
+def feedback_stage_of(flow, poll_stage):
+    phase = flow.step_def(poll_stage).phase
     for stage in flow.steps():
         step_def = flow.step_def(stage)
         if step_def.pr_feedback and step_def.phase == phase:
