@@ -235,6 +235,7 @@ def _workflow_check(selector, as_json, flow=None):
     unreachable_pass_ends = an["unreachable_pass_ends"]
     hook_phase_mismatches = an["hook_phase_mismatches"]
     unresolved_hook_targets = an["unresolved_hook_targets"]
+    disposition_problems = an["disposition_problems"]
 
     hooks = resp.hooks
     if as_json:
@@ -262,6 +263,7 @@ def _workflow_check(selector, as_json, flow=None):
                     "unreachable_pass_ends": unreachable_pass_ends,
                     "hook_phase_mismatches": hook_phase_mismatches,
                     "unresolved_hook_targets": unresolved_hook_targets,
+                    "disposition_problems": disposition_problems,
                     "ok": ok,
                 },
                 indent=2,
@@ -333,6 +335,8 @@ def _workflow_check(selector, as_json, flow=None):
             "pass-end: names an outcome the stage cannot emit (no such edge): %s\n"
             % ", ".join(unreachable_pass_ends)
         )
+    for stage, message in disposition_problems:
+        sys.stderr.write("step '%s': %s\n" % (stage, message))
     return 0 if ok else 1
 
 

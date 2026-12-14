@@ -47,8 +47,9 @@ CONTRACT_METAS = {
 }
 
 
-def contracts(metas, provides=("spec",)):
-    graph = parse_graph(graph_text_from_metas(metas, provides=provides))
+def contracts(metas, provides=("spec",), disposition=None):
+    graph = parse_graph(
+        graph_text_from_metas(metas, provides=provides, disposition=disposition))
     return FlowContracts(Flow.from_graph(graph, metas), graph, metas)
 
 
@@ -467,7 +468,7 @@ class TestMalformedHookOccurrences(unittest.TestCase):
             with self.subTest(hook=hook):
                 value = 3 if hook == PR_CONFLICT_CAP else "value"
                 metas = {"gate": {"step": "gate", "on_%s" % hook: value}}
-                a = contracts(metas)
+                a = contracts(metas, disposition={"value": "completed"})
                 self.assertEqual(a.malformed_hook_occurrences(), [])
                 self.assertTrue(a.ok())
 
@@ -539,6 +540,62 @@ class TestMalformedHookOccurrences(unittest.TestCase):
         self.assertEqual(
             a.as_dict()["malformed_hook_occurrences"], a.malformed_hook_occurrences()
         )
+
+
+class TestDispositionProblems(unittest.TestCase):
+    def _message(self, hook, outcome):
+        return (
+            "%s outcome '%s' closes the item but declares no disposition; "
+            "add '%s completed' or '%s abandoned' under disposition:"
+            % (hook, outcome, outcome, outcome))
+
+    def test_a_pr_close_outcome_with_no_edge_is_a_problem(self):
+        a = contracts({"gate": {"step": "gate", "on_pr_close": "abandoned"}})
+        self.assertEqual(
+            a.disposition_problems(), [("gate", self._message(PR_CLOSE, "abandoned"))])
+        self.assertFalse(a.ok())
+
+    def test_a_pr_merge_outcome_whose_edge_has_no_target_is_a_problem(self):
+        a = contracts({
+            "gate": {"step": "gate", "on_pr_merge": "merged", "routes": {"merged": ""}}})
+        self.assertEqual(
+            a.disposition_problems(), [("gate", self._message(PR_MERGE, "merged"))])
+
+    def test_a_pr_merge_outcome_routed_to_a_target_with_no_step_file_is_a_problem(self):
+        a = contracts({
+            "gate": {"step": "gate", "on_pr_merge": "merged", "routes": {"merged": "nowhere"}}})
+        self.assertEqual(
+            a.disposition_problems(), [("gate", self._message(PR_MERGE, "merged"))])
+
+    def test_a_pr_merge_outcome_routed_to_an_owned_stage_needs_no_disposition(self):
+        metas = {
+            "gate": {"step": "gate", "on_pr_merge": "merged", "routes": {"merged": "next"}},
+            "next": {"step": "next", "model": "x"},
+        }
+        a = contracts(metas)
+        self.assertEqual(a._flow.step_def("gate").pr_merge, "merged")
+        self.assertEqual(a.disposition_problems(), [])
+
+    def test_only_the_undeclared_terminal_outcome_is_listed(self):
+        metas = {
+            "first": {"step": "first", "on_pr_merge": "merged"},
+            "second": {"step": "second", "on_pr_close": "abandoned"},
+        }
+        a = contracts(metas, disposition={"merged": "completed"})
+        self.assertEqual(
+            a.disposition_problems(), [("second", self._message(PR_CLOSE, "abandoned"))])
+
+    def test_a_declared_terminal_outcome_is_not_a_problem(self):
+        a = contracts(
+            {"gate": {"step": "gate", "on_pr_close": "abandoned"}},
+            disposition={"abandoned": "abandoned"})
+        self.assertEqual(a._flow.step_def("gate").pr_close, "abandoned")
+        self.assertEqual(a.disposition_problems(), [])
+
+    def test_as_dict_carries_the_problems(self):
+        a = contracts({"gate": {"step": "gate", "on_pr_close": "abandoned"}})
+        self.assertTrue(a.disposition_problems())
+        self.assertEqual(a.as_dict()["disposition_problems"], a.disposition_problems())
 
 
 class TestDisplayContracts(unittest.TestCase):

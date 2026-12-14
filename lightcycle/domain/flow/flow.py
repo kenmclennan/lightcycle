@@ -264,6 +264,10 @@ class Flow:
     def disposition_for(self, outcome):
         return self._disposition.get(outcome)
 
+    def closes_item(self, stage, outcome):
+        nxt = self.next(stage, outcome)
+        return not (nxt and nxt.to_stage and not nxt.to_terminal)
+
     def next(self, step, outcome):
         target = self.step_def(step).routes.get(outcome)
         if not target:

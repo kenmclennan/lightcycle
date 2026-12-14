@@ -148,6 +148,11 @@ class _FetchCountingSource(FakeSource):
         return super().fetch(url, ref)
 
 
+_NO_DISPOSITION_STEPS = {"gate": _step_text({"model": "x", "step": "gate"})}
+_NO_DISPOSITION_WORKFLOWS = {"build": "entry: gate\n\nhooks:\n  pr_close  gate  abandoned\n"}
+_NO_DISPOSITION_MESSAGE = "pr_close outcome 'abandoned' closes the item but declares no disposition"
+
+
 def _add(source, store=None, config=None):
     config = config or FakeConfig()
     return AddWorkflowSourceUseCase(source, store or FakeStore(), config, FsAdapter(config), lifecycle_for(source))
@@ -215,6 +220,17 @@ class TestAdd(unittest.TestCase):
             _add(source).execute(url="u", ref="main", name=None)
         self.assertIn("line 4", str(caught.exception))
         self.assertEqual(source.list_origins(), [])
+
+    def test_add_refuses_a_missing_disposition_and_registers_nothing(self):
+        source = FakeSource()
+        source.add_remote(
+            "u", 'name = "acme"\ncontract = 1\n', "sha1",
+            steps=_NO_DISPOSITION_STEPS, workflows=_NO_DISPOSITION_WORKFLOWS)
+        with self.assertRaises(WorkflowSourceError) as caught:
+            _add(source).execute(url="u", ref="main", name=None)
+        self.assertIn(_NO_DISPOSITION_MESSAGE, str(caught.exception))
+        self.assertEqual(source.list_origins(), [])
+        self.assertEqual(source.materialized, {})
 
     def test_malformed_hook_occurrence_raises_and_registers_nothing(self):
         source = FakeSource()
@@ -407,6 +423,20 @@ class TestUpgrade(unittest.TestCase):
         with self.assertRaises(WorkflowSourceError) as caught:
             UpgradeWorkflowSourceUseCase(source, FakeStore(), cfg, FsAdapter(cfg), lifecycle_for(source)).execute("acme")
         self.assertIn("outcome nope is not declared", str(caught.exception))
+        self.assertEqual(source.read_registry("acme").current, "sha1")
+        self.assertFalse(source.has_version("acme", "sha2"))
+
+    def test_upgrade_refuses_a_missing_disposition_and_keeps_the_current_sha(self):
+        source = FakeSource()
+        source.add_remote("u", 'name = "acme"\ncontract = 1\n', "sha1")
+        _add(source).execute(url="u", ref="main", name=None)
+        source.add_remote(
+            "u", 'name = "acme"\ncontract = 1\n', "sha2",
+            steps=_NO_DISPOSITION_STEPS, workflows=_NO_DISPOSITION_WORKFLOWS)
+        cfg = FakeConfig()
+        with self.assertRaises(WorkflowSourceError) as caught:
+            UpgradeWorkflowSourceUseCase(source, FakeStore(), cfg, FsAdapter(cfg), lifecycle_for(source)).execute("acme")
+        self.assertIn(_NO_DISPOSITION_MESSAGE, str(caught.exception))
         self.assertEqual(source.read_registry("acme").current, "sha1")
         self.assertFalse(source.has_version("acme", "sha2"))
 
