@@ -15,7 +15,12 @@ class FeedbackRoute:
 
     @staticmethod
     def in_flight(store, gate):
-        return any(
-            node.type == "step" and node.state != State.DONE and node.watched_step == gate.id
+        return bool(FeedbackRoute.watchers(store, gate))
+
+    @staticmethod
+    def watchers(store, gate):
+        return [
+            node.id
             for node in store.children(gate.item)
-        )
+            if node.type == "step" and node.state != State.DONE and node.watched_step == gate.id
+        ]

@@ -1032,6 +1032,35 @@ class TestRemoveNode(unittest.TestCase):
         with self.assertRaises(KeyError):
             s.get_node(step)
 
+    def test_refuses_a_gate_an_open_feedback_step_watches(self):
+        s = FakeStore()
+        item = s.create_item("feature", "a description")
+        gate = s.create_step(stage="pr", role="human", item=item)
+        feedback = s.create_step(stage="pr-feedback", role="agent", item=item)
+        s.set_watched_step(feedback, gate)
+        with self.assertRaises(UseCaseError) as ctx:
+            RemoveNodeUseCase(
+                s, FakeWorkersForRemove(), FakeWorktreesForRemove(), FakeGit()
+            ).execute(RemoveNodeInput(id=gate, force=True))
+        self.assertIn(feedback, str(ctx.exception))
+        self.assertIn("close or remove", str(ctx.exception))
+        self.assertEqual(s.get_node(gate).id, gate)
+        self.assertEqual(s.get_node(feedback).watched_step, gate)
+
+    def test_removes_a_gate_no_open_feedback_step_watches(self):
+        s = FakeStore()
+        item = s.create_item("feature", "a description")
+        gate = s.create_step(stage="pr", role="human", item=item)
+        feedback = s.create_step(stage="pr-feedback", role="agent", item=item)
+        s.set_watched_step(feedback, gate)
+        s.update_state(feedback, "done")
+        resp = RemoveNodeUseCase(
+            s, FakeWorkersForRemove(), FakeWorktreesForRemove(), FakeGit()
+        ).execute(RemoveNodeInput(id=gate))
+        self.assertEqual(resp.steps_removed, 0)
+        with self.assertRaises(KeyError):
+            s.get_node(gate)
+
     def test_success_path_removes_worktree_and_step_rows(self):
         s = FakeStore()
         item = s.create_item("feature", "a description")
