@@ -194,11 +194,23 @@ class CheckWorkflowDirUseCase:
                     "step %s declares principal-output: but source.toml has no requires-engine; "
                     "older engines would ignore it" % role)
         problems.extend(self._outcome_marker_problems(bundle, manifest))
+        try:
+            fragments = EngineFragments(self._fs).read()
+            detail = prompt_drift_detail(
+                merge_problems(
+                    check_prompts(bundle, fragments, *engine_sources()),
+                    check_step_structure_for(bundle, fragments),
+                )
+            )
+        except PromptSurfaceUnavailable as e:
+            detail = "could not determine the engine's prompt-check surface: %s" % e
+        if detail:
+            problems.append(detail)
         lifecycle_found = {}
         scripts = WorkflowScripts(self._bundle, self._fs, self._config)
         for wf_name in names:
             found = directory_lifecycle_problems(self._bundle, self._fs, directory, wf_name)
-            found = found + scripts.problems(directory, wf_name)
+            found = found + scripts.problems(directory, wf_name, reported=problems)
             if manifest.requires_engine is None and scripts.uses_scripts(directory, wf_name):
                 found = found + [
                     "workflow %s declares script stages or a script guard but source.toml has "
@@ -213,18 +225,6 @@ class CheckWorkflowDirUseCase:
         references = {
             n: msgs for n, msgs in check_bundle_references(bundle).items() if n in names
         }
-        try:
-            fragments = EngineFragments(self._fs).read()
-            detail = prompt_drift_detail(
-                merge_problems(
-                    check_prompts(bundle, fragments, *engine_sources()),
-                    check_step_structure_for(bundle, fragments),
-                )
-            )
-        except PromptSurfaceUnavailable as e:
-            detail = "could not determine the engine's prompt-check surface: %s" % e
-        if detail:
-            problems.append(detail)
         return DirCheckResponse(
             names=names, problems=problems, reference_problems=references,
             lifecycle_problems=lifecycle_found)

@@ -1,7 +1,7 @@
 import os
 
 import lightcycle.frontmatter as frontmatter
-from lightcycle.domain.workflows.includes import IncludeLine
+from lightcycle.domain.workflows.includes import IncludeError, IncludeLine
 from lightcycle.ports.workflow_bundle import StepPrompt, WorkflowBundlePort
 
 
@@ -30,13 +30,15 @@ def _resolve_includes(roots, body, relpath, chain=()):
         if include is not None:
             name = include.name
             if name in chain:
-                raise ValueError(
+                raise IncludeError(
+                    name,
                     "fragment %r included by %s forms a cycle: %s"
                     % (name, relpath, " -> ".join(chain + (name,)))
                 )
             fragment = read_md(roots, os.path.join("fragments", "%s.md" % name), chain + (name,))
             if fragment is None:
-                raise ValueError("fragment %r included by %s not found" % (name, relpath))
+                raise IncludeError(
+                    name, "fragment %r included by %s not found" % (name, relpath))
             lines.append(fragment.body.strip("\n"))
         else:
             lines.append(line)

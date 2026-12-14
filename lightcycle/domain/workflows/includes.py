@@ -16,6 +16,18 @@ class IncludeLine:
         return cls(name) if name else None
 
 
+class IncludeError(ValueError):
+    def __init__(self, name, message):
+        super().__init__(message)
+        self.name = name
+
+    def reported_in(self, problems):
+        return any(
+            "@include %s %s" % (self.name, verdict) in problem
+            for problem in problems
+            for verdict in ("does not resolve", "forms a cycle"))
+
+
 @dataclass(frozen=True)
 class BrokenInclude:
     fragment: str

@@ -20,6 +20,7 @@ from lightcycle.application.workflows.check_dir import (
     DirWorkflowSource,
 )
 from lightcycle.domain.workflows.identity import format_pin
+from lightcycle.domain.workflows.includes import IncludeError
 from lightcycle.domain.workflows.identity import parse_pin
 from lightcycle.application.workflows.init_origin import InitWorkflowOriginUseCase
 from lightcycle.application.workflows.list import ListWorkflowSourcesUseCase
@@ -175,7 +176,10 @@ def _workflow_check_dir(directory, name, as_json, graph=False):
         with contextlib.redirect_stdout(sys.stdout if graph and not as_json else buf):
             wf_rc = _workflow_check(
                 format_pin(DIR_ORIGIN, n, DIR_SHA), as_json, flow,
-                reported=resp.reference_problems.get(n, []) + resp.lifecycle_problems.get(n, []))
+                reported=(
+                    resp.problems
+                    + resp.reference_problems.get(n, [])
+                    + resp.lifecycle_problems.get(n, [])))
         for message in resp.lifecycle_problems.get(n, []):
             sys.stderr.write("%s: %s\n" % (n, message))
             wf_rc = 1
@@ -222,7 +226,8 @@ def _workflow_check(selector, as_json, flow=None, reported=None):
         selected = flow.resolve_selection(selector)
         resp = FlowCheckUseCase(flow).execute(FlowCheckInput(workflow=selected))
     except ValueError as e:
-        if not any(str(e) in message for message in reported or []):
+        included = isinstance(e, IncludeError) and e.reported_in(reported or [])
+        if not included and not any(str(e) in message for message in reported or []):
             sys.stderr.write("%s\n" % e)
         return 1
     owner, routes, an = resp.owner, resp.routes, resp.analysis
