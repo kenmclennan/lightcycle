@@ -41,13 +41,14 @@ _FIELD_READ = re.compile(r"`\.([a-z][a-z_]*)`")
 FILE_EXTENSIONS = frozenset(
     {"feature", "md", "py", "json", "toml", "yml", "yaml", "sh", "tcss", "styles", "txt"}
 )
+DOT_DIRECTORY_NAMES = frozenset({"github", "worktrees", "git", "venv"})
 
 
-def json_field_reads(text, extensions=FILE_EXTENSIONS):
+def json_field_reads(text, skipped=FILE_EXTENSIONS | DOT_DIRECTORY_NAMES):
     reads = []
     for line_no, line in enumerate(text.splitlines(), 1):
         for field in _FIELD_READ.findall(line):
-            if field in extensions:
+            if field in skipped:
                 continue
             reads.append({"line": line_no, "field": field})
     return reads
