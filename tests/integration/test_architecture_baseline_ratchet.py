@@ -59,13 +59,14 @@ def _lint_config(toml_text):
 class TestBaselineCountsHaveNotGrown(unittest.TestCase):
     def test_committed_baselines_do_not_exceed_origin_main(self):
         for rel_path in BASELINE_FILES:
-            main_text = read_at_ref("origin/main", rel_path)
-            if main_text is None:
-                self.skipTest("origin/main not resolvable locally for %s" % rel_path)
-            before = parse_counts(main_text)
-            after = parse_counts((REPO_ROOT / rel_path).read_text())
-            grown = grown_entries(before, after)
-            self.assertEqual(grown, {}, "%s grew past origin/main: %s" % (rel_path, grown))
+            with self.subTest(rel_path):
+                main_text = read_at_ref("origin/main", rel_path)
+                if main_text is None:
+                    self.skipTest("origin/main not resolvable locally for %s" % rel_path)
+                before = parse_counts(main_text)
+                after = parse_counts((REPO_ROOT / rel_path).read_text())
+                grown = grown_entries(before, after)
+                self.assertEqual(grown, {}, "%s grew past origin/main: %s" % (rel_path, grown))
 
 
 class TestRuffBaselineHasNotGrown(unittest.TestCase):
