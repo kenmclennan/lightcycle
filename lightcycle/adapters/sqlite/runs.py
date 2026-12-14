@@ -139,15 +139,15 @@ class RunsAggregate:
         self._commit()
 
     _ESCAPE_COLUMNS = (
-        "trigger_step, item, run_id, verdict_step, via, at, note, source, authors"
+        "trigger_step, item, run_id, verdict_step, via, at, note, source, authors, comments"
     )
 
     def record_escape(self, escape):
         self._conn.execute(
-            "INSERT OR IGNORE INTO review_escapes (%s) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            "INSERT OR IGNORE INTO review_escapes (%s) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             % self._ESCAPE_COLUMNS,
             (escape.trigger_step, escape.item, escape.run_id, escape.verdict_step, escape.via,
-             escape.at, escape.note, escape.source, escape.authors),
+             escape.at, escape.note, escape.source, escape.authors, escape.comments),
         )
         self._commit()
 

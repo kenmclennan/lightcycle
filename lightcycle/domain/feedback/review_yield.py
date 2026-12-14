@@ -24,6 +24,13 @@ BOT_SUFFIX = "[bot]"
 
 
 @dataclass(frozen=True)
+class CommentAuthor:
+    key: str
+    author: str
+    source: str
+
+
+@dataclass(frozen=True)
 class ReviewEscape:
     trigger_step: str
     item: str
@@ -34,6 +41,22 @@ class ReviewEscape:
     note: Optional[str]
     source: str
     authors: Optional[str]
+    comments: Optional[str] = None
+
+    def comment_authors(self):
+        return [CommentAuthor(**c) for c in json.loads(self.comments or "[]")]
+
+    def narrowed_to(self, reworked, rows):
+        if self.comments is None or not reworked:
+            return self
+        batch = [c.key for c in self.comment_authors()]
+        keys = [k for k in batch if k in reworked] + [k for k in reworked if k not in batch]
+        known = {c.key: c for r in rows if r.item == self.item for c in r.comment_authors()}
+        named = [known[k] for k in keys if k in known and known[k].author]
+        classes = {c.source for c in named} or {SOURCE_UNKNOWN}
+        return replace(
+            self, note="\n".join(keys), authors=authors_text(c.author for c in named),
+            source=classes.pop() if len(classes) == 1 else SOURCE_MIXED)
 
     def closed_by_feedback(self, step):
         if self.via != VIA_CHANGE_REQUEST or step is None:

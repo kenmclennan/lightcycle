@@ -160,13 +160,28 @@ class TestReviewEscapesSchema(unittest.TestCase):
         columns = [r[1] for r in conn.execute("PRAGMA table_info(review_escapes)")]
         self.assertEqual(columns, [
             "trigger_step", "item", "run_id", "verdict_step", "via", "at", "note",
-            "source", "authors"])
+            "source", "authors", "comments"])
         indexes = {r[1] for r in conn.execute("PRAGMA index_list(review_escapes)")
                    if not r[1].startswith("sqlite_autoindex")}
         self.assertEqual(indexes, {"idx_review_escapes_item", "idx_review_escapes_verdict"})
         self.assertEqual(list(conn.execute("PRAGMA foreign_key_list(review_escapes)")), [])
         self.assertEqual(conn.execute("PRAGMA user_version").fetchone()[0], _SCHEMA_VERSION)
         self.assertEqual(_SCHEMA_VERSION, 3)
+
+    def test_an_existing_table_without_comments_gains_it_on_reopen(self):
+        s = make_sqlite_store()
+        s._conn.execute("ALTER TABLE review_escapes DROP COLUMN comments")
+        s._conn.execute(
+            "INSERT INTO review_escapes (trigger_step, item, run_id, verdict_step, via, at, "
+            "note, source, authors) VALUES ('t', 'i', 'r', 'v', 'pr-comment', "
+            "'2026-10-02T10:00:00+01:00', 'n', 'unknown', NULL)")
+        s._conn.commit()
+        s.release()
+        reopened = SqliteStore(s._config)
+        (row,) = reopened.escapes_since("")
+        self.assertIsNone(row.comments)
+        self.assertEqual(
+            reopened._conn.execute("PRAGMA user_version").fetchone()[0], 3)
 
 
 class TestPrFeedbackSchema(unittest.TestCase):

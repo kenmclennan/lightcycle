@@ -14,6 +14,7 @@ from lightcycle.domain.feedback.review_yield import (
     CAUSED_BY,
     FOUND_BY,
     REVIEW_FINDINGS,
+    REWORK_DECISION,
     VIA_CHANGE_REQUEST,
     VIA_PR_COMMENT,
     latest_passing_verdict,
@@ -138,11 +139,17 @@ class ReviewYieldUseCase:
                 sent_back = [r for r in requests if r.closed_by_feedback(feedback)]
                 if not sent_back:
                     continue
+                row = row.narrowed_to(self._reworked_keys(row.trigger_step), rows)
                 for request in sent_back:
                     folded.add(request.trigger_step)
                     row = row.with_rework_note(request)
             counted.append(row)
         return [r for r in counted if r.trigger_step not in folded and r.at[:10] >= floor]
+
+    def _reworked_keys(self, feedback_step):
+        return list(dict.fromkeys(
+            a.label for a in self._store.item_artifacts(feedback_step)
+            if a.type == REWORK_DECISION))
 
     def _classify(self, step):
         recorded = self._record_of(step)
