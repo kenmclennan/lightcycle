@@ -443,6 +443,17 @@ class TestCommentReworkCountsOnce(unittest.TestCase):
 
         self.assertEqual([r["via"] for r in self._escape_rows(rig)], ["pr-comment"])
 
+    def test_a_change_request_at_a_gate_the_feedback_step_does_not_watch_is_its_own_escape(self):
+        rig, _gate, _feedback = self._dispatched()
+
+        rig.done("changes", note="watched")
+        rig.to_gate()
+        rig.done("changes", note="unwatched")
+
+        self.assertEqual(
+            [(r["via"], r["note"]) for r in self._escape_rows(rig)],
+            [("pr-comment", "mention:7\nwatched"), ("change-request", "unwatched")])
+
     def test_a_change_request_after_the_feedback_step_closed_is_its_own_escape(self):
         rig, gate, feedback = self._dispatched()
 
