@@ -1017,14 +1017,17 @@ if __name__ == "__main__":
 
 
 class TestDoneRefusesUnexplainedSendBack(unittest.TestCase):
-    def _rig(self):
+    def _rig(self, token="@lc"):
         store = FakeStore()
         item = store.create_item("f", "d")
+        gate_meta = {"step": "await-merge", "phase": "code", "sends-back": "changes",
+                     "routes": {"changes": "write-code", "merged": "cleanup"}}
+        if token:
+            gate_meta["on_mention_token"] = token
         flow = flow_from_metas({
             "w": {"model": "sonnet", "step": "write-code", "routes": {"done": "await-merge"},
                   "phase": "code"},
-            "g": {"step": "await-merge", "phase": "code", "sends-back": "changes",
-                  "routes": {"changes": "write-code", "merged": "cleanup"}},
+            "g": gate_meta,
         })
         gate = store.create_step(stage="await-merge", role="human", item=item)
         return RefuseUnexplainedSendBackUseCase(store, _FlowAdapter(flow)), store, gate
@@ -1037,8 +1040,14 @@ class TestDoneRefusesUnexplainedSendBack(unittest.TestCase):
             self.assertIn("await-merge", str(ctx.exception))
             self.assertIn("changes", str(ctx.exception))
             self.assertIn("--note", str(ctx.exception))
-            self.assertIn("/lc at the start of a line", str(ctx.exception))
+            self.assertIn("with @lc at the start of a line", str(ctx.exception))
         self.assertNotEqual(store.get_node(gate).state.value, "done")
+
+    def test_a_gate_declaring_no_token_is_refused_with_plain_wording(self):
+        use_case, _store, gate = self._rig(token=None)
+        with self.assertRaises(UseCaseError) as ctx:
+            use_case.execute(gate, "changes", None)
+        self.assertIn("as a PR comment instead.", str(ctx.exception))
 
     def test_a_send_back_outcome_with_a_note_is_accepted(self):
         use_case, _store, gate = self._rig()

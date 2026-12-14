@@ -8,6 +8,7 @@ from lightcycle.application.pool.feedback_window import feedback_window_start
 from lightcycle.domain.feedback import LC_MARKER
 from lightcycle.domain.work import State
 from lightcycle.ports.github import Comment, NotYetRead, Review
+from tests.support.fake_fs import flow_from_metas
 from tests.support.fake_github import FakeGitHub
 from tests.support.fake_store import FakeStore
 from tests.support.null_collaborators import NoopWorktrees
@@ -34,14 +35,29 @@ def _review(ts, author, rid, body="", state="CHANGES_REQUESTED"):
     return (ts, Review(author=author, body=body, created_at=ts, state=state, id=rid))
 
 
+def _gates_flow(*gates):
+    metas = {"handle-feedback": {"model": "sonnet", "step": "handle-feedback"}}
+    for stage, phase, token in gates:
+        metas[stage] = {
+            "step": stage, "phase": phase, "routes": {"changes": "build"},
+            "on_pr_feedback": "handle-feedback",
+        }
+        if token:
+            metas[stage]["on_mention_token"] = token
+    return flow_from_metas(metas)
+
+
 class _Rig(unittest.TestCase):
-    def _build(self, github, review_bots=(_BOT,), trusted=(_OPERATOR, _BOT)):
+    def _build(
+        self, github, review_bots=(_BOT,), trusted=(_OPERATOR, _BOT), flow=_FEEDBACK_FLOW,
+        phase=None,
+    ):
         self.github = github
         self.store = FakeStore()
         self.item = self.store.create_item("in-review feature", "a description")
-        self.rid = plant_pr(self.store, self.item, _URL)
+        self.rid = plant_pr(self.store, self.item, _URL, phase=phase)
         self.step = self.store.create_step(stage="ready-merge", role="human", item=self.item)
-        adapter = _FlowAdapter(_FEEDBACK_FLOW)
+        adapter = _FlowAdapter(flow)
         self.complete = CompleteStepUseCase(
             self.store, adapter, worktrees=NoopWorktrees(), config=None)
         self.uc = DispatchPrFeedbackUseCase(
@@ -221,15 +237,47 @@ class TestLiveRereadOfGates(_Rig):
 
 
 class TestCompletingAGate(_Rig):
-    def test_approve_is_refused_with_the_slash_lc_instruction(self):
-        self._build(FakeGitHub(push_time=1000.0, timed_comments=[_top(1200.0, _OUTSIDER, "t")]))
+    def _approve_refusal(self, **build):
+        self._build(
+            FakeGitHub(push_time=1000.0, timed_comments=[_top(1200.0, _OUTSIDER, "t")]), **build)
         self.uc.execute()
         (gate,) = self._gates()
         with self.assertRaises(UseCaseError) as caught:
             self.complete.execute(CompleteInput(step=gate.id, outcome="approve"))
-        self.assertIn("/lc", str(caught.exception))
-        self.assertIn("at the start of a line", str(caught.exception))
         self.assertEqual(held_comment(self.store, self.rid, "mention:t").state, "held")
+        return str(caught.exception)
+
+    def test_approve_is_refused_naming_the_gates_mention_token(self):
+        self.assertIn("with @lc at the start of a line", self._approve_refusal())
+
+    def test_approve_names_the_token_of_the_held_comments_run_phase(self):
+        flow = _gates_flow(("spec-merge", "spec", "!spec"), ("ready-merge", "code", "!code"))
+        self.assertIn(
+            "with !code at the start of a line", self._approve_refusal(flow=flow, phase="code"))
+
+    def test_approve_names_the_token_every_feedback_gate_of_the_phase_shares(self):
+        flow = _gates_flow(("ready-merge", "code", "!go"), ("other-merge", "code", "!go"))
+        self.assertIn(
+            "with !go at the start of a line", self._approve_refusal(flow=flow, phase="code"))
+
+    def test_approve_uses_plain_wording_when_the_phases_gates_disagree(self):
+        for other in ("!stop", None):
+            with self.subTest(other=other):
+                flow = _gates_flow(("ready-merge", "code", "!go"), ("other-merge", "code", other))
+                refusal = self._approve_refusal(flow=flow, phase="code")
+                self.assertIn("post a PR comment; close this gate", refusal)
+                self.assertNotIn("at the start of a line", refusal)
+
+    def test_an_edited_comment_keeps_naming_the_gates_mention_token(self):
+        self._build(FakeGitHub(push_time=1000.0, timed_comments=[
+            _inline(1200.0, _OUTSIDER, "root", body="first words")]))
+        self.uc.execute()
+        (gate,) = self._gates()
+        self.github._timed_comments = [_inline(1200.0, _OUTSIDER, "root", body="second words")]
+        self.uc.execute()
+        description = self.store.get_item(gate.item).description
+        self.assertIn("second words", description)
+        self.assertIn("`@lc` at the start of a line", description)
 
     def test_the_engine_only_outcomes_are_refused_to_a_person(self):
         self._build(FakeGitHub(push_time=1000.0, timed_comments=[_top(1200.0, _OUTSIDER, "t")]))

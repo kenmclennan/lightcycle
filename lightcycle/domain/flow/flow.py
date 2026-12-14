@@ -174,6 +174,11 @@ class Flow:
             if d.phase == phase and d.principal_output is not None}
         return next(iter(values)) if len(values) == 1 else None
 
+    def phase_mention_token(self, phase) -> Optional[str]:
+        tokens = {
+            d.mention_token for d in self._steps.values() if d.pr_feedback and d.phase == phase}
+        return next(iter(tokens)) if len(tokens) == 1 else None
+
     def rebase_retry(self, stage):
         routes = self.step_def(stage).routes
         for name, ci in self._steps.items():

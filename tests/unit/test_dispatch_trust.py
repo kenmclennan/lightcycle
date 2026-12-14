@@ -16,6 +16,7 @@ from tests.unit.test_dispatch_pr_feedback import (
     _BOT_LOGIN,
     _FEEDBACK_FLOW,
     _FLOW,
+    _NO_MENTION_TOKEN_FLOW,
     FakeWorktrees,
     _FlowAdapter,
     plant_pr,
@@ -330,8 +331,16 @@ class TestDecidingAHold(_Base):
         self.assertIn("Held comment from mallory on acme/widget#7", item.title)
         self.assertIn("not an instruction", item.description)
         self.assertIn("@lc please fix", item.description)
-        self.assertIn("`/lc` at the start of a line", item.description)
+        self.assertIn("with `@lc` at the start of a line", item.description)
         self.assertIn(self.item, item.description)
+
+    def test_a_gate_declaring_no_token_is_described_with_plain_wording(self):
+        gh = FakeGitHub(push_time=1000.0, timed_comments=[_mention(1500.0, "mallory", "m1")])
+        self._build(gh, flow=_NO_MENTION_TOKEN_FLOW)
+        self.uc.execute()
+        item = self.store.get_item(self._hold_steps()[0].item)
+        self.assertIn("post a PR comment.", item.description)
+        self.assertNotIn("at the start of a line", item.description)
 
     def test_a_long_body_is_truncated_in_the_description(self):
         gh = FakeGitHub(push_time=1000.0, timed_comments=[
