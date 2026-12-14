@@ -1,5 +1,6 @@
 from tests.support.store_seed import held_comment, seed_hold_state
 import dataclasses
+import datetime
 import json
 import os
 import tempfile
@@ -19,6 +20,7 @@ from lightcycle.application.pool.dispatch_pr_feedback import DispatchPrFeedbackU
 from lightcycle.application.services.flow import FlowService
 from lightcycle.application.work.link_artifact import LinkArtifactInput, LinkArtifactUseCase
 from lightcycle.application.work.link_source import LinkSourceUseCase
+from lightcycle.domain.feedback import ReviewEscape
 from lightcycle.domain.feedback.review_yield import (
     classify_source,
     parse_findings,
@@ -26,6 +28,7 @@ from lightcycle.domain.feedback.review_yield import (
 from lightcycle.domain.money import Cost
 from lightcycle.domain.work.artifact import Artifact
 from lightcycle.domain.work.outputs import classify_step_rows
+from lightcycle.domain.work import State
 from lightcycle.ports.github import Comment
 from tests.support.fake_fs import flow_from_metas
 from tests.support.fake_github import FakeGitHub
@@ -380,6 +383,130 @@ class TestPrCommentEscapes(unittest.TestCase):
         self.assertEqual(
             [s for s in rig.store.children(rig.item) if s.stage == "handle-feedback"], [])
         self.assertEqual(rig.store.escapes_since(""), [])
+
+
+_ROUTED_FLOW = flow_from_metas(dict(
+    _METAS,
+    **{"handle-feedback": dict(
+        _METAS["handle-feedback"],
+        routes={"done": "await-merge", "rework": ""},
+        on_pr_feedback_route="rework  changes",
+    )},
+))
+
+
+class TestCommentReworkCountsOnce(unittest.TestCase):
+    def _dispatched(self):
+        rig = _Rig(_ROUTED_FLOW)
+        rig.to_gate()
+        gate = rig.current
+        comment = Comment(
+            author="ken", body="@lc fix it", is_top_level=True, id="7", created_at=1500.0)
+        gh = FakeGitHub(push_time=1000.0, timed_comments=[(1500.0, comment)])
+        DispatchPrFeedbackUseCase(
+            rig.store, gh, _FlowAdapter(_ROUTED_FLOW), rig.complete, **_TRUST).execute()
+        (feedback,) = [s for s in rig.store.children(rig.item) if s.stage == "handle-feedback"]
+        return rig, gate, feedback.id
+
+    def _close(self, rig, step, outcome, note=None):
+        rig.complete.execute(CompleteInput(step=step, outcome=outcome, note=note))
+
+    def _report(self, rig, since=None, flows=None):
+        flows = flows or _FlowAdapter(_ROUTED_FLOW)
+        return ReviewYieldUseCase(rig.store, flows).execute(since)
+
+    def _escape_rows(self, rig, since=None):
+        return [r for s in self._report(rig, since)["stages"] for r in s["escape_rows"]]
+
+    def test_a_routed_comment_rework_is_one_escape(self):
+        rig, _gate, feedback = self._dispatched()
+
+        self._close(rig, feedback, "rework", "why")
+
+        self.assertEqual(
+            sorted(e.via for e in rig.store.escapes_since("")), ["change-request", "pr-comment"])
+        (stage,) = self._report(rig)["stages"]
+        (row,) = stage["escape_rows"]
+        self.assertEqual(
+            (row["via"], row["source"], row["authors"], row["note"]),
+            ("pr-comment", "trusted", "ken", "mention:7\nwhy"))
+        self.assertEqual(stage["escapes"], {"count": 1, "by_source": {"trusted": 1}})
+
+    def test_a_gate_closed_while_the_feedback_step_is_open_is_one_escape(self):
+        rig, gate, feedback = self._dispatched()
+
+        self._close(rig, gate, "changes", "why")
+
+        self.assertEqual([r["via"] for r in self._escape_rows(rig)], ["pr-comment"])
+
+        self._close(rig, feedback, "done")
+
+        self.assertEqual([r["via"] for r in self._escape_rows(rig)], ["pr-comment"])
+
+    def test_a_change_request_after_the_feedback_step_closed_is_its_own_escape(self):
+        rig, gate, feedback = self._dispatched()
+
+        self._close(rig, feedback, "done")
+        self._close(rig, gate, "changes", "later")
+
+        self.assertEqual(
+            [(r["via"], r["note"]) for r in self._escape_rows(rig)],
+            [("pr-comment", "mention:7"), ("change-request", "later")])
+
+    def test_a_change_request_at_the_feedback_close_instant_is_folded(self):
+        rig, _gate, feedback = self._dispatched()
+        self._close(rig, feedback, "rework", "why")
+        (request,) = [e for e in rig.store.escapes_since("") if e.via == "change-request"]
+        instant = datetime.datetime.fromisoformat(request.at).astimezone(datetime.timezone.utc)
+
+        rig.store._records[feedback]["closed_at"] = instant.isoformat()
+
+        self.assertEqual([r["via"] for r in self._escape_rows(rig)], ["pr-comment"])
+
+    def test_a_routed_and_a_direct_rework_count_two(self):
+        rig, _gate, feedback = self._dispatched()
+        self._close(rig, feedback, "rework", "why")
+        (rig.current,) = [
+            s.id for s in rig.store.children(rig.item)
+            if s.stage == "write-code" and s.state != State.DONE]
+
+        rig.to_gate()
+        rig.done("changes", note="direct")
+
+        (stage,) = self._report(rig)["stages"]
+        self.assertEqual(
+            [(r["via"], r["note"]) for r in stage["escape_rows"]],
+            [("pr-comment", "mention:7\nwhy"), ("change-request", "direct")])
+        self.assertEqual(
+            stage["escapes"], {"count": 2, "by_source": {"trusted": 1, "unknown": 1}})
+
+    def test_a_folded_rework_across_the_since_boundary_stays_in_the_comments_window(self):
+        rig = _Rig(_ROUTED_FLOW)
+        verdict = rig.to_gate()
+        gate = rig.current
+        feedback = rig.store.create_step(stage="handle-feedback", role="agent", item=rig.item)
+        rig.store.set_watched_step(feedback, gate)
+        rig.store._records[feedback]["closed_at"] = "2026-10-01T09:00:01+00:00"
+        for trigger, via, at in (
+            (feedback, "pr-comment", "2026-09-30T12:00:00+00:00"),
+            (gate, "change-request", "2026-10-01T09:00:00+00:00"),
+        ):
+            rig.store.record_escape(ReviewEscape(
+                trigger_step=trigger, item=rig.item, run_id=rig.rid, verdict_step=verdict,
+                via=via, at=at, note="n", source="unknown", authors=None))
+
+        self.assertEqual(self._escape_rows(rig, "2026-10-01"), [])
+        self.assertEqual(
+            [r["via"] for r in self._escape_rows(rig, "2026-09-30")], ["pr-comment"])
+
+    def test_a_folded_rework_with_no_resolvable_verdict_is_listed_once(self):
+        rig, _gate, feedback = self._dispatched()
+        self._close(rig, feedback, "rework", "why")
+        _unrecord(rig.store, rig.item)
+
+        report = self._report(rig, flows=_PinnedFlows({}))
+
+        self.assertEqual([r["via"] for r in report["unattributed_escapes"]], ["pr-comment"])
 
 
 class TestLinkSources(unittest.TestCase):

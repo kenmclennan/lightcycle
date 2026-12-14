@@ -1,6 +1,8 @@
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Optional
+
+from lightcycle.domain.work.timestamp import parse_timestamp
 
 SOURCE_TRUSTED = "trusted"
 SOURCE_BOT = "bot"
@@ -32,6 +34,17 @@ class ReviewEscape:
     note: Optional[str]
     source: str
     authors: Optional[str]
+
+    def closed_by_feedback(self, step):
+        if self.via != VIA_CHANGE_REQUEST or step is None:
+            return False
+        if step.watched_step != self.trigger_step:
+            return False
+        closed = parse_timestamp(step.closed_at)
+        return closed is None or parse_timestamp(self.at) <= closed
+
+    def with_rework_note(self, request):
+        return replace(self, note="\n".join(n for n in (self.note, request.note) if n))
 
 
 def _login_class(login, trusted):

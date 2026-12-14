@@ -13,6 +13,8 @@ from lightcycle.domain.feedback.review_yield import (
     CAUSED_BY,
     FOUND_BY,
     REVIEW_FINDINGS,
+    VIA_CHANGE_REQUEST,
+    VIA_PR_COMMENT,
     latest_passing_verdict,
 )
 from lightcycle.domain.money import Cost
@@ -104,7 +106,7 @@ class ReviewYieldUseCase:
             else:
                 unattributed_verdicts.append(self._unattributed_verdict_row(step, findings))
         unattributed = []
-        for escape in self._store.escapes_since(floor):
+        for escape in self._rework_escapes(floor):
             group = self._group_of(stages, escape.verdict_step)
             row = {
                 "kind": REWORK, "item": escape.item, "at": escape.at,
@@ -123,6 +125,21 @@ class ReviewYieldUseCase:
             "undeclared_steps": counts[_UNDECLARED],
             "unresolved_steps": counts[_UNRESOLVED],
         }
+
+    def _rework_escapes(self, floor):
+        rows = self._store.escapes_since("")
+        requests = [r for r in rows if r.via == VIA_CHANGE_REQUEST]
+        folded = set()
+        counted = []
+        for row in rows:
+            if row.via == VIA_PR_COMMENT:
+                feedback = self._store.find_node(row.trigger_step)
+                for request in requests:
+                    if request.closed_by_feedback(feedback):
+                        folded.add(request.trigger_step)
+                        row = row.with_rework_note(request)
+            counted.append(row)
+        return [r for r in counted if r.trigger_step not in folded and r.at[:10] >= floor]
 
     def _classify(self, step):
         recorded = self._record_of(step)
