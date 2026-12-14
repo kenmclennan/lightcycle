@@ -219,6 +219,29 @@ class TestGitAdapterSyncToDefaultBranch(unittest.TestCase):
         self.assertEqual(_git(consumer, "rev-parse", "HEAD").stdout.strip(), local_sha)
         self.assertTrue((Path(consumer) / "LOCAL.md").exists())
 
+    def test_a_failed_fast_forward_returns_a_detached_checkout_to_its_commit(self):
+        origin = _bare_origin()
+        publisher = _make_repo()
+        _git(publisher, "remote", "add", "origin", origin)
+        _git(publisher, "push", "-q", "origin", "HEAD:main")
+        consumer = _clone(origin)
+        detached_sha = _git(consumer, "rev-parse", "HEAD").stdout.strip()
+        (Path(consumer) / "LOCAL.md").write_text("local only")
+        _git(consumer, "add", "LOCAL.md")
+        _git(consumer, "commit", "-q", "-m", "local change")
+        _git(consumer, "checkout", "-q", "--detach", detached_sha)
+
+        (Path(publisher) / "NEW.md").write_text("merged spec")
+        _git(publisher, "add", "NEW.md")
+        _git(publisher, "commit", "-q", "-m", "add spec")
+        _git(publisher, "push", "-q", "origin", "main")
+
+        outcome = GitAdapter().sync_to_default_branch(consumer)
+
+        self.assertFalse(outcome.ok)
+        self.assertEqual(_git(consumer, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip(), "HEAD")
+        self.assertEqual(_git(consumer, "rev-parse", "HEAD").stdout.strip(), detached_sha)
+
     def test_a_failed_fetch_names_the_command_and_gits_error(self):
         origin = _bare_origin()
         publisher = _make_repo()
