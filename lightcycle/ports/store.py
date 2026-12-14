@@ -53,6 +53,10 @@ class StorePort(ABC):
         pass
 
     @abstractmethod
+    def remove_labelled_artifact(self, item_id, atype, label):
+        pass
+
+    @abstractmethod
     def artifacts_of_type(self, atype):
         pass
 
