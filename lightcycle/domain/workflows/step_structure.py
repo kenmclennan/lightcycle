@@ -42,14 +42,52 @@ def _numbering(lines):
     return problems
 
 
+class IncludeLayout:
+    def __init__(self, lines):
+        self._lines = lines
+
+    @staticmethod
+    def line_of(message):
+        return int(message.split(":", 1)[0].split()[1])
+
+    def problems(self):
+        problems = []
+        fenced = False
+        for number, line in enumerate(self._lines, 1):
+            if _fence_toggles(line):
+                fenced = not fenced
+                continue
+            if line.startswith(_INCLUDE):
+                above = self._lines[number - 2] if number > 1 else ""
+                if above.strip() and not _fence_toggles(above) and not fenced:
+                    problems.append(
+                        "line %d: @include %s has text directly above it; prettier joins "
+                        "the two lines - put a blank line before it"
+                        % (number, line[len(_INCLUDE):].strip())
+                    )
+                continue
+            if fenced:
+                continue
+            joined = _MID_LINE_INCLUDE.search(line)
+            if joined and line[: joined.start(1)].count("`") % 2 == 0:
+                problems.append(
+                    "line %d: @include %s is mid-line and will not resolve; put it on its "
+                    "own line with a blank line above" % (number, joined.group(2))
+                )
+                continue
+            indented = _INDENTED_INCLUDE.match(line)
+            if indented:
+                problems.append(
+                    "line %d: @include %s is indented; the engine only resolves it at column 0"
+                    % (number, indented.group(1).strip())
+                )
+        return problems
+
+
 def _includes(lines, fragment_names):
     problems = []
-    fenced = False
     available = ", ".join(sorted(fragment_names))
     for number, line in enumerate(lines, 1):
-        if _fence_toggles(line):
-            fenced = not fenced
-            continue
         if line.startswith(_INCLUDE):
             name = line[len(_INCLUDE):].strip()
             if name and name not in fragment_names:
@@ -57,29 +95,7 @@ def _includes(lines, fragment_names):
                     "line %d: @include %s does not resolve in a pinned bundle "
                     "(available fragments: %s)" % (number, name, available)
                 )
-            above = lines[number - 2] if number > 1 else ""
-            if above.strip() and not _fence_toggles(above) and not fenced:
-                problems.append(
-                    "line %d: @include %s has text directly above it; prettier joins "
-                    "the two lines - put a blank line before it" % (number, name)
-                )
-            continue
-        if fenced:
-            continue
-        joined = _MID_LINE_INCLUDE.search(line)
-        if joined and line[: joined.start(1)].count("`") % 2 == 0:
-            problems.append(
-                "line %d: @include %s is mid-line and will not resolve; put it on its "
-                "own line with a blank line above" % (number, joined.group(2))
-            )
-            continue
-        indented = _INDENTED_INCLUDE.match(line)
-        if indented:
-            problems.append(
-                "line %d: @include %s is indented; the engine only resolves it at column 0"
-                % (number, indented.group(1).strip())
-            )
-    return problems
+    return problems + IncludeLayout(lines).problems()
 
 
 def check_step_structure(step_texts, fragment_names):
@@ -88,7 +104,7 @@ def check_step_structure(step_texts, fragment_names):
         lines = text.splitlines()
         problems = sorted(
             _numbering(lines) + _includes(lines, fragment_names),
-            key=lambda m: int(m.split(":", 1)[0].split()[1]),
+            key=IncludeLayout.line_of,
         )
         if problems:
             found[name] = problems

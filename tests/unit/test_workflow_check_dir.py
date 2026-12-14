@@ -558,6 +558,58 @@ class TestWorkflowCheckDir(unittest.TestCase):
         self.assertEqual(rc, 1)
         return err
 
+    def _check_fragment(self, body, **others):
+        self._set_step("Do it.\n\n@include x\n", role="write-code")
+        self._add_fragment("x", body)
+        for name, text in others.items():
+            self._add_fragment(name, text)
+        return run_check("--dir", self.tmp, "spec-driven")
+
+    def test_an_indented_include_in_a_fragment_names_the_fragment_file_and_line(self):
+        rc, _out, err = self._check_fragment("a\n\n  @include plain-language\n")
+        self.assertEqual(rc, 1)
+        self.assertIn("fragments/x.md line 3: @include plain-language is indented", err)
+
+    def test_a_mid_line_include_in_a_nested_fragment_fails(self):
+        rc, _out, err = self._check_fragment("@include y\n", y="text @include plain-language\n")
+        self.assertEqual(rc, 1)
+        self.assertIn("fragments/y.md line 1: @include plain-language is mid-line", err)
+
+    def test_text_directly_above_an_include_in_a_fragment_fails(self):
+        rc, _out, err = self._check_fragment(
+            "---\nk: v\n---\n\nintro\n@include plain-language\n")
+        self.assertEqual(rc, 1)
+        self.assertIn(
+            "fragments/x.md line 6: @include plain-language has text directly above it", err)
+
+    def test_an_include_on_the_first_body_line_of_a_fragment_passes(self):
+        rc, _out, err = self._check_fragment("---\nk: v\n---\n@include plain-language\n")
+        self.assertEqual(rc, 0, err)
+
+    def test_list_numbering_is_not_checked_in_a_fragment(self):
+        rc, _out, err = self._check_fragment("2. a\n5. b\n")
+        self.assertEqual(rc, 0, err)
+
+    def test_a_fenced_include_layout_in_a_fragment_passes(self):
+        rc, _out, err = self._check_fragment(
+            "```\nintro\n@include plain-language\n  @include plain-language\n"
+            "text @include plain-language\n```\n")
+        self.assertEqual(rc, 0, err)
+
+    def test_include_layout_in_an_unreached_fragment_is_not_checked(self):
+        self._set_step("Do it.\n", role="write-code")
+        self._add_fragment("x", "a\n\n  @include plain-language\n")
+        rc, _out, err = run_check("--dir", self.tmp, "spec-driven")
+        self.assertEqual(rc, 0, err)
+
+    def test_a_fragments_layout_and_include_problems_print_once_in_line_order(self):
+        rc, _out, err = self._check_fragment("  @include plain-language\n\n@include gone\n")
+        self.assertEqual(rc, 1)
+        self.assertEqual(err.count("fragments/x.md line 3: @include gone does not resolve"), 1)
+        self.assertLess(
+            err.index("fragments/x.md line 1: @include plain-language is indented"),
+            err.index("fragments/x.md line 3: @include gone"))
+
     def test_a_bad_call_in_a_fragment_names_the_fragment_file_and_line(self):
         self._set_step("Do it.\n\n@include x\n", role="write-code")
         self._add_fragment(
