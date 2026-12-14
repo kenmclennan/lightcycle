@@ -14,6 +14,8 @@ from lightcycle.adapters.run_groups import RunGroupsAdapter
 from lightcycle.adapters.script_runner import ScriptRunnerAdapter
 from lightcycle.config import Config
 
+HANG_GUARD_SECONDS = 60
+
 
 class ReadyGatedGroups(RunGroupsAdapter):
     def __init__(self, ready_path):
@@ -412,35 +414,48 @@ class TestRunGroupsStop(ScriptRunnerTestCase):
     def _kill_group(pid):
         try:
             os.killpg(pid, signal.SIGKILL)
-        except ProcessLookupError:
+        except (ProcessLookupError, PermissionError):
             pass
+
+    def _await_pid(self, path):
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
+        while time.monotonic() < deadline:
+            if os.path.exists(path):
+                with open(path) as f:
+                    text = f.read()
+                if text.endswith("\n"):
+                    return int(text)
+            time.sleep(0.05)
+        self.fail("%s was never written" % path)
 
     def test_nothing_registered_stops_nothing(self):
         stopped = RunGroupsAdapter().stop(1)
         self.assertEqual((stopped.terminated, stopped.killed), ([], []))
 
     def test_a_sigterm_script_is_terminated_and_one_that_ignores_it_is_killed_after_the_grace(self):
-        groups = RunGroupsAdapter()
+        elapsed = [0.0]
+
+        def sleep_until_the_polite_script_has_exited(seconds):
+            polite.wait(HANG_GUARD_SECONDS)
+            elapsed[0] += seconds
+
+        groups = RunGroupsAdapter(sleep=sleep_until_the_polite_script_has_exited, clock=lambda: elapsed[0])
         pid_file = os.path.join(self.dir, "stubborn-child.pid")
         polite = self._spawn(groups, "polite", "exec sleep 300\n")
         stubborn = self._spawn(
             groups, "stubborn",
             "trap '' TERM\n(trap '' TERM; exec sleep 300) &\necho $! > %s\nwhile true; do sleep 1; done\n"
             % pid_file)
-        deadline = time.monotonic() + 10
-        while not os.path.exists(pid_file) and time.monotonic() < deadline:
-            time.sleep(0.05)
-        time.sleep(0.2)
+        grandchild = self._await_pid(pid_file)
 
         stopped = groups.stop(1)
 
         self.assertEqual(stopped.terminated, ["polite", "stubborn"])
         self.assertEqual(stopped.killed, ["stubborn"])
-        polite.wait(10)
-        stubborn.wait(10)
-        with open(pid_file) as f:
-            grandchild = int(f.read().strip())
-        deadline = time.monotonic() + 10
+        self.assertGreaterEqual(elapsed[0], 1)
+        polite.wait(HANG_GUARD_SECONDS)
+        stubborn.wait(HANG_GUARD_SECONDS)
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         alive = True
         while alive and time.monotonic() < deadline:
             try:
