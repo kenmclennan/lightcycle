@@ -6,6 +6,7 @@ import os
 from dataclasses import dataclass, replace
 import sys
 
+from lightcycle.application.services.closed_item_flow import ClosedItemFlowService
 from lightcycle.application.work.item_outputs import ItemOutputs
 from lightcycle.application.work.step_inputs import StepInputs
 from lightcycle.application.work.done import CATEGORY_AUTOMATION
@@ -1149,6 +1150,54 @@ def _hub_done_item(size):
     return _open_hub(_launch(store, size=size), scan)
 
 
+INSTALLED_WORKFLOW_NAME = "lightcycle/spec-driven"
+INSTALLED_WORKFLOW = INSTALLED_WORKFLOW_NAME + "@c0ffee1"
+
+
+class _PrunedFlowService(ClosedItemFlowService):
+    def __init__(self, container, gone):
+        super().__init__(
+            container.workflow_bundle, container.store, container.config,
+            container.workflow_source)
+        self._gone = gone
+
+    def resolve_selection(self, selector):
+        if selector == INSTALLED_WORKFLOW_NAME:
+            return INSTALLED_WORKFLOW
+        return super().resolve_selection(selector)
+
+    def load_graph(self, name=None):
+        self._refuse_gone(name)
+        return super().load_graph(name)
+
+    def load_flow(self, name=None):
+        self._refuse_gone(name)
+        return super().load_flow(name)
+
+    def _refuse_gone(self, name):
+        if name in self._gone:
+            raise ValueError("workflow %r not found" % name)
+
+
+def _done_item_with_gone_pin(size, gone):
+    store, scan, coding = _populated_store()
+    store.complete_node(coding, "done")
+    store.complete_node(scan, "done")
+    store._records[scan]["closed_at"] = _at(2)
+    session = _launch(store, size=size)
+    container = session.app._container
+    container.reading_flow_service = lambda: _PrunedFlowService(container, gone)
+    return _open_hub(session, scan)
+
+
+def _hub_done_item_flow_fallback(size):
+    return _done_item_with_gone_pin(size, (WORKFLOW,))
+
+
+def _hub_done_item_flow_unreadable(size):
+    return _done_item_with_gone_pin(size, (WORKFLOW, INSTALLED_WORKFLOW))
+
+
 def _hub_blocked_dependency(size):
     store, waiting = _blocked_store()
     return _open_hub(_launch(store, size=size), waiting)
@@ -1215,8 +1264,8 @@ def _gate_presenting(size, stage, presents, findings=False, detail=None):
         store.add_artifact(audit, "findings", GATE_FINDINGS)
     session = _launch(store, size=size)
     container = session.app._container
-    real = container.flow_service()
-    container.flow_service = lambda: _PresentsFlowService(real, stage, presents, detail=detail)
+    real = container.reading_flow_service()
+    container.reading_flow_service = lambda: _PresentsFlowService(real, stage, presents, detail=detail)
     return _open_hub(session, gate)
 
 
@@ -1280,8 +1329,8 @@ def _hub_gate_merge(
     fs = FakeFs(metas={"code-await-merge": {"step": "code-await-merge", "phase": "code"}})
     session = _launch(store, size=size, fs=fs)
     container = session.app._container
-    real = container.flow_service()
-    container.flow_service = lambda: _PresentsFlowService(
+    real = container.reading_flow_service()
+    container.reading_flow_service = lambda: _PresentsFlowService(
         real, "code-await-merge", "pr", detail=detail)
     return _open_hub(session, gate)
 
@@ -1308,7 +1357,7 @@ def _hub_step_done_context(size):
     store.claim_ready("agent")
     session = _launch(store, size=size)
     container = session.app._container
-    real = container.flow_service()
+    real = container.reading_flow_service()
     flow = _PresentsFlowService(real, "audit", None, owner="agent")
     StepInputs(store, flow, ItemOutputs(store, flow), now=lambda: _at(29)).freeze(store.get_node(audit))
     store.add_artifact(audit, "findings", CONTEXT_FINDINGS)
@@ -1316,7 +1365,7 @@ def _hub_step_done_context(size):
     store.add_artifact(audit, "guidance-delivered", "git/commit-subjects\nstyle/hyphens", internal=True)
     store.set_report(audit, "Audit found one issue.")
     store.complete_node(audit, "done")
-    container.flow_service = lambda: flow
+    container.reading_flow_service = lambda: flow
     return _open_hub(session, audit)
 
 
@@ -1332,8 +1381,8 @@ def _hub_step_done_context_reconstructed(size):
     store.complete_node(audit, "done")
     session = _launch(store, size=size)
     container = session.app._container
-    flow = _PresentsFlowService(container.flow_service(), "audit", None, owner="agent")
-    container.flow_service = lambda: flow
+    flow = _PresentsFlowService(container.reading_flow_service(), "audit", None, owner="agent")
+    container.reading_flow_service = lambda: flow
     return _open_hub(session, audit)
 
 
@@ -1361,9 +1410,9 @@ def _hub_write_code_parked_with_pr(size):
     session = _launch(store, size=size)
     container = session.app._container
     flow = _PresentsFlowService(
-        container.flow_service(), "write-code", None, detail=("outcome",), owner="agent")
+        container.reading_flow_service(), "write-code", None, detail=("outcome",), owner="agent")
     flow.phase_for = lambda node: "code"
-    container.flow_service = lambda: flow
+    container.reading_flow_service = lambda: flow
     return _open_hub(session, step)
 
 
@@ -1377,9 +1426,9 @@ def _hub_script_parked(size):
     session = _launch(store, size=size)
     container = session.app._container
     flow = _PresentsFlowService(
-        container.flow_service(), "check", None,
+        container.reading_flow_service(), "check", None,
         detail=("outcome", "out:check-report"), owner="agent")
-    container.flow_service = lambda: flow
+    container.reading_flow_service = lambda: flow
     return _open_hub(session, step)
 
 
@@ -1406,8 +1455,8 @@ def _hub_park_panel_agent(size):
     session = _launch(store, size=size)
     container = session.app._container
     flow = _PresentsFlowService(
-        container.flow_service(), "write-code", None, detail=("outcome", "report"), owner="agent")
-    container.flow_service = lambda: flow
+        container.reading_flow_service(), "write-code", None, detail=("outcome", "report"), owner="agent")
+    container.reading_flow_service = lambda: flow
     return _open_hub(session, step)
 
 
@@ -1766,6 +1815,8 @@ SCREENS = {
     "artifact-viewer#url-toast": _artifact_viewer_url_toast,
     "artifact-viewer#filepath-toast": _artifact_viewer_filepath_toast,
     "hub#done-item": _hub_done_item,
+    "hub#done-item-flow-fallback": _hub_done_item_flow_fallback,
+    "hub#done-item-flow-unreadable": _hub_done_item_flow_unreadable,
     "hub#blocked-dependency": _hub_blocked_dependency,
     "hub#no-workflow": _hub_no_workflow,
     "hub#running-with-dependency": _hub_running_with_dependency,

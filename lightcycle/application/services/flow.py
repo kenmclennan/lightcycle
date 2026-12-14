@@ -3,6 +3,7 @@ from lightcycle.application.services.engine_fragments import with_engine_fragmen
 from lightcycle.application.work.gate_hold import GateHold
 from lightcycle.application.work.release_holds import ReleaseHolds
 from lightcycle.domain.flow import Flow
+from lightcycle.domain.flow.flow_reading import FlowReading
 from lightcycle.domain.flow.graph import parse_graph
 from lightcycle.domain.pool import ReadyQueue
 from lightcycle.domain.workflows.identity import (
@@ -25,6 +26,7 @@ class FlowService:
         self._flow_for_cache = {}
         self._step_cache = {}
         self._flow_cache = {}
+        self._fallback_cache = {}
 
     def clear_cache(self):
         self._graph_cache = {}
@@ -32,6 +34,7 @@ class FlowService:
         self._flow_for_cache = {}
         self._step_cache = {}
         self._flow_cache = {}
+        self._fallback_cache = {}
 
     def _parse_step(self, role, roots):
         key = (tuple(roots) if isinstance(roots, (list, tuple)) else roots, role)
@@ -147,6 +150,19 @@ class FlowService:
 
     def workflow_for(self, step):
         return self._store.item_workflow(self._item_id(step))
+
+    def reading(self, node):
+        pinned = self._store.item_workflow(self._item_id(node))
+        selection = self.workflow_for(node)
+        loaded = selection if pinned is not None and self._loads(selection) else None
+        return FlowReading(pinned, loaded)
+
+    def _loads(self, selection):
+        try:
+            self.load_flow(self.resolve_selection(selection))
+        except ValueError:
+            return False
+        return True
 
     def unpinned_workflow(self, node):
         if self._workflow_source is None:

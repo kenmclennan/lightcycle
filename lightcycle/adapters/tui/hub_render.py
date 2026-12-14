@@ -445,6 +445,7 @@ class HeaderData:
     dependency_blocked: bool
     escalation_text: Optional[str]
     escalation_target: Optional[str]
+    workflow_noted: bool = False
 
 
 def build_header(store, node, now, flow_service, pool_halted, pool_running):
@@ -522,7 +523,13 @@ def _workflow_text(flow_service, node):
     if parsed is None:
         return pin
     origin, name, sha = parsed
-    return "%s/%s (%s)" % (origin, name, sha[:8])
+    label = "%s/%s (%s)" % (origin, name, sha[:8])
+    reading = flow_service.reading(node)
+    if not reading.noted:
+        return label
+    if reading.unreadable:
+        return "%s no longer loads, flow unreadable" % label
+    return "%s no longer loads, read from %s" % (label, parse_pin(reading.loaded)[2][:8])
 
 
 def _stat_line_item(store, item, children, flow_service, now, pool_halted=False):
@@ -629,6 +636,7 @@ def _item_header(store, node, now, project, flow_service, pool_halted, pool_runn
         id=node.id, title=node.title, project=project,
         stat_line=stat_line,
         workflow_text=_workflow_text(flow_service, node),
+        workflow_noted=flow_service.reading(node).noted,
         glyph=_state_glyph(glyph_node, glyph_flow, pool_running),
         dependency_blocked=bool(glyph_node.blocked_by),
         escalation_text=escalation_text, escalation_target=escalation_target,
@@ -647,6 +655,7 @@ def _step_header(store, node, now, project, flow_service, pool_halted, pool_runn
         id=node.id, title=item.title, project=project,
         stat_line=stat_line,
         workflow_text=_workflow_text(flow_service, node),
+        workflow_noted=flow_service.reading(node).noted,
         glyph=_state_glyph(node, flow, pool_running),
         dependency_blocked=bool(node.blocked_by),
         escalation_text=escalation_text, escalation_target=escalation_target,
@@ -1028,5 +1037,7 @@ def _context_text(header, width=None):
     else:
         candidate = header.workflow_text
     if width is not None and len(candidate) > width:
+        if header.workflow_noted:
+            return "\n".join(filter(None, (header.stat_line, header.workflow_text)))
         return header.stat_line
     return candidate

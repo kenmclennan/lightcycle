@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
 
+from lightcycle.domain.flow.flow_reading import FlowReading
 from lightcycle.domain.work import Item, SlowStep
 
 
@@ -13,6 +14,7 @@ class ItemSignals:
     slow_steps: List[SlowStep] = field(default_factory=list)
     prs: int = 0
     prs_merged: int = 0
+    flow_reading: Optional[FlowReading] = None
 
     def total_duration(self) -> Optional[float]:
         known = [v for v in self.durations.values() if v is not None]

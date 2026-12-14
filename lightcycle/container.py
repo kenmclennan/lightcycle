@@ -83,6 +83,7 @@ from lightcycle.application.services.orphaned_worktrees import OrphanedWorktrees
 from lightcycle.application.pool.release_interrupted_runs import ReleaseInterruptedRunsUseCase
 from lightcycle.application.pool.sweep import SweepUseCase
 from lightcycle.application.pool.tick import TickUseCase
+from lightcycle.application.services.closed_item_flow import ClosedItemFlowService
 from lightcycle.application.services.flow import FlowService
 from lightcycle.application.services.worktree import WorktreeService
 
@@ -198,6 +199,10 @@ class Container:
 
     def flow_service(self):
         return make_flow_service(self.workflow_bundle, self.store, self.config, self.workflow_source)
+
+    def reading_flow_service(self):
+        return ClosedItemFlowService(
+            self.workflow_bundle, self.store, self.config, self.workflow_source)
 
     def relocate_project(self):
         return RelocateProjectUseCase(

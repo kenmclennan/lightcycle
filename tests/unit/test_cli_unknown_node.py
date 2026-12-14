@@ -29,6 +29,9 @@ class _Container:
     def registered_seed_paths(self):
         return {}
 
+    def reading_flow_service(self):
+        return None
+
 
 class TestMainRefusesUnknownNodeId(unittest.TestCase):
     def setUp(self):

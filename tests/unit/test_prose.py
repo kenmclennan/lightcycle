@@ -3,10 +3,9 @@ import json
 import unittest
 from contextlib import redirect_stdout
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from lightcycle import cli
-from lightcycle.commands import inspect as inspect_cmds
 from lightcycle.application.inspect.resolve_references import ResolveReferencesUseCase
 from lightcycle.domain.prose import (
     BODY,
@@ -130,10 +129,12 @@ class TestCliStaysRaw(unittest.TestCase):
         self.store = FakeStore()
         self.store.add_project("acme/lightcycle")
         self.item = self.store.create_item("an item", "## x\n\nsee [[LC-1]]")
-        cli.set_container(SimpleNamespace(store=self.store, github=FakeGitHub(), flow_service=lambda: None))
+        flow = MagicMock(step_skill=lambda s: None, workflow_owner=lambda s: (None, None))
+        cli.set_container(SimpleNamespace(
+            store=self.store, github=FakeGitHub(), reading_flow_service=lambda: flow))
 
     def test_show_json_carries_the_description_unchanged(self):
         out = io.StringIO()
-        with patch.object(inspect_cmds, "_flow", return_value=MagicMock(step_skill=lambda s: None, workflow_owner=lambda s: (None, None))), redirect_stdout(out):
+        with redirect_stdout(out):
             cli.cmd_show([self.item])
         self.assertEqual(json.loads(out.getvalue())["description"], "## x\n\nsee [[LC-1]]")

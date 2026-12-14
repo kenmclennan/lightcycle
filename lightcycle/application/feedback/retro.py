@@ -67,7 +67,13 @@ class RetroUseCase:
         slow_by_item = {}
         for slow in slow_steps(self._store.all_steps_including_done()):
             slow_by_item.setdefault(slow.step.item, []).append(slow)
-        rows = [replace(r, slow_steps=slow_by_item.get(r.item.id, [])) for r in rows]
+        rows = [
+            replace(
+                r, slow_steps=slow_by_item.get(r.item.id, []),
+                flow_reading=self._flow.reading(r.item),
+            )
+            for r in rows
+        ]
 
         reflection_count = len(all_refs)
         feedback = [
