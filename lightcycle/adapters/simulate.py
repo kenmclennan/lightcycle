@@ -83,7 +83,7 @@ class RecordingGit(GitPort, TeardownLedgerPort):
 
     def sync_to_origin(self, root):
         self._record("sync_to_origin", root)
-        return True
+        return GitOutcome(ok=True)
 
     def clone(self, url, dest):
         self._record("clone", url, dest)

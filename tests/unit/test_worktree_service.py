@@ -561,11 +561,18 @@ class TestEnsureSyncsOrigin(unittest.TestCase):
     def test_ensure_raises_and_never_resolves_base_or_adds_a_worktree_when_sync_fails(self):
         item = self._item_with_repo()
         target = os.path.join(self.projects_root, "saga")
-        git = FakeGit(repos={target}, sync_result=False)
+        git = FakeGit(repos={target}, sync_result=False,
+                      sync_detail="git fetch origin failed: boom")
         svc = WorktreeService(self.store, git, FakeFs(), _Cfg(self.projects_root), flow=NoFlow())
 
-        with self.assertRaises(UseCaseError):
+        with self.assertRaises(UseCaseError) as ctx:
             svc.ensure(self.store.get_node(item))
+
+        self.assertEqual(
+            str(ctx.exception),
+            "cannot set up workspace for %s: failed to sync '%s' with origin: "
+            "git fetch origin failed: boom" % (item, target),
+        )
 
         kinds = [c[0] for c in git.calls]
         self.assertNotIn("worktree_base", kinds)

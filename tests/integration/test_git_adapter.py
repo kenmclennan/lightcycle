@@ -103,9 +103,9 @@ class TestGitAdapterSyncToOrigin(unittest.TestCase):
         _git(publisher, "commit", "-q", "-m", "add spec")
         _git(publisher, "push", "-q", "origin", "main")
 
-        ok = GitAdapter().sync_to_origin(consumer)
+        outcome = GitAdapter().sync_to_origin(consumer)
 
-        self.assertTrue(ok)
+        self.assertTrue(outcome.ok)
         self.assertTrue((Path(consumer) / "NEW.md").exists())
 
     def test_sync_fails_loud_and_leaves_a_diverged_local_commit_untouched(self):
@@ -126,9 +126,12 @@ class TestGitAdapterSyncToOrigin(unittest.TestCase):
         _git(publisher, "commit", "-q", "-m", "add spec")
         _git(publisher, "push", "-q", "origin", "main")
 
-        ok = GitAdapter().sync_to_origin(consumer)
+        outcome = GitAdapter().sync_to_origin(consumer)
 
-        self.assertFalse(ok)
+        self.assertFalse(outcome.ok)
+        self.assertTrue(outcome.detail.startswith("git merge --ff-only @{upstream} failed:"),
+                        outcome.detail)
+        self.assertIn("Not possible to fast-forward", outcome.detail)
         self.assertEqual(_git(consumer, "rev-parse", "HEAD").stdout.strip(), local_sha)
         self.assertTrue((Path(consumer) / "LOCAL.md").exists())
 

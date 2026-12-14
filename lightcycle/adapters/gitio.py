@@ -75,15 +75,6 @@ def worktree_base(root):
     return None
 
 
-def sync_to_origin(root):
-    if not git_ok(root, "fetch", "origin"):
-        return False
-    proc = git(root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
-    if proc.returncode != 0:
-        return True
-    return git_ok(root, "merge", "--ff-only", "@{upstream}")
-
-
 def clone(url, dest):
     os.makedirs(os.path.dirname(dest.rstrip(os.sep)) or ".", exist_ok=True)
     try:
@@ -422,7 +413,19 @@ class GitAdapter(GitPort):
         return worktree_base(root)
 
     def sync_to_origin(self, root):
-        return sync_to_origin(root)
+        fetched = self._fetch_with_retry(root)
+        if not fetched.ok:
+            return fetched
+
+        upstream = git(root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
+        if upstream.returncode != 0:
+            return GitOutcome(ok=True)
+
+        merge = ("merge", "--ff-only", "@{upstream}")
+        merged = git(root, *merge)
+        if merged.returncode == 0:
+            return GitOutcome(ok=True)
+        return GitOutcome(ok=False, detail=self._failure_detail(merge, merged))
 
     def clone(self, url, dest):
         return clone(url, dest)
@@ -431,12 +434,9 @@ class GitAdapter(GitPort):
         return clone_identity(identity, dest)
 
     def sync_to_default_branch(self, root):
-        fetch = ("fetch", "origin")
-        fetched = git(root, *fetch)
-        if fetched.returncode != 0:
-            fetched = git(root, *fetch)
-        if fetched.returncode != 0:
-            return GitOutcome(ok=False, detail=self._failure_detail(fetch, fetched))
+        fetched = self._fetch_with_retry(root)
+        if not fetched.ok:
+            return fetched
 
         base = worktree_base(root)
         if base is None:
@@ -471,6 +471,15 @@ class GitAdapter(GitPort):
         if current and current != branch:
             git(root, "checkout", current)
         return GitOutcome(ok=False, detail=self._failure_detail(merge, merged))
+
+    def _fetch_with_retry(self, root):
+        fetch = ("fetch", "origin")
+        fetched = git(root, *fetch)
+        if fetched.returncode != 0:
+            fetched = git(root, *fetch)
+        if fetched.returncode != 0:
+            return GitOutcome(ok=False, detail=self._failure_detail(fetch, fetched))
+        return GitOutcome(ok=True)
 
     def _failure_detail(self, args, proc):
         output = (
