@@ -53,6 +53,16 @@ class TestExtractingCallsFromProse(unittest.TestCase):
         text = "the merged `.feature` scenarios are frozen"
         self.assertEqual(json_field_reads(text), [])
 
+    def test_a_dot_directory_name_is_not_a_field_read(self):
+        text = "Test `.github` paths, not `.worktrees`, `.git` or `.venv`"
+        self.assertEqual(json_field_reads(text), [])
+
+    def test_a_claim_field_beside_a_dot_directory_is_still_read(self):
+        self.assertEqual(
+            [r["field"] for r in json_field_reads("skip `.github`, take `.artifacts`")],
+            ["artifacts"],
+        )
+
     def test_a_field_read_is_found(self):
         self.assertEqual(
             [r["field"] for r in json_field_reads("take `.parent` as ITEM")], ["parent"]
