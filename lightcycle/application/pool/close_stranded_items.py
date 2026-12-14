@@ -57,8 +57,8 @@ class CloseStrandedItemsUseCase:
             children = self._stranded_children(item)
             if children is None:
                 continue
-            disposition = closing_disposition(
-                self._store, self._flow, item, self._closing_step(children).outcome)
+            last = self._closing_step(children)
+            disposition = closing_disposition(self._store, self._flow, item, last, last.outcome)
             try:
                 self._closer.execute(CloseItemInput(
                     item=item.id, reason=_RECOVERY_REASON, disposition=disposition))
