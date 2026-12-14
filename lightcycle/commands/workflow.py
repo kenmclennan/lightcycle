@@ -173,7 +173,9 @@ def _workflow_check_dir(directory, name, as_json, graph=False):
             print("== %s ==" % n)
         buf = io.StringIO()
         with contextlib.redirect_stdout(sys.stdout if graph and not as_json else buf):
-            wf_rc = _workflow_check(format_pin(DIR_ORIGIN, n, DIR_SHA), as_json, flow)
+            wf_rc = _workflow_check(
+                format_pin(DIR_ORIGIN, n, DIR_SHA), as_json, flow,
+                reported=resp.reference_problems.get(n, []) + resp.lifecycle_problems.get(n, []))
         for message in resp.lifecycle_problems.get(n, []):
             sys.stderr.write("%s: %s\n" % (n, message))
             wf_rc = 1
@@ -214,13 +216,14 @@ def _workflow_check_pinned(selector, as_json, graph=False):
     return rc
 
 
-def _workflow_check(selector, as_json, flow=None):
+def _workflow_check(selector, as_json, flow=None, reported=None):
     flow = flow or _flow()
     try:
         selected = flow.resolve_selection(selector)
         resp = FlowCheckUseCase(flow).execute(FlowCheckInput(workflow=selected))
     except ValueError as e:
-        sys.stderr.write("%s\n" % e)
+        if not any(str(e) in message for message in reported or []):
+            sys.stderr.write("%s\n" % e)
         return 1
     owner, routes, an = resp.owner, resp.routes, resp.analysis
     steps, req, opt, prod = an["steps"], an["req"], an["opt"], an["prod"]
@@ -312,6 +315,8 @@ def _workflow_check(selector, as_json, flow=None):
         )
     for s in unreachable:
         sys.stderr.write("warning: step '%s' is unreachable from any entry\n" % s)
+    if reported is not None:
+        return 0 if ok else 1
     if phase_gaps:
         sys.stderr.write("phase: stages missing a phase: %s\n" % ", ".join(phase_gaps))
     if unknown_phases:
