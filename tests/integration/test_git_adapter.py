@@ -161,9 +161,9 @@ class TestGitAdapterSyncToDefaultBranch(unittest.TestCase):
         _git(publisher, "commit", "-q", "-m", "add spec")
         _git(publisher, "push", "-q", "origin", "main")
 
-        ok = GitAdapter().sync_to_default_branch(consumer)
+        outcome = GitAdapter().sync_to_default_branch(consumer)
 
-        self.assertTrue(ok)
+        self.assertTrue(outcome.ok)
         self.assertEqual(_git(consumer, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip(), "main")
         self.assertTrue((Path(consumer) / "NEW.md").exists())
 
@@ -181,9 +181,12 @@ class TestGitAdapterSyncToDefaultBranch(unittest.TestCase):
         _git(publisher, "commit", "-q", "-m", "edit readme")
         _git(publisher, "push", "-q", "origin", "main")
 
-        ok = GitAdapter().sync_to_default_branch(consumer)
+        outcome = GitAdapter().sync_to_default_branch(consumer)
 
-        self.assertFalse(ok)
+        self.assertFalse(outcome.ok)
+        self.assertTrue(outcome.detail.startswith("git merge --ff-only origin/main failed:"),
+                        outcome.detail)
+        self.assertIn("README", outcome.detail)
         self.assertEqual(_git(consumer, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip(),
                          "some-other-branch")
         self.assertEqual((Path(consumer) / "README").read_text(), "uncommitted local edit")
@@ -204,11 +207,28 @@ class TestGitAdapterSyncToDefaultBranch(unittest.TestCase):
         _git(publisher, "commit", "-q", "-m", "add spec")
         _git(publisher, "push", "-q", "origin", "main")
 
-        ok = GitAdapter().sync_to_default_branch(consumer)
+        outcome = GitAdapter().sync_to_default_branch(consumer)
 
-        self.assertFalse(ok)
+        self.assertFalse(outcome.ok)
+        self.assertTrue(outcome.detail.startswith("git merge --ff-only origin/main failed:"),
+                        outcome.detail)
+        self.assertIn("Not possible to fast-forward", outcome.detail)
         self.assertEqual(_git(consumer, "rev-parse", "HEAD").stdout.strip(), local_sha)
         self.assertTrue((Path(consumer) / "LOCAL.md").exists())
+
+    def test_a_failed_fetch_names_the_command_and_gits_error(self):
+        origin = _bare_origin()
+        publisher = _make_repo()
+        _git(publisher, "remote", "add", "origin", origin)
+        _git(publisher, "push", "-q", "origin", "HEAD:main")
+        consumer = _clone(origin)
+        _git(consumer, "remote", "set-url", "origin", origin + "-missing")
+
+        outcome = GitAdapter().sync_to_default_branch(consumer)
+
+        self.assertFalse(outcome.ok)
+        self.assertTrue(outcome.detail.startswith("git fetch origin failed:"), outcome.detail)
+        self.assertIn("does not appear to be a git repository", outcome.detail)
 
 
 class TestGitAdapterCommitAll(unittest.TestCase):

@@ -32,6 +32,13 @@ class TestRecordingGit(unittest.TestCase):
         self.assertIn(("/repo", "feat/lc-2"), git.created_branches())
         self.assertNotIn(("/repo", "feat/lc-2"), git.torn_down_branches())
 
+    def test_sync_to_default_branch_succeeds(self):
+        git = RecordingGit()
+
+        self.assertEqual(git.sync_to_default_branch("/specs"), GitOutcome(ok=True))
+
+        self.assertIn(("/specs", "sync_to_default_branch", ()), git.calls)
+
     def test_prune_set_upstream_and_init_repo_record_and_succeed(self):
         git = RecordingGit()
 

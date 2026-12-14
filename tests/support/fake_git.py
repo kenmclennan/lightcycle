@@ -9,6 +9,7 @@ class FakeGit(GitPort, TeardownLedgerPort):
                  dirty=(), events=None, branches=(), base=None, raises=(),
                  remote_unreadable=(), sync_result=True, clone_result=True,
                  sync_default_result=True, worktree_add_fails=False,
+                 sync_default_detail="boom",
                  torn_down_branches=(), init_ok=True, commit_ok=True,
                  missing_identity=(), ref=None, ref_files=None, fetch_ok=True,
                  fetch_detail="boom", added=None, changed=None, ref_shas=None,
@@ -32,6 +33,7 @@ class FakeGit(GitPort, TeardownLedgerPort):
         self._sync_result = sync_result
         self._clone_result = clone_result
         self._sync_default_result = sync_default_result
+        self._sync_default_detail = sync_default_detail
         self._worktree_add_fails = worktree_add_fails
         self._torn_down_branches = tuple(torn_down_branches)
         self._ref_shas = dict(ref_shas or {})
@@ -126,7 +128,8 @@ class FakeGit(GitPort, TeardownLedgerPort):
 
     def sync_to_default_branch(self, root):
         self.calls.append(("sync_to_default_branch", root))
-        return self._sync_default_result
+        ok = self._sync_default_result
+        return GitOutcome(ok=ok, detail="" if ok else self._sync_default_detail)
 
     def remove_worktree(self, root, path):
         self.calls.append(("remove_worktree", root, path))

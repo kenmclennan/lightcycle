@@ -216,11 +216,11 @@ class WorktreeService:
                     "cannot read spec: failed to clone specs repo '%s' into '%s'"
                     % (project.remote, root)
                 )
-        if not self._git.sync_to_default_branch(root):
+        synced = self._git.sync_to_default_branch(root)
+        if not synced.ok:
             raise UseCaseError(
-                "cannot read spec: failed to sync specs checkout '%s' to the origin default branch "
-                "(fetch failed, no default branch found, or the local checkout is dirty/diverged)"
-                % root
+                "cannot read spec: failed to sync specs checkout '%s' to the origin default branch: "
+                "%s" % (root, synced.detail)
             )
 
     def _releasable_runs(self, item):
