@@ -76,6 +76,10 @@ class TestCheckRefusals(unittest.TestCase):
     def test_an_unknown_flag_is_refused(self):
         self.assertIn("does not accept --branch", self._check("`lc set X --branch b`")[0])
 
+    def test_a_step_reading_the_claim_rebase_retried_list_passes(self):
+        texts = {"s.md": "read `.rebase_retried` from the claim"}
+        self.assertEqual(check_prompt_commands(texts, *engine_sources()), {})
+
     def test_an_unknown_verb_is_refused(self):
         self.assertIn("is not a command", self._check("`lc frobnicate X`")[0])
 
