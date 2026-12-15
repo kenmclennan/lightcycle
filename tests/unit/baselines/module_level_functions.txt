@@ -81,7 +81,7 @@ lightcycle/application/services/guidance_library.py: 1
 lightcycle/application/setup/project_registry.py: 2
 lightcycle/application/setup/project_relocate.py: 1
 lightcycle/application/setup/upgrade.py: 10
-lightcycle/application/work/automation.py: 2
+lightcycle/application/work/automation.py: 1
 lightcycle/application/work/behind_reason.py: 1
 lightcycle/application/work/callout_hold.py: 2
 lightcycle/application/work/closed_count.py: 1

@@ -17,8 +17,6 @@ from lightcycle.application.work import (
 )
 from lightcycle.application.work.automation import (
     AUTOMATION_LABELS,
-    AutomationInput,
-    AutomationUseCase,
     automation_item_ids,
 )
 from lightcycle.application.work.closed_count import closed_count
@@ -147,37 +145,3 @@ class TestDoneCategories(unittest.TestCase):
         self.assertEqual(
             [(d.day.day, d.count) for d in uc.day_counts(category=CATEGORY_AUTOMATION)], [(2, 1), (1, 1)]
         )
-
-
-class TestAutomationUseCase(unittest.TestCase):
-    def test_total_counts_and_sums_spend_across_automation_items(self):
-        s = FakeStore()
-        _closed(s, "AUD-1", label=RETRO_ORIGIN_LABEL, step="audit", cost=1.0)
-        _closed(s, "SUM-1", label=SUMMARY_ORIGIN_LABEL, step="daily-summary", cost=0.5)
-        _closed(s, "LC-1", cost=9.0)
-
-        total = AutomationUseCase(s).execute(AutomationInput())
-
-        self.assertEqual(total.count, 2)
-        self.assertEqual(total.spend.cost_usd.micros, 1_500_000)
-
-    def test_day_filters_by_closed_date(self):
-        s = FakeStore()
-        _closed(s, "AUD-1", label=RETRO_ORIGIN_LABEL, step="audit")
-        _closed(s, "AUD-2", label=RETRO_ORIGIN_LABEL, step="audit", closed_at="2026-01-02T10:00:00+00:00")
-
-        self.assertEqual(AutomationUseCase(s).execute(AutomationInput(day=DAY)).count, 1)
-
-    def test_an_in_flight_automation_item_is_excluded(self):
-        s = FakeStore()
-        item = s.create_item("running", "d", id="AUD-1")
-        s.create_step(stage="audit", role="agent", item=item)
-        s.label_add(item, RETRO_ORIGIN_LABEL)
-
-        self.assertEqual(AutomationUseCase(s).execute(AutomationInput()).count, 0)
-
-    def test_an_abandoned_automation_item_is_counted(self):
-        s = FakeStore()
-        _closed(s, "AUD-1", label=RETRO_ORIGIN_LABEL, step="audit", disposition="abandoned")
-
-        self.assertEqual(AutomationUseCase(s).execute(AutomationInput()).count, 1)
