@@ -14,6 +14,7 @@ from lightcycle.application.pool.pr_lookups import (
     skip_unpinned,
 )
 from lightcycle.application.work.gate_hold import GateHold
+from lightcycle.application.work.overtaken_comments import EXPIRED_HOLDS_ARTIFACT
 from lightcycle.application.work.close_item import (
     RELEASE_PENDING_LABEL, CloseItemInput, CloseItemUseCase, TeardownRefused,
 )
@@ -79,6 +80,7 @@ class ResolveMergedPrsUseCase:
         )
 
     def _expire_holds(self, run):
+        expired = []
         for held in self._store.open_holds(run.id):
             if held.step_id is None or self._store.find_node(held.step_id) is None:
                 continue
@@ -87,6 +89,11 @@ class ResolveMergedPrsUseCase:
                     step=held.step_id, outcome="reject",
                     note="the PR closed before a decision was made",
                 )
+            )
+            expired.append("%s %s %s" % (run.pr, held.key, held.author))
+        if expired:
+            self._store.add_artifact(
+                run.item, EXPIRED_HOLDS_ARTIFACT, "\n".join(expired), internal=True
             )
 
     def _release_refused(self, run, step):
