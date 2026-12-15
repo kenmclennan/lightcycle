@@ -5,9 +5,6 @@ from lightcycle.application.work.authorize_attach import (
 )
 from lightcycle.application.work.automation import (
     AUTOMATION_LABELS,
-    AutomationInput,
-    AutomationTotal,
-    AutomationUseCase,
     automation_item_ids,
 )
 from lightcycle.application.work.backlog import BacklogInput, BacklogUseCase
@@ -55,9 +52,6 @@ __all__ = [
     "CATEGORY_NO_AUTOMATION",
     "AuthorizeAttachInput",
     "AuthorizeAttachUseCase",
-    "AutomationInput",
-    "AutomationTotal",
-    "AutomationUseCase",
     "automation_item_ids",
     "ActiveStepsUseCase",
     "BacklogInput",
