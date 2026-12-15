@@ -298,6 +298,6 @@ def worker_refusal_message(verb):
         return "lc: workers may not attach an artifact of type %s - attach is otherwise permitted on the worker's own item\n" % (
             ", ".join(worker_permissions.ATTACH_FORBIDDEN_TYPES),
         )
-    return "lc: workers may not run '%s' - permitted: %s, set --state waiting, workflow check --dir, workflow list, config\n" % (
+    return "lc: workers may not run '%s' - permitted: %s, set --state waiting, workflow check --dir, workflow list, project list, config\n" % (
         verb, ", ".join(worker_permissions.WORKER_VERBS),
     )

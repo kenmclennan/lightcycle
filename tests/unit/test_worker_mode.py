@@ -30,6 +30,13 @@ class TestWorkerPermitted(unittest.TestCase):
                   "workflow", "backfill-usage"):
             self.assertFalse(worker_permitted(v, {}), v)
 
+    def test_project_list_permitted(self):
+        self.assertTrue(worker_permitted("project", cli._workflow_flags(["list"], "project")))
+
+    def test_project_mutations_and_bare_project_refused(self):
+        for args in (["add", "a/b"], ["set", "a/b"], ["mv", "a/b", "d"], ["rm", "a/b"], ["scan"], []):
+            self.assertFalse(worker_permitted("project", cli._workflow_flags(args, "project")), args)
+
     def test_set_state_waiting_allowed(self):
         self.assertTrue(worker_permitted(
             "set", cli._set_flags(["ITEM.1", "--state", "waiting", "--needs", "human", "--branch", "b"])
