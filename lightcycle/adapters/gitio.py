@@ -9,6 +9,11 @@ from lightcycle.ports.git import GitOutcome, GitPort, GitReadError, WorktreeEntr
 _GIT_TIMEOUT_SECONDS = 30
 
 
+_NO_UPSTREAM = "no upstream configured"
+_NO_BRANCH = "HEAD does not point to a branch"
+_PRUNED_UPSTREAM = "ambiguous argument '@{upstream}': unknown revision or path"
+
+
 def git(root, *args):
     cmd = ["git", "-C", root, *args]
     try:
@@ -417,9 +422,12 @@ class GitAdapter(GitPort):
         if not fetched.ok:
             return fetched
 
-        upstream = git(root, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
+        lookup = ("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}")
+        upstream = git(root, *lookup)
         if upstream.returncode != 0:
-            return GitOutcome(ok=True)
+            if any(m in upstream.stderr for m in (_NO_UPSTREAM, _NO_BRANCH, _PRUNED_UPSTREAM)):
+                return GitOutcome(ok=True)
+            return GitOutcome(ok=False, detail=self._failure_detail(lookup, upstream))
 
         merge = ("merge", "--ff-only", "@{upstream}")
         merged = git(root, *merge)

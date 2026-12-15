@@ -341,9 +341,37 @@ class TestSyncToOrigin(unittest.TestCase):
         self.assertEqual(ran, ["fetch origin", "fetch origin"])
 
     def test_a_branch_with_no_upstream_succeeds_without_merging(self):
-        outcome, ran = self._sync({self.UPSTREAM: [_proc(128, stderr="fatal: no upstream")]})
+        outcome, ran = self._sync({self.UPSTREAM: [_proc(
+            128, stderr="fatal: no upstream configured for branch 'x'")]})
 
         self.assertEqual(outcome, GitOutcome(ok=True))
+        self.assertFalse([c for c in ran if c.startswith("merge")])
+
+    def test_a_detached_head_succeeds_without_merging(self):
+        outcome, ran = self._sync({self.UPSTREAM: [_proc(128, stderr="fatal: HEAD does not point to a branch")]})
+
+        self.assertEqual(outcome, GitOutcome(ok=True))
+        self.assertFalse([c for c in ran if c.startswith("merge")])
+
+    def test_a_pruned_upstream_succeeds_without_merging(self):
+        outcome, ran = self._sync({self.UPSTREAM: [_proc(
+            128,
+            stderr="fatal: ambiguous argument '@{upstream}': unknown revision or path not in the working tree.",
+        )]})
+
+        self.assertEqual(outcome, GitOutcome(ok=True))
+        self.assertFalse([c for c in ran if c.startswith("merge")])
+
+    def test_a_timed_out_upstream_lookup_fails_the_sync_and_does_not_merge(self):
+        timeout = subprocess.TimeoutExpired(cmd=["git"], timeout=gitio._GIT_TIMEOUT_SECONDS)
+
+        outcome, ran = self._sync({self.UPSTREAM: [timeout]})
+
+        self.assertFalse(outcome.ok)
+        self.assertEqual(
+            outcome.detail,
+            "git %s failed: git timed out after %ds" % (self.UPSTREAM, gitio._GIT_TIMEOUT_SECONDS),
+        )
         self.assertFalse([c for c in ran if c.startswith("merge")])
 
     def test_a_failed_merge_is_not_retried_and_names_the_command_and_error(self):
