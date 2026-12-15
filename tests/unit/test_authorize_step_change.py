@@ -3,6 +3,8 @@ from unittest import mock
 
 from lightcycle import cli
 from lightcycle.application.flow.refused_route import RefusedRoute
+from lightcycle.application.work.authorize_step_change import (
+    AuthorizeStepChangeInput, AuthorizeStepChangeUseCase)
 from lightcycle.commands import flow as flow_cmds
 from lightcycle.domain.work import State
 from lightcycle.ports.workers import RegistryUnreadable
@@ -15,6 +17,8 @@ CLOSE_ITEM = "a worker may close only steps on its own item; '%s' is an item\n"
 PARK_FOREIGN = "a worker may park only steps on its own item; '%s' is not on it\n"
 CLOSE_NO_STEP = "cannot tell which step this worker is running, so nothing was closed\n"
 PARK_NO_STEP = "cannot tell which step this worker is running, so nothing was parked\n"
+NEITHER = ("a worker may %s only the step it is running and the gate that step watches; "
+           "'%s' is neither\n")
 PARK = ("--state", "waiting", "--needs", "a decision", "--reason", "it stopped")
 
 
@@ -73,13 +77,61 @@ class TestWorkerStepChange(unittest.TestCase):
 
         self.assertEqual(self._states(self.gate, self.fb), [State.DONE, State.DONE])
 
-    def test_a_worker_parks_a_step_on_its_own_item(self):
-        self.assertNotEqual(self._states(self.sibling), [State.WAITING])
+    def test_a_worker_parks_the_step_it_is_running(self):
+        self.assertNotEqual(self._states(self.fb), [State.WAITING])
 
-        rc, _out, err = _call(cli.cmd_set, self.sibling, *PARK)
+        rc, _out, err = _call(cli.cmd_set, self.fb, *PARK)
 
         self.assertEqual(rc, 0, err)
-        self.assertEqual(self._states(self.sibling), [State.WAITING])
+        self.assertEqual(self._states(self.fb), [State.WAITING])
+
+    def test_a_worker_may_not_close_another_step_of_its_own_item(self):
+        before = self._states(self.sibling)
+        self.assertNotIn(State.DONE, before)
+
+        self._refused(NEITHER % ("close", self.sibling), cli.cmd_done, self.sibling, "done")
+
+        self.assertEqual(self._states(self.sibling), before)
+
+    def test_a_worker_may_not_park_another_step_of_its_own_item(self):
+        before = (self._states(self.sibling), self._park_of(self.sibling))
+        self.assertNotEqual(before[0], [State.WAITING])
+
+        self._refused(NEITHER % ("park", self.sibling), cli.cmd_set, self.sibling, *PARK)
+
+        self.assertEqual((self._states(self.sibling), self._park_of(self.sibling)), before)
+
+    def test_a_worker_may_not_close_a_human_gate_it_does_not_watch(self):
+        second = self.store.create_step(stage="await-merge", role="human", item=self.item)
+        self.store.update_state(second, State.WAITING)
+        before = self._states(second)
+        self.assertEqual(before, [State.WAITING])
+
+        self._refused(NEITHER % ("close", second), cli.cmd_done, second, "merged")
+
+        self.assertEqual(self._states(second), before)
+
+    def test_a_worker_with_no_watched_step_may_close_only_itself(self):
+        held = self._step(self.item)
+        self.store.update_state(held, State.RUNNING)
+        self.store.assign(held, "sp-1")
+        self.container.workers.step = held
+        self.assertIsNone(self.store.get_node(held).watched_step)
+        self.assertEqual(self._states(self.gate), [State.WAITING])
+
+        rc, _out, err = _call(cli.cmd_done, held, "done")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self._states(held), [State.DONE])
+        self._refused(NEITHER % ("close", self.gate), cli.cmd_done, self.gate, "changes",
+                      "--note", "x")
+
+        self.assertEqual(self._states(self.gate), [State.WAITING])
+
+    def test_the_watched_gate_is_authorized_for_close_and_park(self):
+        use_case = AuthorizeStepChangeUseCase(self.store, self.container.workers)
+
+        for verb, done in (("close", "closed"), ("park", "parked")):
+            use_case.execute(AuthorizeStepChangeInput(self.gate, verb, done, "sp-1"))
 
     def test_a_worker_may_not_close_another_items_step(self):
         self.container.workers.step = self.other_step
