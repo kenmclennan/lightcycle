@@ -137,6 +137,10 @@ class StorePort(ABC):
         pass
 
     @abstractmethod
+    def closed_items_signature(self):
+        pass
+
+    @abstractmethod
     def snapshot_nodes(self):
         pass
 

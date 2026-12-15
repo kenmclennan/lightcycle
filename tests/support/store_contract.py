@@ -1574,6 +1574,20 @@ class StoreContractBase:
         self.assertEqual(items[0].outcome, "done")
         self.assertEqual(len(items[0].artifacts), 1)
 
+    def test_closed_items_signature_counts_closed_items_and_reports_the_newest_close(self):
+        s = self.make_store()
+        self.assertEqual(s.closed_items_signature(), (0, None))
+        first = s.create_item("item: first", "a description", shortcode="GRID")
+        second = s.create_item("item: second", "a description", shortcode="GRID")
+        s.create_item("item: open", "a description", shortcode="GRID")
+        s.complete_node(first, "done")
+        s.complete_node(second, "done")
+        count, newest = s.closed_items_signature()
+        self.assertEqual(count, 2)
+        self.assertEqual(newest, max(i.closed_at for i in s.closed_items()))
+        s.reopen(second)
+        self.assertEqual(s.closed_items_signature()[0], 1)
+
     def test_all_tasks_excludes_closed(self):
         s = self.make_store()
         open_tid = self._step(s, "open step")

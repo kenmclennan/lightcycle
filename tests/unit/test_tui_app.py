@@ -2643,6 +2643,226 @@ class TestDoneTabSwitch(unittest.TestCase):
         self.assertIn("tab-active", session.app.query_one("#tab-current-work").classes)
 
 
+_DONE_STORE_READS = (
+    "all_items_including_done", "closed_items", "labels_of_many", "children_of_many",
+    "closed_items_signature",
+)
+
+
+def _record_store_reads(store):
+    reads = []
+    for name in _DONE_STORE_READS:
+        original = getattr(store, name)
+
+        def wrapped(*args, _original=original, _name=name, **kwargs):
+            reads.append((_name, threading.get_ident()))
+            return _original(*args, **kwargs)
+
+        setattr(store, name, wrapped)
+    return reads
+
+
+def _closed_store_of(count):
+    store = FakeStore()
+    ids = []
+    for i in range(count):
+        item = store.create_item("done item %d" % i, "a description")
+        store.complete_node(item, "merged")
+        ids.append(item)
+    return store, ids
+
+
+class TestDoneBackgroundLoad(unittest.TestCase):
+    def _launch(self, store, done_compute=None):
+        session = launch(make_test_container(store=store), done_compute=done_compute)
+        self.addCleanup(session.close)
+        return session
+
+    def _blocking_compute(self, store, calls=None):
+        from lightcycle.adapters.tui.done_list import DoneLoad
+
+        release = threading.Event()
+        self.addCleanup(release.set)
+        real = DoneLoad(store).execute
+
+        def compute(request):
+            if calls is not None:
+                calls.append(request)
+            release.wait(30)
+            return real(request)
+
+        return release, compute
+
+    def _counting_compute(self, store, calls):
+        from lightcycle.adapters.tui.done_list import DoneLoad
+
+        real = DoneLoad(store).execute
+
+        def compute(request):
+            calls.append(request)
+            return real(request)
+
+        return compute
+
+    def test_the_done_tab_is_active_while_the_load_is_still_running(self):
+        store, ids = _closed_store_of(2)
+        release, compute = self._blocking_compute(store)
+        session = self._launch(store, done_compute=compute)
+
+        session.press_nowait("]")
+        session.press_nowait("]")
+        session._run(session.pilot.pause())
+
+        self.assertIn("tab-active", session.app.query_one("#tab-done").classes)
+        self.assertTrue(session.app.query_one(DoneView).display)
+        self.assertTrue(session.app.query_one("#done-loading").display)
+        release.set()
+        session.pause()
+        self.assertEqual(session.app.query_one(DoneTable).row_count, 2)
+        self.assertFalse(session.app.query_one("#done-loading").display)
+
+    def test_entering_done_makes_no_store_read_on_the_ui_thread(self):
+        store, _ids = _closed_store_of(2)
+        reads = _record_store_reads(store)
+        session = self._launch(store)
+
+        session.press("]")
+        session.press("]")
+
+        self.assertTrue(reads)
+        self.assertNotIn(threading.get_ident(), [thread for _name, thread in reads])
+
+    def test_a_poll_with_no_new_closed_item_starts_no_load(self):
+        store, _ids = _closed_store_of(2)
+        calls = []
+        session = self._launch(store, done_compute=self._counting_compute(store, calls))
+        session.press("]")
+        session.press("]")
+        before = len(calls)
+
+        session.poll_tick()
+
+        self.assertEqual(len(calls), before)
+        self.assertEqual(session.app.query_one(DoneTable).row_count, 2)
+
+    def test_a_poll_after_an_item_closes_reloads_done(self):
+        store, _ids = _closed_store_of(2)
+        calls = []
+        session = self._launch(store, done_compute=self._counting_compute(store, calls))
+        session.press("]")
+        session.press("]")
+        before = len(calls)
+        extra = store.create_item("a late close", "a description")
+        store.complete_node(extra, "merged")
+
+        session.poll_tick()
+
+        self.assertEqual(len(calls), before + 1)
+        self.assertIn(extra, session.app.query_one(DoneTable).rows)
+
+    def test_a_load_finishing_after_leaving_done_is_discarded(self):
+        store, _ids = _closed_store_of(2)
+        calls = []
+        release, compute = self._blocking_compute(store, calls)
+        session = self._launch(store, done_compute=compute)
+        session.press_nowait("]")
+        session.press_nowait("]")
+        session.press_nowait("]")
+
+        release.set()
+        session.pause()
+
+        self.assertEqual(session.app.query_one(DoneTable).row_count, 0)
+        self.assertIsNone(session.app._done_loaded_key)
+        session.press("]")
+        session.press("]")
+        session.press("]")
+        self.assertEqual(session.app._view, "done")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(session.app.query_one(DoneTable).row_count, 2)
+
+    def test_a_result_for_changed_filters_is_discarded_and_one_reload_follows(self):
+        store = FakeStore()
+        alpha = store.create_item("alpha item", "a description")
+        store.complete_node(alpha, "merged")
+        beta = store.create_item("beta item", "a description")
+        store.complete_node(beta, "merged")
+        calls = []
+        release, compute = self._blocking_compute(store, calls)
+        session = self._launch(store, done_compute=compute)
+        session.press_nowait("]")
+        session.press_nowait("]")
+        session._run(session.pilot.pause())
+        session.app._done_text_filter = "alp"
+        session.run(session.app._on_done_filter_settled)
+        session.app._done_text_filter = "beta"
+        session.run(session.app._on_done_filter_settled)
+
+        release.set()
+        session.pause()
+
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[-1].text, "beta")
+        self.assertEqual(list(session.app.query_one(DoneTable).rows), [beta])
+
+    def test_a_failed_first_load_shows_unavailable_and_the_next_poll_retries(self):
+        from lightcycle.adapters.tui.done_list import DoneLoad
+
+        store, ids = _closed_store_of(1)
+        real = DoneLoad(store).execute
+        attempts = []
+
+        def compute(request):
+            attempts.append(request)
+            if len(attempts) == 1:
+                raise RuntimeError("boom")
+            return real(request)
+
+        session = self._launch(store, done_compute=compute)
+        session.press("]")
+        session.press("]")
+
+        loading = session.app.query_one("#done-loading", Static)
+        self.assertTrue(loading.display)
+        self.assertIn("Done items unavailable", _rendered_text(loading))
+
+        session.poll_tick()
+
+        self.assertEqual(list(session.app.query_one(DoneTable).rows), ids)
+
+    def test_the_project_picker_counts_come_from_the_last_load_without_a_store_read(self):
+        store, _ids = _closed_store_of(2)
+        reads = _record_store_reads(store)
+        session = self._launch(store)
+        session.press("]")
+        session.press("]")
+        reads.clear()
+
+        session.press("f")
+
+        self.assertEqual(reads, [])
+        labels = [label for label, _count in _picker_rows(session)]
+        self.assertIn("All", labels)
+        counts = session.app._done_counts
+        self.assertEqual(
+            dict(_picker_rows(session))["All (no automation)"], str(counts.no_automation_count))
+
+    def test_the_day_picker_does_not_open_before_the_first_load(self):
+        store, _ids = _closed_store_of(1)
+        release, compute = self._blocking_compute(store)
+        session = self._launch(store, done_compute=compute)
+        session.press_nowait("]")
+        session.press_nowait("]")
+        session._run(session.pilot.pause())
+
+        session.press_nowait("d")
+        session._run(session.pilot.pause())
+
+        self.assertFalse(isinstance(session.app.screen, DayFilterPicker))
+        release.set()
+        session.pause()
+
+
 class TestDoneRows(unittest.TestCase):
     def _launch(self, store):
         session = _launch_done(store)

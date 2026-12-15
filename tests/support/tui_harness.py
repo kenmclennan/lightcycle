@@ -48,6 +48,7 @@ from lightcycle.ports.workflow_source import WorkflowSourcePort
 from lightcycle.adapters.tui.app import LightcycleApp
 from lightcycle.adapters.tui.design_system import ACTIVE_GLYPH_REST_INDEX
 from lightcycle.adapters.tui.hub import NodeHubScreen
+from lightcycle.adapters.tui.done_list import DoneLoad
 from tests.support.fake_drain import FakeDrain
 from tests.support.fake_fs import FakeFs
 from tests.support.fake_gh_shim import FakeGhShim
@@ -416,10 +417,11 @@ NodeHubScreen.set_interval = _start_background_timers_paused(NodeHubScreen.set_i
 
 class TuiSession:
     def __init__(self, container, now=None, upgrade_check=None, size=None, settle=True,
-                 doctor_check=None, report_compute=None):
+                 doctor_check=None, report_compute=None, done_compute=None):
         self.app = LightcycleApp(container, now=now, upgrade_check=upgrade_check or _no_upgrade_available,
                                doctor_check=doctor_check or _healthy_doctor,
-                               report_compute=report_compute or _report_over(container.store))
+                               report_compute=report_compute or _report_over(container.store),
+                               done_compute=done_compute or DoneLoad(container.store).execute)
         self.store = container.store
         self._loop = asyncio.new_event_loop()
         self._ctx = contextvars.copy_context()
@@ -441,6 +443,9 @@ class TuiSession:
     def press(self, key):
         self._run(self.pilot.press(key))
         self.pause()
+
+    def press_nowait(self, key):
+        self._run(self.pilot.press(key))
 
     def _glyph_timer_owners(self):
         targets = [self.app, *self.app.screen_stack]
@@ -505,10 +510,10 @@ def _report_over(store):
 
 
 def launch(container, now=None, upgrade_check=None, size=None, settle=True, doctor_check=None,
-           report_compute=None):
+           report_compute=None, done_compute=None):
     return TuiSession(
         container, now=now, upgrade_check=upgrade_check, size=size, settle=settle,
-        doctor_check=doctor_check, report_compute=report_compute)
+        doctor_check=doctor_check, report_compute=report_compute, done_compute=done_compute)
 
 
 def row_key(session, node_id):

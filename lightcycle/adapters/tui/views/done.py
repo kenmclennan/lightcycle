@@ -136,6 +136,7 @@ class DoneView(Vertical):
             DoneFilterInput(id="done-filter-text", classes="search-input"),
             id="done-filter-block",
         )
+        yield Static("Loading done items...", id="done-loading")
         yield DoneTable(id="done-table")
         yield Static(id="done-floor")
         yield Static(id="done-empty-overall")
@@ -147,9 +148,20 @@ class DoneView(Vertical):
         table.cursor_type = "row"
         table.show_header = False
 
+    def show_loading(self, message="Loading done items...") -> None:
+        loading = self.query_one("#done-loading", Static)
+        loading.update(Text(message, style=COLOURS["dim"]))
+        loading.display = True
+        self.query_one(DoneTable).display = False
+        self.query_one("#done-floor", Static).display = False
+        self.query_one("#done-empty-overall", Static).display = False
+        self.query_one("#done-empty-filtered-message", Static).display = False
+        self.query_one("#done-empty-filtered-hint", Static).display = False
+
     def apply_rows(
         self, rows, total, project_filter, text_filter, day_filter, category=CATEGORY_NO_AUTOMATION, today=None,
     ) -> None:
+        self.query_one("#done-loading", Static).display = False
         shape = (tuple(r.id for r in rows), total, project_filter, category, text_filter, day_filter)
         self._today = today
         self._render_filter_bar(project_filter, day_filter, len(rows), category)

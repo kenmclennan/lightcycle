@@ -235,6 +235,12 @@ class ItemsAggregate:
     def closed_items(self):
         return self._select_items("state = 'done'")
 
+    def closed_items_signature(self):
+        count, newest = self._conn.execute(
+            "SELECT COUNT(*), MAX(closed_at) FROM items WHERE state = 'done'"
+        ).fetchone()
+        return (count, newest)
+
     def snapshot_nodes(self):
         result = []
         for row in self._conn.execute(

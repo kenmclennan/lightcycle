@@ -290,3 +290,18 @@ class TestReportStore(unittest.TestCase):
 
         self.assertIs(first, second)
         self.assertIsNot(first, third)
+
+    def test_done_for_current_thread_returns_the_same_runner_until_closed(self):
+        from lightcycle.config import Config
+
+        container = Container(store=object(), config=Config(environ={}))
+
+        first = container.done_for_current_thread()
+        second = container.done_for_current_thread()
+        container.close_done_store()
+        third = container.done_for_current_thread()
+        container.close_done_store()
+
+        self.assertIs(first, second)
+        self.assertIsNot(first, third)
+        self.assertIsNot(first, container.report_for_current_thread())

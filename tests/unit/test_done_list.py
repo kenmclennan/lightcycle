@@ -165,3 +165,67 @@ class TestBuildDoneRowsBulkReads(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDoneLoad(unittest.TestCase):
+    def _store(self):
+        store = FakeStore()
+        store.add_project("alpha")
+        store.add_project("beta")
+        first = store.create_item("first", "a description", project="alpha")
+        store.complete_node(first, "merged")
+        second = store.create_item("second", "a description", project="beta")
+        store.complete_node(second, "merged")
+        store.create_item("open", "a description", project="alpha")
+        return store
+
+    def _request(self, cache=None):
+        from lightcycle.adapters.tui.done_list import DoneLoadRequest
+        from lightcycle.application.work.done import CATEGORY_NO_AUTOMATION
+
+        return DoneLoadRequest(None, None, None, CATEGORY_NO_AUTOMATION, _NOW, cache if cache is not None else {})
+
+    def test_execute_returns_rows_counts_and_day_counts_and_reads_the_signature_first(self):
+        from lightcycle.adapters.tui.done_list import DoneLoad
+
+        store = self._store()
+        order = []
+        for name in ("closed_items_signature", "all_items_including_done"):
+            original = getattr(store, name)
+
+            def wrapped(*args, _original=original, _name=name, **kwargs):
+                order.append(_name)
+                return _original(*args, **kwargs)
+
+            setattr(store, name, wrapped)
+        request = self._request()
+
+        result = DoneLoad(store).execute(request)
+
+        self.assertEqual(order[0], "closed_items_signature")
+        self.assertEqual(result.signature, store.closed_items_signature())
+        self.assertEqual(result.request_key, request.key)
+        self.assertEqual(sorted(r.title for r in result.rows), ["first", "second"])
+        self.assertEqual(result.total, 2)
+        self.assertEqual(result.filtered_count, 2)
+        self.assertEqual(result.counts.no_automation_count, 2)
+        self.assertEqual(sum(dc.count for dc in result.day_counts), 2)
+
+    def test_two_loads_with_one_cache_build_the_stale_rows_once(self):
+        from lightcycle.adapters.tui.done_list import DoneLoad
+
+        store = self._store()
+        cache = {}
+        DoneLoad(store).execute(self._request(cache))
+        calls = {"children": 0}
+        original = store.children_of_many
+
+        def counted(ids):
+            calls["children"] += 1
+            return original(ids)
+
+        store.children_of_many = counted
+
+        DoneLoad(store).execute(self._request(cache))
+
+        self.assertEqual(calls["children"], 0)

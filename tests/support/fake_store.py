@@ -472,6 +472,12 @@ class FakeStore(StorePort):
         return [self._to_item(b) for b in self._records.values()
                 if b.get("type") == "item" and b.get("state") == "done"]
 
+    def closed_items_signature(self):
+        closed = [b for b in self._records.values()
+                  if b.get("type") == "item" and b.get("state") == "done"]
+        stamps = [b.get("closed_at") for b in closed if b.get("closed_at")]
+        return (len(closed), max(stamps) if stamps else None)
+
     def snapshot_nodes(self):
         result = []
         for tid, b in self._records.items():
