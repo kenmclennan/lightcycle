@@ -297,6 +297,14 @@ class TestPinnedCheckNamesEveryProblem(unittest.TestCase):
             "workflows/spec-driven.md line 2: unknown front-matter key 'schedul'",
             "unknown_front_matter_keys")
 
+    def test_a_colonless_scalar_key_is_named_with_file_line_and_fix(self):
+        self._edit("workflows/spec-driven.md", "\nhooks:\n", "\nrequires repo\n\nhooks:\n")
+        line = _line_of(self.root, "requires repo")
+        self._assert_named(
+            "workflows/spec-driven.md line %d: 'requires repo' has no colon "
+            "(did you mean `requires: repo`?)" % line,
+            "colonless_keys")
+
     def test_an_unknown_hook_is_named_with_file_and_line(self):
         self._add_hook("on_pr_mrege  code-await-merge  merged")
         line = _line_of(self.root, "on_pr_mrege")
