@@ -39,20 +39,24 @@ class OvertakenComments:
             if step.state == State.DONE:
                 continue
             values = {a.type: a.value for a in self._store.item_artifacts(step.id)}
-            keys = values.get("admitted-comments", "").split()
-            if keys:
-                held.append((step.id, values.get("feedback-pr"), keys))
+            admitted = values.get("admitted-comments", "").split()
+            waiting = [
+                key for key in dict.fromkeys(values.get("waiting-comments", "").split())
+                if key not in admitted
+            ]
+            if admitted or waiting:
+                held.append((step.id, values.get("feedback-pr"), admitted, waiting))
         return held
 
     def _prs(self, item_id, held):
         prs = []
-        for _, pr, _ in held:
+        for _, pr, _, _ in held:
             found = [pr] if pr else [run.pr for run in self._store.runs_of(item_id) if run.pr]
             prs += [p for p in found if p not in prs]
         return prs
 
     def _describe(self, item, prs, held):
-        keys = [key for _, _, step_keys in held for key in step_keys]
+        keys = [key for _, _, admitted, waiting in held for key in admitted + waiting]
         lines = [
             "Comments: %s (%s)" % (" ".join(keys), item.id),
             "Item: %s - %s" % (item.id, item.title),
@@ -64,11 +68,9 @@ class OvertakenComments:
             "been acted on." % item.id,
             "",
         ]
-        lines += [
-            self._comment_line(step_id, pr, key)
-            for step_id, pr, step_keys in held
-            for key in step_keys
-        ]
+        for step_id, pr, admitted, waiting in held:
+            lines += [self._comment_line(step_id, pr, key) for key in admitted]
+            lines += [self._comment_line(step_id, pr, key, True) for key in waiting]
         lines += [
             "",
             "Read each comment. For a change still wanted, file an item with --caused-by %s. "
@@ -76,7 +78,8 @@ class OvertakenComments:
         ]
         return "\n".join(lines)
 
-    def _comment_line(self, step_id, pr, key):
+    def _comment_line(self, step_id, pr, key, waiting=False):
         kind, _, comment_id = key.partition(":")
         link = " %s#%s%s" % (pr, _ANCHORS[kind], comment_id) if pr else ""
-        return "- %s%s (step %s)" % (key, link, step_id)
+        suffix = ", arrived while it was open" if waiting else ""
+        return "- %s%s (step %s%s)" % (key, link, step_id, suffix)

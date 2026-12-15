@@ -237,6 +237,73 @@ class TestSilentSkipsRecordACondition(unittest.TestCase):
         self.assertEqual(rig.conditions(step), lines)
 
 
+class TestWaitingCommentsAreRecorded(unittest.TestCase):
+    def _waiting(self, rig, step_id):
+        return [a.value for a in rig.store.item_artifacts(step_id)
+                if a.type == "waiting-comments"]
+
+    def _open_with_one_waiting(self):
+        rig = _Rig([_FIRST], comments=[_mention(1500.0)])
+        rig.poll_once(_FIRST)
+        item, step = rig.gate(_FIRST)
+        rig.dispatch.execute()
+        (opened,) = rig.feedback_steps(item)
+        rig.github._timed_comments.append(_mention(1600.0))
+        rig.github._updated_ats[_FIRST] = 2.0
+        rig.poll_once(_FIRST)
+        rig.dispatch.execute()
+        return rig, item, opened
+
+    def test_a_comment_under_an_open_feedback_step_is_recorded(self):
+        rig, item, opened = self._open_with_one_waiting()
+
+        self.assertEqual(self._waiting(rig, opened.id), ["mention:1600.0"])
+
+    def test_a_quiet_tick_writes_nothing_more(self):
+        rig, item, opened = self._open_with_one_waiting()
+        self.assertEqual(self._waiting(rig, opened.id), ["mention:1600.0"])
+        rows = len(rig.store.item_artifacts(opened.id))
+
+        rig.dispatch.execute()
+
+        self.assertEqual(len(rig.store.item_artifacts(opened.id)), rows)
+        self.assertEqual(self._waiting(rig, opened.id), ["mention:1600.0"])
+
+    def test_a_later_comment_is_added_and_the_first_kept(self):
+        rig, item, opened = self._open_with_one_waiting()
+        rig.github._timed_comments.append(_mention(1700.0))
+        rig.github._updated_ats[_FIRST] = 3.0
+        rig.poll_once(_FIRST)
+
+        rig.dispatch.execute()
+
+        self.assertEqual(
+            self._waiting(rig, opened.id), ["mention:1600.0\nmention:1700.0"])
+
+    def test_a_failed_read_keeps_the_record(self):
+        rig, item, opened = self._open_with_one_waiting()
+        rig.github._failing_prs.add(_FIRST)
+        rig.github._updated_ats[_FIRST] = 4.0
+        rig.poll_once(_FIRST)
+
+        rig.dispatch.execute()
+
+        self.assertEqual(self._waiting(rig, opened.id), ["mention:1600.0"])
+
+    def test_a_waiting_comment_is_dispatched_after_the_step_closes(self):
+        rig, item, opened = self._open_with_one_waiting()
+        rig.store.complete_node(opened.id, "done")
+
+        rig.dispatch.execute()
+
+        steps = rig.feedback_steps(item)
+        self.assertEqual(len(steps), 2)
+        newest = [s for s in steps if s.id != opened.id][0]
+        admitted = [a.value for a in rig.store.item_artifacts(newest.id)
+                    if a.type == "admitted-comments"]
+        self.assertEqual(admitted, ["mention:1600.0"])
+
+
 class TestConditionsClearOrAreReplaced(unittest.TestCase):
     def test_filling_the_entry_removes_the_line_and_keeps_other_notes(self):
         rig = _Rig([_FIRST])
