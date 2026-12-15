@@ -1,6 +1,7 @@
 from lightcycle.domain.work import State
 
 SLACK_SECONDS = 1.0
+COMMENT_READ_TYPES = ("feedback-request", "comment-decision")
 
 
 def _epoch(value):
@@ -30,7 +31,7 @@ def already_admitted_keys(store, feedback_step, item):
             continue
         keys.update(
             a.label for a in store.item_artifacts(step.id)
-            if a.type == "feedback-request" and a.label)
+            if a.type in COMMENT_READ_TYPES and a.label)
     return keys
 
 

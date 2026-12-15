@@ -408,6 +408,19 @@ class TestMonitorPrsFeedback(unittest.TestCase):
 
         self.assertEqual(self._admitted_keys(store, step), [["mention:600.0"]])
 
+    def test_a_comment_decision_on_a_done_step_is_not_dispatched_again(self):
+        url = "https://github.com/x/y/pull/35-decided"
+        gh = FakeGitHub(push_time=1000.0, timed_comments=[
+            self._mention_comment(500.0), self._mention_comment(600.0)])
+        store, item, step, worktrees, uc = self._setup(url, gh)
+        coder = store.create_step(stage="ready-merge", role="agent", item=item)
+        store.add_artifact(coder, "comment-decision", "declined: out of scope", label="mention:500.0")
+        store.complete_node(coder, "done")
+
+        uc.execute()
+
+        self.assertEqual(self._admitted_keys(store, step), [["mention:600.0"]])
+
     def test_a_feedback_request_on_an_unfinished_step_does_not_count_as_read(self):
         url = "https://github.com/x/y/pull/35-unfinished"
         gh = FakeGitHub(push_time=1000.0, timed_comments=[self._mention_comment(500.0)])
