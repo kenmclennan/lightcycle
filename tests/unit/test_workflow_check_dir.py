@@ -206,6 +206,28 @@ class TestWorkflowCheckDirUnknownHook(unittest.TestCase):
         self.assertEqual(err.count(message), 1, err)
 
 
+class TestWorkflowCheckDirUnknownHeading(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        cli.set_container(_Container())
+        self.root = _bundle(self.tmp)
+
+    def test_a_misspelled_hooks_heading_fails_naming_the_file_line_and_heading_once(self):
+        path = os.path.join(self.root, "workflows", "spec-driven.md")
+        with open(path) as f:
+            text = f.read()
+        self.assertIn("\nhooks:\n", text)
+        with open(path, "w") as f:
+            f.write(text.replace("\nhooks:\n", "\nhook:\n", 1))
+        rc, out, err = run_check("--dir", self.root, "spec-driven")
+        self.assertEqual(rc, 1, err)
+        self.assertIn("spec-driven: FAILED", out)
+        line = _line_of(self.root, "hook:")
+        message = "workflows/spec-driven.md line %d: unknown section heading 'hook:'" % line
+        self.assertEqual(err.count(message), 1, err)
+
+
 class TestPinnedCheckNamesEveryProblem(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -235,6 +257,13 @@ class TestPinnedCheckNamesEveryProblem(unittest.TestCase):
         rc, out, _err = run_check(self.pin, "--json")
         self.assertEqual(rc, 1)
         self.assertTrue(json.loads(out)[key], out)
+
+    def test_an_unknown_heading_is_named_with_file_and_line(self):
+        self._edit("workflows/spec-driven.md", "\nhooks:\n", "\nhook:\n")
+        line = _line_of(self.root, "hook:")
+        self._assert_named(
+            "workflows/spec-driven.md line %d: unknown section heading 'hook:'" % line,
+            "unknown_headings")
 
     def test_an_unknown_hook_is_named_with_file_and_line(self):
         self._add_hook("on_pr_mrege  code-await-merge  merged")

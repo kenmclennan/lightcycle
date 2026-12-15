@@ -252,6 +252,7 @@ def _workflow_check(selector, as_json, flow=None, reported=None):
     principal_output_problems = an["principal_output_problems"]
     disposition_value_problems = an["disposition_value_problems"]
     unknown_hooks = an["unknown_hooks"]
+    unknown_headings = an["unknown_headings"]
 
     hooks = resp.hooks
     if as_json:
@@ -283,6 +284,7 @@ def _workflow_check(selector, as_json, flow=None, reported=None):
                     "malformed_hook_occurrences": malformed_hook_occurrences,
                     "feedback_route_problems": feedback_route_problems,
                     "unknown_hooks": unknown_hooks,
+                    "unknown_headings": unknown_headings,
                     "presents_problems": presents_problems,
                     "detail_problems": detail_problems,
                     "principal_output_problems": principal_output_problems,
@@ -369,6 +371,9 @@ def _workflow_check(selector, as_json, flow=None, reported=None):
     for line, hook in unknown_hooks:
         sys.stderr.write(
             FlowContracts.unknown_hook_message(workflow_name, line, hook) + "\n")
+    for line, text in unknown_headings:
+        sys.stderr.write(
+            FlowContracts.unknown_heading_message(workflow_name, line, text) + "\n")
     for stage, outcome, message in feedback_route_problems:
         sys.stderr.write("step '%s': pr_feedback_route '%s': %s\n" % (stage, outcome, message))
     for stage, message in presents_problems + detail_problems + disposition_problems:
