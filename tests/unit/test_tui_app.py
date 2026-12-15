@@ -4105,11 +4105,11 @@ class TestReportOffTheUiThread(unittest.TestCase):
         started = threading.Event()
         finished = threading.Event()
 
-        def compute(day_filter):
+        def compute(request):
             started.set()
             release.wait(HANG_GUARD_SECONDS)
             finished.set()
-            return ReportUseCase(store).execute(ReportInput(day_filter))
+            return ReportUseCase(store).execute(request)
 
         self.addCleanup(release.set)
         return compute, started, release, finished
@@ -4200,11 +4200,11 @@ class TestReportOffTheUiThread(unittest.TestCase):
         store = FakeStore()
         outcomes = iter([RuntimeError("boom"), None])
 
-        def compute(day_filter):
+        def compute(request):
             outcome = next(outcomes)
             if outcome is not None:
                 raise outcome
-            return ReportUseCase(store).execute(ReportInput(day_filter))
+            return ReportUseCase(store).execute(request)
 
         session = launch(make_test_container(store=store), report_compute=compute)
         self.addCleanup(session.close)
@@ -4327,6 +4327,121 @@ class TestReportDayPicker(unittest.TestCase):
             ("All time", "2"), ("\u25be January 2026", "2"), ("\u25be This week", "2"),
             ("2026-01-03 Sat  today", "0"), ("2026-01-02 Fri", "1"), ("2026-01-01 Thu", "1"),
         ])
+
+    def test_d_on_the_report_tab_reads_no_store_on_the_ui_thread(self):
+        from lightcycle.application.work import done as done_module
+
+        ui_thread = threading.get_ident()
+        original = done_module.DoneUseCase.__init__
+
+        def guarded(self_, *args, **kwargs):
+            if threading.get_ident() == ui_thread:
+                raise AssertionError("DoneUseCase built on the UI thread")
+            original(self_, *args, **kwargs)
+
+        store = FakeStore()
+        for day in ("2026-01-01", "2026-01-02"):
+            item = store.create_item("item %s" % day, "a description")
+            store.complete_node(item, "merged", disposition="completed")
+            store._records[item]["closed_at"] = day + "T10:00:00+00:00"
+        reads = _record_store_reads(store)
+        with patch.object(done_module.DoneUseCase, "__init__", guarded):
+            session = launch(
+                make_test_container(store=store),
+                now=lambda: datetime.datetime(2026, 1, 3, 9, 0, 0),
+            )
+            self.addCleanup(session.close)
+            for _ in range(3):
+                session.press("]")
+            reads.clear()
+
+            session.press("d")
+
+            self.assertEqual(reads, [])
+            self.assertIsInstance(session.app.screen, DayFilterPicker)
+            self.assertEqual(_picker_rows(session), [
+                ("All time", "2"), ("\u25be January 2026", "2"), ("\u25be This week", "2"),
+                ("2026-01-03 Sat  today", "0"), ("2026-01-02 Fri", "1"), ("2026-01-01 Thu", "1"),
+            ])
+
+    def test_the_report_day_picker_does_not_open_before_the_first_load(self):
+        store = FakeStore()
+        release = threading.Event()
+        self.addCleanup(release.set)
+
+        def compute(request):
+            release.wait(HANG_GUARD_SECONDS)
+            return ReportUseCase(store).execute(request)
+
+        session = launch(make_test_container(store=store), report_compute=compute)
+        self.addCleanup(session.close)
+        for _ in range(3):
+            session.press_nowait("]")
+        session.press_nowait("d")
+        session._run(session.pilot.pause())
+
+        self.assertNotIsInstance(session.app.screen, DayFilterPicker)
+        release.set()
+        session.pause()
+
+    def test_the_report_day_picker_does_not_open_after_a_failed_load(self):
+        store = FakeStore()
+        outcomes = iter([RuntimeError("boom"), None])
+
+        def compute(request):
+            outcome = next(outcomes)
+            if outcome is not None:
+                raise outcome
+            return ReportUseCase(store).execute(request)
+
+        session = launch(make_test_container(store=store), report_compute=compute)
+        self.addCleanup(session.close)
+        for _ in range(3):
+            session.press("]")
+
+        session.press("d")
+        self.assertNotIsInstance(session.app.screen, DayFilterPicker)
+
+        session.poll_tick()
+        session.press("d")
+        self.assertIsInstance(session.app.screen, DayFilterPicker)
+
+    def test_a_close_between_loads_updates_the_report_day_picker_counts(self):
+        session, _older, _newer = self._launch_two_days()
+        store = session.app._container.store
+        extra = store.create_item("extra item", "a description")
+        store.complete_node(extra, "merged", disposition="completed")
+        store._records[extra]["closed_at"] = "2026-01-03T10:00:00+00:00"
+
+        session.poll_tick()
+        session.press("d")
+
+        self.assertIn(("2026-01-03 Sat  today", "1"), _picker_rows(session))
+
+    def test_an_unchanged_signature_keeps_the_held_day_counts(self):
+        from lightcycle.application.work import done as done_module
+
+        calls = []
+        original = done_module.DoneUseCase.day_counts
+
+        def counting(self_, *args, **kwargs):
+            calls.append(1)
+            return original(self_, *args, **kwargs)
+
+        with patch.object(done_module.DoneUseCase, "day_counts", counting):
+            session, _older, _newer = self._launch_two_days()
+            session.pause()
+            loaded = len(calls)
+            session.poll_tick()
+            session.pause()
+            self.assertEqual(len(calls), loaded)
+
+            store = session.app._container.store
+            extra = store.create_item("extra item", "a description")
+            store.complete_node(extra, "merged", disposition="completed")
+            session.poll_tick()
+            session.pause()
+            self.assertEqual(len(calls), loaded + 1)
 
     def test_selecting_a_day_updates_the_figures_and_day_filter_bar(self):
         session, older, newer = self._launch_two_days()

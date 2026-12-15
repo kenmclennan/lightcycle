@@ -84,7 +84,6 @@ from lightcycle.application.work import (
     CATEGORY_ALL,
     CATEGORY_AUTOMATION,
     CATEGORY_NO_AUTOMATION,
-    DoneUseCase,
     ReportInput,
     StatusUseCase,
 )
@@ -600,7 +599,7 @@ class LightcycleApp(App):
             lambda: self._container.doctor_for_current_thread().execute(DoctorInput())
         )
         self._report_compute = report_compute or (
-            lambda day_filter: self._container.report_for_current_thread().execute(ReportInput(day_filter))
+            lambda request: self._container.report_for_current_thread().execute(request)
         )
         self._done_compute = done_compute or (
             lambda request: self._container.done_for_current_thread().execute(request)
@@ -611,6 +610,8 @@ class LightcycleApp(App):
         self._done_dirty = False
         self._done_counts = None
         self._done_day_counts = None
+        self._report_day_counts = None
+        self._report_day_signature = None
         self._report_inflight_filter = None
         self._doctor_areas = ()
         self._doctor_report = None
@@ -1092,15 +1093,16 @@ class LightcycleApp(App):
         if self._report_inflight_filter == day_filter:
             return
         self._report_inflight_filter = day_filter
+        request = ReportInput(day_filter, want_day_counts=True, held_signature=self._report_day_signature)
         self.run_worker(
-            lambda: self._report_worker(day_filter), thread=True,
+            lambda: self._report_worker(day_filter, request), thread=True,
             group="report", exclusive=True, exit_on_error=False,
         )
 
-    def _report_worker(self, day_filter) -> None:
+    def _report_worker(self, day_filter, request) -> None:
         response = None
         try:
-            response = self._report_compute(day_filter)
+            response = self._report_compute(request)
         finally:
             self.call_from_thread(self._apply_report_result, day_filter, response)
 
@@ -1114,6 +1116,9 @@ class LightcycleApp(App):
                 if view.shown_filter != day_filter:
                     view.show_loading(day_filter, today, "Report unavailable - retrying on the next refresh")
             return
+        if response.day_counts is not None:
+            self._report_day_counts = response.day_counts
+            self._report_day_signature = response.signature
         self._report_cache[day_filter] = response
         if self._view != "report" or self._selected_report_filter() != day_filter:
             return
@@ -1359,7 +1364,9 @@ class LightcycleApp(App):
             all_value = None
             dismiss = self._on_done_day_picker_dismiss
         else:
-            counts = {dc.day: dc.count for dc in DoneUseCase(self._container.store).day_counts()}
+            if self._report_day_counts is None:
+                return
+            counts = {dc.day: dc.count for dc in self._report_day_counts}
             nodes = DayTree.build(counts, today, "All time", True)
             selection = self._selected_report_filter()
             all_value = DayFilter.all_time()

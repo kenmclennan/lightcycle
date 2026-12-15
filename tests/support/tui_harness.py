@@ -8,7 +8,7 @@ from lightcycle import __version__
 from lightcycle.application.inspect import DoctorReport
 from lightcycle.application.setup import UpgradeResponse
 from lightcycle.ports.workflow_source import RemoteProbe
-from lightcycle.application.work.report import ReportInput, ReportUseCase
+from lightcycle.application.work.report import ReportUseCase
 from lightcycle.adapters.backup import SqliteBackupAdapter
 from lightcycle.adapters.breaker import BreakerAdapter
 from lightcycle.adapters.fsio import FsAdapter
@@ -506,7 +506,7 @@ class TuiSession:
 
 
 def _report_over(store):
-    return lambda day_filter: ReportUseCase(store).execute(ReportInput(day_filter))
+    return lambda request: ReportUseCase(store).execute(request)
 
 
 def launch(container, now=None, upgrade_check=None, size=None, settle=True, doctor_check=None,
