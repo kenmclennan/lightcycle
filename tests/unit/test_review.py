@@ -15,29 +15,63 @@ from lightcycle.ports.github import Comment, Review
 
 
 class TestOutstandingThreads(unittest.TestCase):
-    def test_later_unmarked_reply_supersedes_earlier_one_in_same_thread(self):
-        root = Comment(
-            author="alice", body="please fix X and Y", is_top_level=False,
-            id="c1", in_reply_to_id=None, created_at=1000.0,
+    def _c(self, cid, author, ts, reply_to=None, body="x"):
+        return Comment(
+            author=author, body=body, is_top_level=False,
+            id=cid, in_reply_to_id=reply_to, created_at=ts,
         )
-        reply = Comment(
-            author="alice", body="actually scratch that, ignore X and Y", is_top_level=False,
-            id="c2", in_reply_to_id="c1", created_at=2000.0,
-        )
+
+    def test_another_bots_later_reply_supersedes_the_earlier_author(self):
+        root = self._c("c1", "alice", 1000.0, body="please fix X and Y")
+        reply = self._c("c2", "bob", 2000.0, "c1", "actually scratch that")
 
         self.assertEqual(outstanding_threads([root, reply]), [reply])
 
-    def test_later_unmarked_reply_wins_regardless_of_input_order(self):
-        root = Comment(
-            author="alice", body="please fix X and Y", is_top_level=False,
-            id="c1", in_reply_to_id=None, created_at=1000.0,
-        )
-        reply = Comment(
-            author="alice", body="actually scratch that, ignore X and Y", is_top_level=False,
-            id="c2", in_reply_to_id="c1", created_at=2000.0,
-        )
+    def test_a_bots_own_thread_is_ordered_by_time_regardless_of_input_order(self):
+        root = self._c("c1", "alice", 1000.0)
+        reply = self._c("c2", "alice", 2000.0, "c1")
 
-        self.assertEqual(outstanding_threads([reply, root]), [reply])
+        self.assertEqual(outstanding_threads([reply, root]), [root, reply])
+
+    def test_a_bots_own_reply_keeps_its_earlier_request(self):
+        a1 = self._c("c1", "botA", 1.0)
+        a2 = self._c("c2", "botA", 2.0, "c1")
+
+        self.assertEqual(outstanding_threads([a1, a2]), [a1, a2])
+
+    def test_only_the_newest_authors_run_is_kept(self):
+        a1 = self._c("c1", "botA", 1.0)
+        a2 = self._c("c2", "botA", 2.0, "c1")
+        b3 = self._c("c3", "botB", 3.0, "c1")
+        b5 = self._c("c5", "botB", 5.0, "c1")
+
+        self.assertEqual(outstanding_threads([a1, a2, b3]), [b3])
+        self.assertEqual(outstanding_threads([a1, b3, b5]), [b3, b5])
+
+    def test_an_earlier_run_is_not_rejoined_after_another_author(self):
+        a1 = self._c("c1", "botA", 1.0)
+        b3 = self._c("c3", "botB", 3.0, "c1")
+        a4 = self._c("c4", "botA", 4.0, "c1")
+
+        self.assertEqual(outstanding_threads([a1, b3, a4]), [a4])
+
+    def test_a_marked_reply_does_not_break_the_run(self):
+        a1 = self._c("c1", "botA", 1.0)
+        marked = self._c("c2", "botB", 2.0, "c1", LC_MARKER + " done")
+        a2 = self._c("c3", "botA", 3.0, "c1")
+
+        self.assertEqual(outstanding_threads([a1, marked, a2]), [a1, a2])
+
+    def test_author_comparison_is_casefolded(self):
+        c1 = self._c("c1", "BotA", 1.0)
+        c2 = self._c("c2", "bota", 2.0, "c1")
+
+        self.assertEqual(outstanding_threads([c1, c2]), [c1, c2])
+
+    def test_a_single_comment_thread_is_unchanged(self):
+        a1 = self._c("c1", "botA", 1.0)
+
+        self.assertEqual(outstanding_threads([a1]), [a1])
 
     def test_a_marked_reply_does_not_clear_the_rest_of_its_thread(self):
         root = Comment(
