@@ -251,6 +251,16 @@ class FlowContracts:
     def unknown_front_matter_keys(self):
         return [[line, key] for line, key in self._graph.front_matter_key_lines]
 
+    def colonless_keys(self):
+        return [[line, text] for line, text in self._graph.colonless_key_lines]
+
+    @staticmethod
+    def colonless_key_message(workflow, line, text):
+        word, _, rest = text.partition(" ")
+        fix = ("%s: %s" % (word, rest.strip())).strip()
+        return "workflows/%s.md line %d: '%s' has no colon (did you mean `%s`?)" % (
+            workflow, line, text, fix)
+
     @staticmethod
     def unknown_front_matter_key_message(workflow, line, key):
         message = "workflows/%s.md line %d: unknown front-matter key '%s'" % (workflow, line, key)
@@ -424,6 +434,7 @@ class FlowContracts:
             and not self.unknown_hooks()
             and not self.unknown_headings()
             and not self.unknown_front_matter_keys()
+            and not self.colonless_keys()
             and not self.feedback_route_problems()
             and not self.presents_problems()
             and not self.detail_problems()
@@ -457,6 +468,7 @@ class FlowContracts:
             "unknown_hooks": self.unknown_hooks(),
             "unknown_headings": self.unknown_headings(),
             "unknown_front_matter_keys": self.unknown_front_matter_keys(),
+            "colonless_keys": self.colonless_keys(),
             "presents_problems": self.presents_problems(),
             "detail_problems": self.detail_problems(),
             "principal_output_problems": self.principal_output_problems(),

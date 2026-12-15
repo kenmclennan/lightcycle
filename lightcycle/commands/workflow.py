@@ -255,6 +255,7 @@ def _workflow_check(selector, as_json, flow=None, reported=None):
     unknown_hooks = an["unknown_hooks"]
     unknown_headings = an["unknown_headings"]
     unknown_front_matter_keys = an["unknown_front_matter_keys"]
+    colonless_keys = an["colonless_keys"]
 
     hooks = resp.hooks
     if as_json:
@@ -288,6 +289,7 @@ def _workflow_check(selector, as_json, flow=None, reported=None):
                     "unknown_hooks": unknown_hooks,
                     "unknown_headings": unknown_headings,
                     "unknown_front_matter_keys": unknown_front_matter_keys,
+                    "colonless_keys": colonless_keys,
                     "presents_problems": presents_problems,
                     "detail_problems": detail_problems,
                     "principal_output_problems": principal_output_problems,
@@ -380,6 +382,9 @@ def _workflow_check(selector, as_json, flow=None, reported=None):
     for line, key in unknown_front_matter_keys:
         sys.stderr.write(
             FlowContracts.unknown_front_matter_key_message(workflow_name, line, key) + "\n")
+    for line, text in colonless_keys:
+        sys.stderr.write(
+            FlowContracts.colonless_key_message(workflow_name, line, text) + "\n")
     for stage, outcome, message in feedback_route_problems:
         sys.stderr.write("step '%s': pr_feedback_route '%s': %s\n" % (stage, outcome, message))
     for stage, message in presents_problems + detail_problems + disposition_problems:

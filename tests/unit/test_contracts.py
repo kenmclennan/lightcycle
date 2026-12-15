@@ -281,6 +281,55 @@ class TestUnknownFrontMatterKeys(unittest.TestCase):
         self.assertIsNotNone(flow)
 
 
+class TestColonlessScalarKeys(unittest.TestCase):
+    _TAIL = "nodes:\n  build  coder\n\nedges:\n  build  done  next\n"
+
+    def _found(self, text):
+        return parse_graph(text).colonless_key_lines
+
+    def test_a_standalone_colonless_key_line_is_listed_for_each_scalar_key(self):
+        for word in ("entry", "requires", "provides", "workspace"):
+            text = "entry: build\n\n%s repo\n\n" % word + self._TAIL
+            self.assertEqual(self._found(text), ((3, "%s repo" % word),), word)
+
+    def test_a_key_word_inside_a_prose_paragraph_is_not_listed(self):
+        text = "entry: build\n\nrequires a lot of care\nand more prose\n\n" + self._TAIL
+        self.assertEqual(self._found(text), ())
+        text = "entry: build\n\nprose above\nrequires repo\n\n" + self._TAIL
+        self.assertEqual(self._found(text), ())
+        text = "entry: build\n\nrequires repo\nprose below\n\n" + self._TAIL
+        self.assertEqual(self._found(text), ())
+
+    def test_adjacent_key_lines_the_body_edges_and_front_matter_are_handled(self):
+        text = "entry build\nrequires repo\n\n" + self._TAIL
+        self.assertEqual(self._found(text), ((1, "entry build"), (2, "requires repo")))
+        text = "---\nsummary: x\n---\nentry build\n\n" + self._TAIL
+        self.assertEqual(self._found(text), ((4, "entry build"),))
+        text = "entry: build\n\n" + self._TAIL + "\nprovides repo"
+        self.assertEqual(self._found(text), ((len(text.splitlines()), "provides repo"),))
+
+    def test_lines_with_a_colon_indented_lines_and_fenced_lines_are_not_listed(self):
+        text = "entry: build\n\nrequires: repo\n\n```\nrequires repo\n```\n\n" + self._TAIL
+        self.assertEqual(self._found(text), ())
+        text = "entry: build\n\nnodes:\n  requires repo\n\n"
+        self.assertEqual(self._found(text), ())
+
+    def test_message_names_file_line_and_fix_and_fails_ok(self):
+        text = "entry: build\n\nrequires repo\n\n" + self._TAIL
+        a = _hook_contracts(parse_graph(text), _HOOK_METAS)
+        self.assertEqual(a.colonless_keys(), [[3, "requires repo"]])
+        self.assertEqual(a.as_dict()["colonless_keys"], [[3, "requires repo"]])
+        self.assertFalse(a.ok())
+        self.assertEqual(
+            FlowContracts.colonless_key_message("w", 3, "requires repo"),
+            "workflows/w.md line 3: 'requires repo' has no colon (did you mean `requires: repo`?)")
+
+    def test_a_graph_with_a_colonless_key_still_loads(self):
+        graph = parse_graph("entry: build\n\nrequires repo\n\n" + self._TAIL)
+        self.assertTrue(graph.nodes)
+        self.assertIsNotNone(Flow.from_graph(graph, _HOOK_METAS))
+
+
 class TestUnresolvedSteps(unittest.TestCase):
     def test_destination_only_fileless_target_is_not_unresolved(self):
         metas = {"coder": {"step": "build", "routes": {"done": "review-conflict"}}}

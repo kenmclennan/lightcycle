@@ -9,6 +9,35 @@ from lightcycle.domain.workflows.front_matter_keys import WORKFLOW_KEYS
 _SECTIONS = ("nodes", "edges", "hooks", "signals", "display", "pass-end", "disposition")
 HEADINGS = ("entry", "requires", "provides", "workspace", "phase") + _SECTIONS
 _WORD_HEAD = re.compile(r"[a-z0-9-]+:?")
+_SCALAR_KEYS = ("entry", "requires", "provides", "workspace")
+
+
+class _ColonlessKeys:
+    @staticmethod
+    def is_key_line(line):
+        if not line or line[0] in " \t":
+            return False
+        return line.split(None, 1)[0].rstrip(":") in _SCALAR_KEYS
+
+    @classmethod
+    def find(cls, lines, body_start):
+        found = []
+        in_fence = False
+        for index in range(body_start, len(lines)):
+            line = lines[index]
+            if not line.strip() or line[0] in " \t":
+                continue
+            if line.startswith(("```", "~~~")):
+                in_fence = not in_fence
+                continue
+            if in_fence or ":" in line or not cls.is_key_line(line):
+                continue
+            above = lines[index - 1] if index > body_start else ""
+            below = lines[index + 1] if index + 1 < len(lines) else ""
+            if (not above.strip() or cls.is_key_line(above)) and (
+                    not below.strip() or cls.is_key_line(below)):
+                found.append((index + 1, line.strip()))
+        return found
 
 
 def _expect(parts, count, line_no, section, shape):
@@ -40,6 +69,7 @@ class WorkflowGraph:
     hook_lines: tuple = ()
     heading_lines: tuple = ()
     front_matter_key_lines: tuple = ()
+    colonless_key_lines: tuple = ()
 
     def __post_init__(self):
         object.__setattr__(self, "nodes", MappingProxyType(dict(self.nodes)))
@@ -113,12 +143,14 @@ def parse_graph(text):
         entry_line.strip() == "---" for entry_line in lines[1:]
     )
     in_fence = False
+    body_start = 0
     for line_no, line in enumerate(lines, start=1):
         if not line.strip():
             continue
         if in_front:
             if line_no > 1 and line.strip() == "---":
                 in_front = False
+                body_start = line_no
             elif line_no > 1 and line[0] not in " \t#-":
                 fm_key = line.split(":", 1)[0].strip()
                 if ":" not in line or fm_key not in WORKFLOW_KEYS:
@@ -213,6 +245,7 @@ def parse_graph(text):
         elif section == "disposition":
             outcome, value = _expect(parts, 2, line_no, "disposition", "<outcome> <value>")
             disposition[outcome] = value
+    colonless_key_lines = _ColonlessKeys.find(lines, body_start)
     return WorkflowGraph(
         entry=entry, requires=requires, provides=provides, workspace=workspace,
         workspace_declared=workspace_declared,
@@ -221,4 +254,5 @@ def parse_graph(text):
         pass_ends=frozenset(pass_ends), disposition=disposition,
         hook_lines=tuple(hook_lines), heading_lines=tuple(heading_lines),
         front_matter_key_lines=tuple(front_matter_key_lines),
+        colonless_key_lines=tuple(colonless_key_lines),
     )
