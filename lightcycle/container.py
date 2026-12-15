@@ -49,6 +49,7 @@ from lightcycle.adapters.spawner import SpawnerAdapter
 from lightcycle.adapters.spin import SpinAdapter
 from lightcycle.adapters.simulate import ScriptedGitHub
 from lightcycle.adapters.report_runner import ReportRunner
+from lightcycle.adapters.tui.done_list import DoneLoad
 from lightcycle.adapters.sqlite_store import SqliteStore
 from lightcycle.adapters.upgrade import UpgradeAdapter
 from lightcycle.adapters.worker_log import WorkerLogAdapter
@@ -106,6 +107,7 @@ class Container:
         self.config = config if config is not None else Config()
         self.store = store if store is not None else SqliteStore(self.config, now=now)
         self._report_runner = None
+        self._done_runner = None
         self.git = git if git is not None else GitAdapter()
         self.spawner = spawner if spawner is not None else SpawnerAdapter(self.config)
         self.workers = workers if workers is not None else WorkersAdapter(self.config)
@@ -234,6 +236,16 @@ class Container:
         if self._report_runner is not None:
             self._report_runner.close()
             self._report_runner = None
+
+    def done_for_current_thread(self):
+        if self._done_runner is None:
+            self._done_runner = ReportRunner(lambda: SqliteStore(self.config), DoneLoad)
+        return self._done_runner
+
+    def close_done_store(self):
+        if self._done_runner is not None:
+            self._done_runner.close()
+            self._done_runner = None
 
     def github_budget(self, flow=None):
         return GithubBudgetUseCase(

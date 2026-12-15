@@ -41,7 +41,7 @@ from lightcycle.adapters.tui.design_system import (
     SEARCH_BAR_CSS,
     next_active_glyph_frame,
 )
-from lightcycle.adapters.tui.done_list import build_done_rows
+from lightcycle.adapters.tui.done_list import DoneLoadRequest
 from lightcycle.adapters.tui.footer import DashboardFooter, ShortcutBar, StatusBar
 from lightcycle.adapters.tui.hub import NodeHubScreen
 from lightcycle.adapters.tui.priority_list import assemble_rows, build_priority_rows_from_selection
@@ -84,7 +84,6 @@ from lightcycle.application.work import (
     CATEGORY_ALL,
     CATEGORY_AUTOMATION,
     CATEGORY_NO_AUTOMATION,
-    DoneInput,
     DoneUseCase,
     ReportInput,
     StatusUseCase,
@@ -432,6 +431,11 @@ class LightcycleApp(App):
         height: 1fr;
         display: none;
     }}
+    #done-loading {{
+        height: 1;
+        margin: 1 0;
+        display: none;
+    }}
     #done-empty-overall {{
         content-align: center top;
         height: auto;
@@ -582,7 +586,8 @@ class LightcycleApp(App):
         Binding("right", "open_done_for_report_day", "Open", show=False),
     ]
 
-    def __init__(self, container, now=None, upgrade_check=None, doctor_check=None, report_compute=None):
+    def __init__(self, container, now=None, upgrade_check=None, doctor_check=None, report_compute=None,
+                 done_compute=None):
         super().__init__()
         self._container = container
         self._now = now or (lambda: datetime.datetime.now().astimezone())
@@ -597,6 +602,15 @@ class LightcycleApp(App):
         self._report_compute = report_compute or (
             lambda day_filter: self._container.report_for_current_thread().execute(ReportInput(day_filter))
         )
+        self._done_compute = done_compute or (
+            lambda request: self._container.done_for_current_thread().execute(request)
+        )
+        self._done_loaded_key = None
+        self._done_loaded_signature = None
+        self._done_inflight_key = None
+        self._done_dirty = False
+        self._done_counts = None
+        self._done_day_counts = None
         self._report_inflight_filter = None
         self._doctor_areas = ()
         self._doctor_report = None
@@ -718,6 +732,7 @@ class LightcycleApp(App):
     def on_unmount(self) -> None:
         self._health_icon_use_case.release()
         self._container.close_report_store()
+        self._container.close_done_store()
 
     def on_resize(self, event: events.Resize) -> None:
         self.call_after_refresh(self._on_terminal_resized)
@@ -985,24 +1000,69 @@ class LightcycleApp(App):
             backlog_rows, self._backlog_total, self._backlog_project_filter, self._backlog_text_filter
         )
 
-    def _refresh_done_view(self) -> None:
+    def _done_request(self):
+        return DoneLoadRequest(
+            self._done_project_filter, self._done_text_filter, self._done_day_filter,
+            self._done_category, self._now(), self._done_cost_time_cache,
+        )
+
+    def _refresh_done_view(self, force=False) -> None:
         if self._view != "done":
             return
-        done_uc = DoneUseCase(self._container.store)
-        done_resp = done_uc.execute(DoneInput(
-            project=self._done_project_filter, text=self._done_text_filter, day_filter=self._done_day_filter,
-            category=self._done_category,
-        ))
-        done_counts = done_uc.counts(self._done_category)
-        self._done_total = done_counts.total
-        self._done_filtered_count = len(done_resp.rows)
-        done_rows = build_done_rows(
-            self._container.store, done_resp.rows, self._now(), self._done_cost_time_cache,
+        if self._done_inflight_key is not None:
+            self._done_dirty = True
+            return
+        request = self._done_request()
+        if not (
+            force
+            or request.key != self._done_loaded_key
+            or self._container.store.closed_items_signature() != self._done_loaded_signature
+        ):
+            return
+        self._start_done_load(request)
+
+    def _start_done_load(self, request) -> None:
+        self._done_inflight_key = request.key
+        self._done_dirty = False
+        if self._done_loaded_key is None:
+            self.query_one(DoneView).show_loading()
+        self.run_worker(
+            lambda: self._done_worker(request), thread=True, group="done", exit_on_error=False,
         )
+
+    def _done_worker(self, request) -> None:
+        result = None
+        try:
+            result = self._done_compute(request)
+        finally:
+            self.call_from_thread(self._apply_done_result, request.key, result)
+
+    def _apply_done_result(self, request_key, result) -> None:
+        self._done_inflight_key = None
+        if result is None:
+            if self._done_loaded_key is None and self._view == "done":
+                self.query_one(DoneView).show_loading(
+                    "Done items unavailable - retrying on the next refresh")
+            return
+        if self._view != "done" or request_key != self._done_request().key:
+            if self._view == "done" and self._done_dirty:
+                self._refresh_done_view(force=True)
+            return
+        self._done_total = result.total
+        self._done_filtered_count = result.filtered_count
+        self._done_counts = result.counts
+        self._done_day_counts = result.day_counts
+        self._done_loaded_key = request_key
+        self._done_loaded_signature = result.signature
         self.query_one(DoneView).apply_rows(
-            done_rows, self._done_total, self._done_project_filter, self._done_text_filter,
+            result.rows, self._done_total, self._done_project_filter, self._done_text_filter,
             self._done_day_filter, self._done_category, self._now().date(),
         )
+        self._sync_footer_shortcuts()
+        if not isinstance(self.focused, DoneFilterInput):
+            self.set_focus(self.query_one(DoneTable))
+        if self._done_dirty:
+            self._refresh_done_view(force=True)
 
     def _selected_report_filter(self):
         return self._report_day_filter or DayFilter.day(self._now().date())
@@ -1151,7 +1211,7 @@ class LightcycleApp(App):
         elif self._view == "backlog":
             self._refresh_backlog_view()
         elif self._view == "done":
-            self._refresh_done_view()
+            self._refresh_done_view(force=True)
         elif self._view == "report":
             self._refresh_report_view()
         self._apply_view_visibility()
@@ -1256,7 +1316,9 @@ class LightcycleApp(App):
             counts = BacklogUseCase(self._container.store, None).counts()
             options = [(None, "All", counts.total)]
         else:
-            counts = DoneUseCase(self._container.store).counts()
+            counts = self._done_counts
+            if counts is None:
+                return
             options = [
                 (("category", CATEGORY_ALL), "All", counts.all_count),
                 (("category", CATEGORY_NO_AUTOMATION), "All (no automation)", counts.no_automation_count),
@@ -1287,17 +1349,17 @@ class LightcycleApp(App):
     def action_open_day_picker(self) -> None:
         if self._view not in ("done", "report") or self._picker_open:
             return
-        done_uc = DoneUseCase(self._container.store)
         today = self._now().date()
         if self._view == "done":
-            counts = {dc.day: dc.count for dc in done_uc.day_counts(
-                self._done_project_filter, self._done_category)}
+            if self._done_day_counts is None:
+                return
+            counts = {dc.day: dc.count for dc in self._done_day_counts}
             nodes = DayTree.build(counts, today, "All", False)
             selection = self._done_day_filter
             all_value = None
             dismiss = self._on_done_day_picker_dismiss
         else:
-            counts = {dc.day: dc.count for dc in done_uc.day_counts()}
+            counts = {dc.day: dc.count for dc in DoneUseCase(self._container.store).day_counts()}
             nodes = DayTree.build(counts, today, "All time", True)
             selection = self._selected_report_filter()
             all_value = DayFilter.all_time()

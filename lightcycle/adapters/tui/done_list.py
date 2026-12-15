@@ -1,5 +1,7 @@
 from dataclasses import dataclass
+from typing import Any
 
+from lightcycle.application.work.done import DoneInput, DoneUseCase
 from lightcycle.adapters.tui.hub import _item_cost_text, _item_wall_active
 from lightcycle.application.work.project_of import short_project_label, short_repo_label
 from lightcycle.render import format_wall_and_active
@@ -49,3 +51,50 @@ def build_done_rows(store, human_node_rows, now, cache):
             cost=cost_text, time=time_text,
         ))
     return rows
+
+
+@dataclass(frozen=True)
+class DoneLoadRequest:
+    project: Any
+    text: Any
+    day_filter: Any
+    category: str
+    now: Any
+    cache: dict
+
+    @property
+    def key(self):
+        return (self.project, self.category, self.text, self.day_filter, self.now.date())
+
+
+@dataclass(frozen=True)
+class DoneLoadResult:
+    request_key: tuple
+    signature: tuple
+    rows: list
+    total: int
+    filtered_count: int
+    counts: Any
+    day_counts: list
+
+
+class DoneLoad:
+    def __init__(self, store):
+        self._store = store
+
+    def execute(self, request):
+        signature = self._store.closed_items_signature()
+        use_case = DoneUseCase(self._store)
+        response = use_case.execute(DoneInput(
+            project=request.project, text=request.text, day_filter=request.day_filter,
+            category=request.category,
+        ))
+        counts = use_case.counts()
+        category_counts = use_case.counts(request.category)
+        day_counts = use_case.day_counts(request.project, request.category)
+        rows = build_done_rows(self._store, response.rows, request.now, request.cache)
+        return DoneLoadResult(
+            request_key=request.key, signature=signature, rows=rows,
+            total=category_counts.total, filtered_count=len(rows),
+            counts=counts, day_counts=day_counts,
+        )

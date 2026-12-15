@@ -765,3 +765,11 @@ def test_the_workflow_callouts_state_paints_three_callout_rows_without_a_glyph(s
     for row in callout_rows:
         body = row.strip("│ ")
         assert body.startswith("callout ·")
+
+
+@pytest.mark.parametrize("size", [(80, 30), (140, 30)])
+def test_the_done_loading_frame_shows_the_loading_line_and_not_the_empty_state(size):
+    frame = render("done#loading", size=size)
+
+    assert "Loading done items..." in frame
+    assert "Nothing is done yet." not in frame

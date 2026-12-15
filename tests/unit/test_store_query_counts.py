@@ -78,6 +78,17 @@ class TestDoneAndReportQueryCount(unittest.TestCase):
         self.assertEqual(_report_query_count(10), _report_query_count(200))
 
 
+    def test_the_closed_items_signature_is_one_query_at_10_and_200_closed_items(self):
+        def run(closed_count):
+            s = _closed_store(closed_count)
+            counter = QueryCounter(s._conn)
+            s.closed_items_signature()
+            return counter.count
+
+        self.assertEqual(run(10), 1)
+        self.assertEqual(run(200), 1)
+
+
 class TestSearchQueryCount(unittest.TestCase):
     def test_query_count_does_not_grow_with_unmatched_population(self):
         small = _search_query_count(5)
