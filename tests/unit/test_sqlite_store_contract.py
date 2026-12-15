@@ -13,6 +13,14 @@ class TestSqliteStoreContract(StoreContractBase, unittest.TestCase):
     def make_store(self, now=None):
         return make_sqlite_store(now=now)
 
+    def test_review_yield_bulk_reads_of_no_ids_return_an_empty_dict(self):
+        s = make_sqlite_store()
+        counter = QueryCounter(s._conn)
+        self.assertEqual(s.item_workflows_of_many([]), {})
+        self.assertEqual(s.nodes_of_many([]), {})
+        self.assertEqual(s.runs_of_many([]), {})
+        self.assertEqual(counter.count, 0)
+
     def make_store_with_context_artifact_types(self, types):
         return make_sqlite_store(extra_config={"context-artifact-types": " ".join(types)})
 

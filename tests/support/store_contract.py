@@ -249,6 +249,42 @@ class StoreContractBase:
         self.assertEqual(got[without], [])
         self.assertEqual(got["NOPE-1"], [])
 
+    def test_item_workflows_of_many_matches_item_workflow(self):
+        s = self.make_store()
+        pinned = s.create_item("a", "d", shortcode="LC", workflow="o/w@v1")
+        plain = s.create_item("b", "d", shortcode="LC")
+        step = s.create_step(item=pinned)
+        got = s.item_workflows_of_many([pinned, plain, step, "NOPE-1"])
+        self.assertEqual(got[pinned], "o/w@v1")
+        self.assertEqual(got[pinned], s.item_workflow(pinned))
+        self.assertIsNone(got[plain])
+        self.assertIsNone(got[step])
+        self.assertIsNone(got["NOPE-1"])
+        self.assertEqual(set(got), {pinned, plain, step, "NOPE-1"})
+
+    def test_nodes_of_many_matches_get_node_and_omits_unknown_ids(self):
+        s = self.make_store()
+        item = s.create_item("a", "d", shortcode="LC")
+        step = s.create_step(item=item)
+        got = s.nodes_of_many([step, item, "NOPE-1", step])
+        self.assertEqual(got[step], s.get_node(step))
+        self.assertEqual(got[item], s.get_node(item))
+        self.assertNotIn("NOPE-1", got)
+        self.assertEqual(len(got), 2)
+
+    def test_runs_of_many_matches_runs_of(self):
+        s = self.make_store()
+        with_runs = s.create_item("a", "d", shortcode="LC")
+        without = s.create_item("b", "d", shortcode="LC")
+        s.open_pass(with_runs)
+        s.open_run(with_runs, s.current_pass(with_runs).id, "code")
+        s.open_run(with_runs, s.current_pass(with_runs).id, "spec")
+        got = s.runs_of_many([with_runs, without, "NOPE-1"])
+        self.assertEqual(len(got[with_runs]), 2)
+        self.assertEqual(got[with_runs], s.runs_of(with_runs))
+        self.assertEqual(got[without], [])
+        self.assertEqual(got["NOPE-1"], [])
+
     def test_history_of_many_matches_history(self):
         s = self.make_store()
         claimed = self._step(s, "a", role="agent")

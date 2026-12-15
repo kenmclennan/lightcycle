@@ -199,6 +199,32 @@ class ItemsAggregate:
         row = self._conn.execute("SELECT workflow FROM items WHERE id = ?", (item_id,)).fetchone()
         return row[0] if row else None
 
+    def item_workflows_of_many(self, item_ids):
+        ids = list(dict.fromkeys(item_ids))
+        out = {i: None for i in ids}
+        if not ids:
+            return out
+        placeholders = ", ".join("?" * len(ids))
+        rows = self._conn.execute(
+            "SELECT id, workflow FROM items WHERE id IN (%s)" % placeholders, ids
+        ).fetchall()
+        for item_id, workflow in rows:
+            out[item_id] = workflow
+        return out
+
+    def nodes_of_many(self, tids):
+        ids = list(dict.fromkeys(tids))
+        if not ids:
+            return {}
+        placeholders = ", ".join("?" * len(ids))
+        out = {n.id: n for n in self._select_steps("id IN (%s)" % placeholders, ids)}
+        rest = [i for i in ids if i not in out]
+        if rest:
+            placeholders = ", ".join("?" * len(rest))
+            for node in self._select_items("id IN (%s)" % placeholders, rest):
+                out[node.id] = node
+        return out
+
     def get_node(self, tid):
         rows = self._select_steps("id = ?", (tid,))
         if rows:

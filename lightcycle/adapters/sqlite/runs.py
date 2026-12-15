@@ -92,6 +92,20 @@ class RunsAggregate:
             ).fetchall()
         return [self._run_row_to_record(r) for r in rows]
 
+    def runs_of_many(self, items):
+        ids = list(dict.fromkeys(items))
+        out = {i: [] for i in ids}
+        if not ids:
+            return out
+        placeholders = ", ".join("?" * len(ids))
+        rows = self._conn.execute(
+            "%s WHERE item IN (%s) ORDER BY opened_at, rowid" % (_RUN_SELECT, placeholders), ids
+        ).fetchall()
+        for row in rows:
+            record = self._run_row_to_record(row)
+            out[record.item].append(record)
+        return out
+
     def open_runs_of(self, item, pid=None):
         return [r for r in self.runs_of(item, pid) if r.is_open]
 

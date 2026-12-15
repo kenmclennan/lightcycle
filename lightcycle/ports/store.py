@@ -109,6 +109,14 @@ class StorePort(ABC):
         pass
 
     @abstractmethod
+    def item_workflows_of_many(self, item_ids):
+        pass
+
+    @abstractmethod
+    def nodes_of_many(self, tids):
+        pass
+
+    @abstractmethod
     def item_fields(self, item_id):
         pass
 
@@ -378,6 +386,10 @@ class StorePort(ABC):
 
     @abstractmethod
     def runs_of(self, item, pid=None):
+        pass
+
+    @abstractmethod
+    def runs_of_many(self, items):
         pass
 
     @abstractmethod
