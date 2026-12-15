@@ -592,6 +592,56 @@ class TestGitAdapterGuidanceRef(unittest.TestCase):
         self.assertIsNone(self.adapter.read_file_at(self.clone, "origin/nope", "a.md"))
         self.assertEqual(self.adapter.list_files_at(self.clone, "origin/nope"), [])
 
+    def _commit_bytes(self, rel, data):
+        path = Path(self.clone) / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        _git(self.clone, "add", rel)
+        _git(self.clone, "commit", "-q", "-m", "add " + rel)
+
+    def test_read_files_at_reads_many_paths_in_one_call(self):
+        self._commit_bytes("empty.md", b"")
+        self._commit_bytes("trailing.md", b"line\n")
+        self._commit_bytes("bin.dat", bytes(range(256)))
+        self._commit_bytes("dir/inner.md", b"inner")
+        _git(self.clone, "push", "-q", "origin", "main")
+        paths = ["a.md", "empty.md", "trailing.md", "bin.dat", "nope.md", "dir"]
+        calls = []
+        real = subprocess.Popen
+
+        def counting(*args, **kwargs):
+            calls.append(args[0])
+            return real(*args, **kwargs)
+
+        with mock.patch("lightcycle.adapters.process_group.subprocess.Popen", counting):
+            result = self.adapter.read_files_at(self.clone, "origin/main", paths)
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(list(result), paths)
+        self.assertEqual(result["a.md"], b"origin-a")
+        self.assertEqual(result["empty.md"], b"")
+        self.assertEqual(result["trailing.md"], b"line\n")
+        self.assertEqual(result["bin.dat"], bytes(range(256)))
+        self.assertIsNone(result["nope.md"])
+        self.assertIsNone(result["dir"])
+
+    def test_read_files_at_maps_missing_paths_and_refs_to_none(self):
+        self.assertEqual(self.adapter.read_files_at(self.clone, "origin/main", []), {})
+        self.assertEqual(
+            self.adapter.read_files_at(self.clone, "origin/nope", ["a.md", "b.md"]),
+            {"a.md": None, "b.md": None})
+        self.assertEqual(
+            self.adapter.read_files_at(self.tmp, "origin/main", ["a.md"]), {"a.md": None})
+
+    def test_read_files_at_reads_a_path_with_a_line_feed_through_read_file_at(self):
+        with mock.patch.object(self.adapter.__class__, "_read_batch", return_value={}) as batch, \
+                mock.patch("lightcycle.adapters.gitio.read_file_at", return_value=b"x") as single:
+            result = self.adapter.read_files_at(self.clone, "origin/main", ["we\nird.md"])
+
+        self.assertEqual(result, {"we\nird.md": b"x"})
+        single.assert_called_once_with(self.clone, "origin/main", "we\nird.md")
+        batch.assert_not_called()
+
     def test_fetch_origin_makes_a_new_origin_commit_readable_without_a_checkout(self):
         other = os.path.join(self.tmp, "other")
         subprocess.run(["git", "clone", "-q", self.origin, other], check=True, capture_output=True)

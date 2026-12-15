@@ -229,6 +229,9 @@ class DirGit:
     def read_file_at(self, root, ref, path):
         return (Path(root) / path).read_bytes()
 
+    def read_files_at(self, root, ref, paths):
+        return {path: self.read_file_at(root, ref, path) for path in paths}
+
 
 def entry_file(status="stable"):
     return (

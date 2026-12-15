@@ -122,7 +122,7 @@ class _Worktrees:
 def _uc(store, source, config, bundle):
     return DoctorUseCase(
         store, source, config, bundle, FakeFs(), FakeMachine(), _Worktrees(),
-        FakeGit(), FakeGuidanceSyncStatus(), FakeConfigReloadStatus(), FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus())
+        FakeGit(), FakeGuidanceSyncStatus(), FakeConfigReloadStatus(), FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus(), lambda: 0.0)
 
 
 class TestAllKeysCoversEverySeedKey(unittest.TestCase):
@@ -695,7 +695,7 @@ class TestDoctorGithubBudget(unittest.TestCase):
         return DoctorUseCase(
             FakeStore(), source, _cfg(**_ALL_KEYS), FakeWorkflowBundle(), FakeFs(), FakeMachine(),
             _Worktrees(), FakeGit(), FakeGuidanceSyncStatus(), FakeConfigReloadStatus(),
-            FakeLock(running=False), budget, lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus()).execute(DoctorInput())
+            FakeLock(running=False), budget, lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus(), lambda: 0.0).execute(DoctorInput())
 
     def test_a_known_budget_above_the_reserve_is_ok_with_the_figures(self):
         report = self._report(FakeGithubBudget(remaining=4261, limit=5000, reset=1792503970))
@@ -727,7 +727,7 @@ class TestDoctorPrFeedbackConditions(unittest.TestCase):
         return DoctorUseCase(
             store, source, _cfg(**_ALL_KEYS), FakeWorkflowBundle(), FakeFs(), FakeMachine(),
             _Worktrees(), FakeGit(), FakeGuidanceSyncStatus(), FakeConfigReloadStatus(),
-            FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus()).execute(DoctorInput())
+            FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus(), lambda: 0.0).execute(DoctorInput())
 
     def _gate(self, store):
         item = store.create_item("feature", "d")
@@ -775,7 +775,7 @@ class TestDoctorOrphans(unittest.TestCase):
         return DoctorUseCase(
             store, source, config, FakeWorkflowBundle(), fs, machine, worktrees,
             FakeGit(), FakeGuidanceSyncStatus(), FakeConfigReloadStatus(), FakeLock(running=False), FakeGithubBudget(),
-            sleep if sleep is not None else (lambda seconds: None), FakeCalloutPreflight(), FakePhaseHealthStatus()).execute(DoctorInput())
+            sleep if sleep is not None else (lambda seconds: None), FakeCalloutPreflight(), FakePhaseHealthStatus(), lambda: 0.0).execute(DoctorInput())
 
     def test_worktree_matching_a_claimed_items_path_reports_no_problem(self):
         store = FakeStore()
@@ -819,6 +819,33 @@ class TestDoctorOrphans(unittest.TestCase):
         self.assertIn("/repo/.worktrees/stray-item-code", problem.message)
         self.assertIn("111", problem.message)
         self.assertIn("222", problem.message)
+
+    def _clock(self, advance):
+        ticks = iter([0.0, advance])
+        return lambda: next(ticks, advance)
+
+    def _stray(self):
+        store = FakeStore()
+        store.add_project("acme", local_path="/repo")
+        fs = FakeFs(dirs={"/repo/.worktrees": ["stray-item-code"]})
+        machine = FakeMachine(cwd_pids={"/repo/.worktrees/stray-item-code": [111]})
+        return store, fs, machine
+
+    def _timed_report(self, advance):
+        store, fs, machine = self._stray()
+        slept = []
+        source = FakeWorkflowSource()
+        source.add_bundle("acme", "sha1", 1, current=True)
+        DoctorUseCase(
+            store, source, _cfg(**_ALL_KEYS), FakeWorkflowBundle(), fs, machine, _Worktrees(),
+            FakeGit(), FakeGuidanceSyncStatus(), FakeConfigReloadStatus(), FakeLock(running=False),
+            FakeGithubBudget(), slept.append, FakeCalloutPreflight(), FakePhaseHealthStatus(),
+            self._clock(advance)).execute(DoctorInput())
+        return slept
+
+    def test_orphan_pause_is_the_remainder_after_the_other_checks(self):
+        self.assertEqual(self._timed_report(1.5), [0.5])
+        self.assertEqual(self._timed_report(3.0), [0])
 
     def test_unmatched_worktree_with_no_live_pids_reports_no_problem(self):
         store = FakeStore()
@@ -1032,7 +1059,7 @@ class TestDoctorFacets(unittest.TestCase):
         source.add_bundle("acme", "sha1", 1, current=True)
         report = DoctorUseCase(
             store, source, _cfg(**_ALL_KEYS), FakeWorkflowBundle(), fs, FakeMachine(), _Worktrees(),
-            git if git is not None else FakeGit(), FakeGuidanceSyncStatus(), FakeConfigReloadStatus(), FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus()).execute(DoctorInput())
+            git if git is not None else FakeGit(), FakeGuidanceSyncStatus(), FakeConfigReloadStatus(), FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus(), lambda: 0.0).execute(DoctorInput())
         return report.problems["facets"]
 
     def _kb(self, *pages):
@@ -1176,7 +1203,7 @@ def _schedule_doctor(blocks, known=None, projects=("acme/app",), origin="acme"):
     uc = DoctorUseCase(
         store, _ScheduleSource(known, origin), config, _ScheduleBundle(known), FakeFs(),
         FakeMachine(), _Worktrees(), FakeGit(), FakeGuidanceSyncStatus(), FakeConfigReloadStatus(), FakeLock(running=False), FakeGithubBudget(), lambda seconds: None,
-        FakeCalloutPreflight(), FakePhaseHealthStatus())
+        FakeCalloutPreflight(), FakePhaseHealthStatus(), lambda: 0.0)
     return uc.execute(DoctorInput())
 
 
@@ -1359,7 +1386,7 @@ def _lifecycle_doctor(known, config_text="", present=("acme/scripts/install.sh",
         FakeStore(), _ScheduleSource(known), config, _ScheduleBundle(known), fs,
         FakeMachine(), _Worktrees(), FakeGit(), FakeGuidanceSyncStatus(),
         FakeConfigReloadStatus(), FakeLock(running=False), FakeGithubBudget(), lambda seconds: None,
-        preflight if preflight is not None else FakeCalloutPreflight(), FakePhaseHealthStatus())
+        preflight if preflight is not None else FakeCalloutPreflight(), FakePhaseHealthStatus(), lambda: 0.0)
     return uc.execute(DoctorInput())
 
 
@@ -1435,7 +1462,7 @@ class TestDoctorWorkflowLifecycle(unittest.TestCase):
         uc = DoctorUseCase(
             FakeStore(), source, config, _ScheduleBundle(known), FakeFs(), FakeMachine(),
             _Worktrees(), FakeGit(), FakeGuidanceSyncStatus(), FakeConfigReloadStatus(),
-            FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus())
+            FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus(), lambda: 0.0)
         messages = [p.message for p in uc.execute(DoctorInput()).problems["config"]]
         self.assertTrue(any("workflow-acme-b-c" in m for m in messages), messages)
 
@@ -1453,7 +1480,7 @@ class TestReloadProblems(unittest.TestCase):
             _Worktrees(), FakeGit(), FakeGuidanceSyncStatus(),
             FakeConfigReloadStatus(replace(state, pid=pid)),
             FakeLock(running=True, pid=4242), FakeGithubBudget(),
-         lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus()).execute(DoctorInput()).problems["config"]
+         lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus(), lambda: 0.0).execute(DoctorInput()).problems["config"]
 
     def _rejected(self, **kw):
         return self._report(
@@ -1492,7 +1519,7 @@ class TestDoctorHealthIcons(unittest.TestCase):
         uc = DoctorUseCase(
             FakeStore(), FakeWorkflowSource(), config, FakeWorkflowBundle(), fs, FakeMachine(),
             _Worktrees(), FakeGit(), FakeGuidanceSyncStatus(), FakeConfigReloadStatus(),
-            FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus())
+            FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus(), lambda: 0.0)
         report = uc.execute(DoctorInput())
         return [p.message for p in report.problems["config"] if "tui-health-icon" in p.message], paths
 
@@ -1523,7 +1550,7 @@ class TestDoctorPoolPhases(unittest.TestCase):
             FakeStore(), FakeWorkflowSource(), _cfg(**_ALL_KEYS), FakeWorkflowBundle(),
             FakeFs(), FakeMachine(), _Worktrees(), FakeGit(), FakeGuidanceSyncStatus(),
             FakeConfigReloadStatus(), lock, FakeGithubBudget(), lambda seconds: None,
-            FakeCalloutPreflight(), FakePhaseHealthStatus(health),
+            FakeCalloutPreflight(), FakePhaseHealthStatus(health), lambda: 0.0,
         ).execute(DoctorInput()).problems["pool"]
 
     def test_a_phase_failing_three_ticks_is_a_pool_problem(self):
@@ -1547,3 +1574,20 @@ class TestDoctorPoolPhases(unittest.TestCase):
         self.assertEqual(
             [p.message for p in problems],
             ["list_prs acme/widget has failed for 2m (3 polls): exit 1: boom"])
+
+
+class TestDoctorLoadsNoClosedHistory(unittest.TestCase):
+    def test_doctor_loads_no_closed_history_for_the_open_checks(self):
+        store = FakeStore()
+        item = store.create_item("item", "d")
+        store.create_step(stage="s", item=item, role="agent")
+
+        def raises():
+            raise AssertionError("all_nodes_including_done should not be called")
+
+        store.all_nodes_including_done = raises
+        source = FakeWorkflowSource()
+        source.add_bundle("acme", "sha1", 1, current=True)
+        report = _uc(store, source, _cfg(**_ALL_KEYS), FakeWorkflowBundle()).execute(DoctorInput())
+
+        assert "store" in report.problems

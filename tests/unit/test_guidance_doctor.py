@@ -36,7 +36,7 @@ def _problems(files, projects=(), budget=None, git=None, status=None, origins=No
         source, bundle = installed(origins)
     report = DoctorUseCase(
         store, source, _cfg(**keys), bundle, fs, FakeMachine(), _Worktrees(),
-        git, status if status is not None else FakeGuidanceSyncStatus(), FakeConfigReloadStatus(), FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus()).execute(DoctorInput())
+        git, status if status is not None else FakeGuidanceSyncStatus(), FakeConfigReloadStatus(), FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus(), lambda: 0.0).execute(DoctorInput())
     if kind is not None:
         return [p for p in report.problems["guidance"] if p.kind == kind]
     return [
@@ -61,7 +61,7 @@ def _problem_objects(files):
     git = FakeGit(ref="origin/main", ref_files={"origin/main": dict(files)})
     report = DoctorUseCase(
         store, source, _cfg(**_ALL_KEYS), FakeWorkflowBundle(), FakeFs(dirs={"/kb": []}),
-        FakeMachine(), _Worktrees(), git, FakeGuidanceSyncStatus(), FakeConfigReloadStatus(), FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus()).execute(DoctorInput())
+        FakeMachine(), _Worktrees(), git, FakeGuidanceSyncStatus(), FakeConfigReloadStatus(), FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus(), lambda: 0.0).execute(DoctorInput())
     return report.problems["guidance"]
 
 
@@ -221,12 +221,12 @@ class TestDoctorGuidance(unittest.TestCase):
         source.add_bundle("acme", "sha1", 1, current=True)
         report = DoctorUseCase(
             store, source, _cfg(**_ALL_KEYS), FakeWorkflowBundle(), FakeFs(), FakeMachine(),
-            _Worktrees(), FakeGit(), FakeGuidanceSyncStatus(), FakeConfigReloadStatus(), FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus()).execute(DoctorInput())
+            _Worktrees(), FakeGit(), FakeGuidanceSyncStatus(), FakeConfigReloadStatus(), FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus(), lambda: 0.0).execute(DoctorInput())
         self.assertEqual(report.problems["guidance"], [])
         store.add_project("guidance", shortcode="GDN", local_path="/gone")
         report = DoctorUseCase(
             store, source, _cfg(**_ALL_KEYS), FakeWorkflowBundle(), FakeFs(), FakeMachine(),
-            _Worktrees(), FakeGit(), FakeGuidanceSyncStatus(), FakeConfigReloadStatus(), FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus()).execute(DoctorInput())
+            _Worktrees(), FakeGit(), FakeGuidanceSyncStatus(), FakeConfigReloadStatus(), FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus(), lambda: 0.0).execute(DoctorInput())
         self.assertEqual(report.problems["guidance"], [])
 
     def test_malformed_entries_are_reported_by_id(self):
@@ -272,7 +272,7 @@ class TestDoctorGuidance(unittest.TestCase):
         report = DoctorUseCase(
             store, source, _cfg(**keys), FakeWorkflowBundle(), FakeFs(), FakeMachine(),
             _Worktrees(), FakeGit(), FakeGuidanceSyncStatus(), FakeConfigReloadStatus(),
-            FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus()).execute(DoctorInput())
+            FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus(), lambda: 0.0).execute(DoctorInput())
         return [p for p in report.problems["guidance"] if p.kind == "guidance-shortcode-missing"]
 
     def test_draft_without_verified_is_not_reported(self):
@@ -340,7 +340,7 @@ class TestDoctorRevertedEntry(unittest.TestCase):
         report = DoctorUseCase(
             store, source, _cfg(**_ALL_KEYS), FakeWorkflowBundle(), FakeFs(dirs={"/kb": []}),
             FakeMachine(), _Worktrees(), git, FakeGuidanceSyncStatus(), FakeConfigReloadStatus(),
-            FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus()).execute(DoctorInput())
+            FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus(), lambda: 0.0).execute(DoctorInput())
         return [p for p in report.problems["guidance"] if p.kind == "guidance-entry-reverted"]
 
     def test_stable_then_draft_is_flagged_with_the_reverting_commit(self):
@@ -365,3 +365,16 @@ class TestDoctorRevertedEntry(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_doctor_makes_no_per_entry_head_reads():
+    files = {"e%d.md" % i: _entry() for i in range(5)}
+    files["CONVENTIONS.md"] = _conventions(CONVENTIONS_VERSION)
+    git = FakeGit(ref="origin/main", ref_files={"origin/main": files})
+
+    _problems(files, git=git)
+
+    names = [c[0] for c in git.calls]
+    assert "read_file_at" not in names
+    assert names.count("read_files_at") == 1
+    assert names.count("list_files_at") == 1

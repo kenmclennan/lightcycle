@@ -136,6 +136,10 @@ class GitPort(ABC):
         pass
 
     @abstractmethod
+    def read_files_at(self, root, ref, paths):
+        pass
+
+    @abstractmethod
     def added_at(self, root, ref, path):
         pass
 

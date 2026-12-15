@@ -58,7 +58,7 @@ class TestDoctorReportsGhTooling(unittest.TestCase):
         report = DoctorUseCase(
             FakeStore(), source, _cfg(**_ALL_KEYS), FakeWorkflowBundle(), FakeFs(), machine,
             _Worktrees(), FakeGit(), FakeGuidanceSyncStatus(), FakeConfigReloadStatus(),
-            FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus()
+            FakeLock(running=False), FakeGithubBudget(), lambda seconds: None, FakeCalloutPreflight(), FakePhaseHealthStatus(), lambda: 0.0
         ).execute(DoctorInput())
         return report.problems["github"]
 

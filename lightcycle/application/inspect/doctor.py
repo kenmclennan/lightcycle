@@ -15,7 +15,8 @@ from lightcycle.application.workflows.lifecycle import (
     directory_lifecycle,
     directory_lifecycle_problems,
 )
-from lightcycle.application.services.guidance_library import NO_REF_ENTRY, GuidanceLibrary
+from lightcycle.application.services.guidance_library import GuidanceLibrary
+from lightcycle.application.services.guidance_snapshot import NO_REF_ENTRY
 from lightcycle.domain.flow.flow import GUIDANCE_WORKSPACE, LEGACY_KNOWLEDGE_WORKSPACE
 from lightcycle.config import ConfigError
 from lightcycle.application.services.installed_agent_steps import InstalledAgentSteps
@@ -70,8 +71,9 @@ class DoctorUseCase:
     def __init__(
         self, store, workflow_source, config, workflow_bundle, fs, machine, worktrees,
         git, guidance_sync_status, config_reload_status, lock, github_budget, sleep,
-        callout_preflight, phase_health_status,
+        callout_preflight, phase_health_status, monotonic,
     ):
+        self._monotonic = monotonic
         self._phase_health_status = phase_health_status
         self._callout_preflight = callout_preflight
         self._sleep = sleep
@@ -93,7 +95,10 @@ class DoctorUseCase:
         self._schedule_resolver = ScheduleResolver(store, config, self._flow, workflow_source)
 
     def execute(self, input: DoctorInput) -> DoctorReport:
-        nodes = self._store.all_nodes_including_done()
+        started = self._monotonic()
+        pending = self._orphaned_worktrees.begin()
+        nodes = self._store.all_nodes()
+        snapshot = self._guidance_snapshot()
         pins, contracts = self._bundle_problems(nodes)
         lifecycle_contract, lifecycle_config = self._lifecycle_problems()
         contracts = (
@@ -104,21 +109,29 @@ class DoctorUseCase:
         github_problems = (
             github_problems + self._pr_feedback_problems(nodes)
             + gh_tooling_problems(self._machine.gh_tooling()))
-        return DoctorReport(notes=github_note, updates=origin_updates, problems={
-            "store": fsck(nodes) + self._fork_problems(nodes),
+        problems = {
+            "store": fsck(self._store.integrity_nodes()) + self._fork_problems(nodes),
             "pins": pins,
             "contract": contracts,
             "workflows": origin_problems + self._hook_failure_problems(),
             "config": (
                 self._config_problems() + self._retired_job_problems()
                 + self._schedule_problems() + self._callout_problems() + self._callout_preflight_problems() + self._reload_problems() + lifecycle_config),
-            "orphans": self._orphan_problems(),
+            "orphans": [],
             "teardown": self._teardown_refusal_problems(),
             "pool": self._phase_problems(),
-            "facets": self._guidance_registration_problems() + self._facet_problems(),
-            "guidance": self._guidance_problems() + self._guidance_shortcode_problems(),
+            "facets": self._guidance_registration_problems() + self._facet_problems(snapshot),
+            "guidance": self._guidance_problems(snapshot) + self._guidance_shortcode_problems(),
             "github": github_problems,
-        })
+        }
+        problems["orphans"] = self._orphan_problems(pending, self._monotonic() - started)
+        return DoctorReport(notes=github_note, updates=origin_updates, problems=problems)
+
+    def _guidance_snapshot(self):
+        repo = self._store.get_project(GUIDANCE_WORKSPACE)
+        if repo is None or not repo.local_path or not self._fs.exists(repo.local_path):
+            return None
+        return GuidanceLibrary(self._git).snapshot(repo.local_path)
 
     def _fork_problems(self, nodes):
         graphs = {}
@@ -239,6 +252,7 @@ class DoctorUseCase:
     def _lifecycle_problems(self):
         contract, config = [], []
         blocks = {}
+        scripts = WorkflowScripts(self._workflow_bundle, self._fs, self._config)
         for origin in self._workflow_source.list_origins():
             registry = self._workflow_source.read_registry(origin)
             if registry is None or not registry.current:
@@ -252,8 +266,7 @@ class DoctorUseCase:
                 for message in directory_lifecycle_problems(
                         self._workflow_bundle, self._fs, directory, name):
                     contract.append(Problem("contract", "%s/%s: %s" % (origin, name, message)))
-                for message in WorkflowScripts(self._workflow_bundle, self._fs, self._config).problems(
-                        directory, name):
+                for message in scripts.problems(directory, name):
                     contract.append(Problem("contract", "%s/%s: %s" % (origin, name, message)))
                 declared, _ = directory_lifecycle(self._workflow_bundle, directory, name)
                 if declared is None:
@@ -491,13 +504,6 @@ class DoctorUseCase:
             ),
         )]
 
-    def _concept_pages(self, root):
-        return {
-            name[: -len(".md")]
-            for name in (f.rsplit("/", 1)[-1] for f in GuidanceLibrary(self._git).files(root))
-            if name.endswith(".md") and name != "index.md"
-        }
-
     def _guidance_shortcode_problems(self):
         repo = self._store.get_project(GUIDANCE_WORKSPACE)
         if repo is None or repo.shortcode:
@@ -514,13 +520,13 @@ class DoctorUseCase:
             fix="run lc project set %s --shortcode %s" % (GUIDANCE_WORKSPACE, shortcode),
         )]
 
-    def _guidance_problems(self):
-        repo = self._store.get_project(GUIDANCE_WORKSPACE)
-        if repo is None or not repo.local_path or not self._fs.exists(repo.local_path):
+    def _guidance_problems(self, snapshot):
+        if snapshot is None:
             return []
-        library = GuidanceLibrary(self._git)
-        entries, unreadable = library.load(repo.local_path)
-        problems = self._fetch_problems(library, repo.local_path)
+        repo = self._store.get_project(GUIDANCE_WORKSPACE)
+        root = repo.local_path
+        entries, unreadable = snapshot.load()
+        problems = self._fetch_problems(snapshot, root)
         problems += [
             Problem(
                 "guidance",
@@ -530,7 +536,7 @@ class DoctorUseCase:
             for name, reason in unreadable
             if name != NO_REF_ENTRY
         ]
-        pages = self._concept_pages(repo.local_path)
+        pages = snapshot.concept_pages()
         for entry in entries:
             for facet in entry.facets:
                 if facet not in pages:
@@ -540,14 +546,14 @@ class DoctorUseCase:
                         "page for it - add %s.md under the guidance repo, or remove the facet "
                         "from the entry" % (entry.id, facet, facet),
                     ))
-        problems += self._reverted_problems(library, repo.local_path, entries)
+        problems += self._reverted_problems(snapshot, root, entries)
         problems += self._budget_problems([e for e in entries if e.is_candidate()])
-        problems += self._conventions_problems(library, repo.local_path)
-        problems += self._nonconforming_problems(library, repo.local_path, entries, unreadable, pages)
+        problems += self._conventions_problems(snapshot)
+        problems += self._nonconforming_problems(snapshot, entries, unreadable, pages)
         return problems
 
-    def _reverted_problems(self, library, root, entries):
-        ref = library.ref(root)
+    def _reverted_problems(self, snapshot, root, entries):
+        ref = snapshot.ref
         if ref is None:
             return []
         problems = []
@@ -590,13 +596,13 @@ class DoctorUseCase:
             newer = sha
         return None
 
-    def _conventions_problems(self, library, root):
-        ref = library.ref(root)
+    def _conventions_problems(self, snapshot):
+        ref = snapshot.ref
         if ref is None:
             return []
         recorded = 0
-        if CONVENTIONS_FILE in library.files(root):
-            raw = self._git.read_file_at(root, ref, CONVENTIONS_FILE)
+        if CONVENTIONS_FILE in snapshot.files:
+            raw = snapshot.read(CONVENTIONS_FILE)
             try:
                 text = raw.decode("utf-8") if raw is not None else None
             except UnicodeDecodeError:
@@ -622,9 +628,8 @@ class DoctorUseCase:
             "the text); file a `guidance-entry` item to carry it" % (CONVENTIONS_FILE, CONVENTIONS_VERSION),
         )]
 
-    def _nonconforming_problems(self, library, root, entries, unreadable, pages):
-        ref = library.ref(root)
-        if ref is None:
+    def _nonconforming_problems(self, snapshot, entries, unreadable, pages):
+        if snapshot.ref is None:
             return []
         paths = sorted(
             [e.id + ".md" for e in entries]
@@ -632,11 +637,11 @@ class DoctorUseCase:
         )
 
         def read_head(path):
-            raw = self._git.read_file_at(root, ref, path)
+            raw = snapshot.read(path)
             return "" if raw is None else raw.decode("utf-8", errors="replace")
 
         entry_ids = {
-            rel[: -len(".md")] for rel in library.files(root)
+            rel[: -len(".md")] for rel in snapshot.files
             if rel.endswith(".md") and rel.rsplit("/", 1)[-1] not in SKIPPED_NAMES
         }
         checked = {
@@ -658,7 +663,7 @@ class DoctorUseCase:
             fix="file a `guidance-entry` item to fix them",
         )]
 
-    def _fetch_problems(self, library, root):
+    def _fetch_problems(self, snapshot, root):
         problems = []
         status = self._guidance_sync_status.load()
         if status is not None and not status.ok:
@@ -673,7 +678,7 @@ class DoctorUseCase:
                 "guidance repo fetch failed at %s: %s - %s"
                 % (at.strftime("%Y-%m-%d %H:%M:%S"), status.detail, reading),
             ))
-        if library.ref(root) is None and library.has_origin(root):
+        if snapshot.ref is None and GuidanceLibrary(self._git).has_origin(root):
             problems.append(Problem(
                 "guidance",
                 "guidance repo has never been fetched - delivery has nothing to read until "
@@ -705,7 +710,7 @@ class DoctorUseCase:
             for o in overflows(candidates, projects, steps, budget)
         ]
 
-    def _facet_problems(self):
+    def _facet_problems(self, snapshot):
         declaring = [p for p in self._store.list_projects() if p.facets]
         if not declaring:
             return []
@@ -721,7 +726,7 @@ class DoctorUseCase:
                 "facets are declared but the guidance repo is missing at %s - restore it, "
                 "or run `lc project rm %s` then `lc init`" % (repo.local_path, GUIDANCE_WORKSPACE),
             )]
-        pages = self._concept_pages(repo.local_path)
+        pages = snapshot.concept_pages() if snapshot is not None else set()
         problems = []
         for project in declaring:
             for facet in project.facets:
@@ -751,9 +756,11 @@ class DoctorUseCase:
                 ))
         return problems
 
-    def _orphan_problems(self):
+    def _orphan_problems(self, pending, elapsed):
+        if pending is None:
+            return []
         problems = []
-        for entry in self._orphaned_worktrees.scan():
+        for entry in self._orphaned_worktrees.finish(pending, elapsed):
             pids = ", ".join(str(p) for p in entry.pids)
             if entry.exists:
                 text = "worktree %s has no active worker but %d live process(es): %s" % (

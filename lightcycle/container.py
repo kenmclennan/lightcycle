@@ -218,7 +218,7 @@ class Container:
             self.fs, self.machine, self.worktrees(),
             self.git, self.guidance_sync_status,
             self.config_reload_status, self.lock, self.github_budget(), self.sleep,
-            self.callout_preflight, self.phase_health_status,
+            self.callout_preflight, self.phase_health_status, self.monotonic,
         )
 
     def doctor_for_current_thread(self):

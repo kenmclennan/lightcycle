@@ -224,6 +224,11 @@ class FakeGit(GitPort, TeardownLedgerPort):
         self.calls.append(("read_file_at", root, ref, path))
         return self._ref_files.get(ref, {}).get(path)
 
+    def read_files_at(self, root, ref, paths):
+        self.calls.append(("read_files_at", root, ref, tuple(paths)))
+        files = self._ref_files.get(ref, {})
+        return {path: files.get(path) for path in paths}
+
     def added_at(self, root, ref, path):
         self.calls.append(("added_at", root, ref, path))
         return self._added.get(path)

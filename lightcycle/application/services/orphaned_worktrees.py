@@ -1,6 +1,6 @@
 import os
 from dataclasses import dataclass
-from typing import List
+from typing import Dict, List, Set
 
 from lightcycle.application.errors import UseCaseError
 
@@ -14,6 +14,11 @@ class OrphanedWorktree:
     pids: List[int]
 
 
+@dataclass(frozen=True)
+class OrphanCandidates:
+    by_dir: Dict[str, Set[str]]
+
+
 class OrphanedWorktrees:
     def __init__(self, store, fs, machine, worktrees, sleep):
         self._store = store
@@ -23,6 +28,12 @@ class OrphanedWorktrees:
         self._sleep = sleep
 
     def scan(self):
+        pending = self.begin()
+        if pending is None:
+            return []
+        return self.finish(pending, 0)
+
+    def begin(self):
         expected = self._expected_worktree_paths()
         candidates = {}
         wt_dirs = [
@@ -37,12 +48,15 @@ class OrphanedWorktrees:
             if names:
                 candidates[wt_dir] = names
         if not candidates:
-            return []
-        self._sleep(ORPHAN_RECHECK_SECONDS)
+            return None
+        return OrphanCandidates(candidates)
+
+    def finish(self, pending, elapsed):
+        self._sleep(max(0, ORPHAN_RECHECK_SECONDS - elapsed))
         expected = self._expected_worktree_paths()
         found = []
-        snapshot = self._machine.cwd_pids_under_roots(list(candidates))
-        for wt_dir, names in candidates.items():
+        snapshot = self._machine.cwd_pids_under_roots(list(pending.by_dir))
+        for wt_dir, names in pending.by_dir.items():
             by_worktree = self._group(wt_dir, snapshot[wt_dir])
             existing = set(self._fs.list_dir(wt_dir))
             found += self._existing(wt_dir, existing, expected, by_worktree, names)

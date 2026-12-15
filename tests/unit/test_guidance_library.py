@@ -52,3 +52,18 @@ class TestGuidanceLibrary(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGuidanceLibraryBatchedRead(unittest.TestCase):
+    def test_load_reads_every_entry_in_one_batched_call(self):
+        files = {"e%d.md" % i: _entry() for i in range(50)}
+        git = _git(files)
+
+        entries, problems = GuidanceLibrary(git).load(ROOT)
+
+        self.assertEqual(len(entries), 50)
+        self.assertEqual(problems, [])
+        names = [c[0] for c in git.calls]
+        self.assertEqual(names.count("read_files_at"), 1)
+        self.assertEqual(names.count("read_file_at"), 0)
+        self.assertEqual(names.count("list_files_at"), 1)

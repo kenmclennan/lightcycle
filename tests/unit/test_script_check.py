@@ -157,3 +157,24 @@ class TestRequiresEngine(CheckTestCase):
 
         messages = [m for ms in resp.lifecycle_problems.values() for m in ms]
         self.assertEqual(messages, [])
+
+
+class TestStepsParsedOncePerDirectory(CheckTestCase):
+    def test_two_problems_calls_on_one_instance_parse_the_steps_once(self):
+        write_script_bundle(self.root)
+        parsed = []
+        original = self.bundle.parse_step
+
+        def counting(role, roots):
+            parsed.append(role)
+            return original(role, roots)
+
+        self.bundle.parse_step = counting
+        scripts = WorkflowScripts(self.bundle, self.fs, _Config())
+
+        scripts.problems(self.root, "build")
+        after_first = len(parsed)
+        scripts.problems(self.root, "build")
+
+        self.assertEqual(after_first, len(self.bundle.step_roles(self.root)))
+        self.assertEqual(len(parsed), after_first)

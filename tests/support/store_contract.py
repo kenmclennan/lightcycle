@@ -1551,6 +1551,37 @@ class StoreContractBase:
         self.assertIn(open_tid, all_ids)
         self.assertIn(closed_tid, all_ids)
 
+    def test_integrity_nodes_match_all_nodes_for_fsck(self):
+        from lightcycle.domain.health import fsck
+        s = self.make_store()
+        never_closed = s.create_item("never closed", "d", shortcode="LC")
+        done_step = s.create_step(stage="a", role="agent", item=never_closed)
+        s.complete_node(done_step, "done")
+        closed_parent = s.create_item("closed parent", "d", shortcode="LC")
+        s.create_step(stage="a", role="agent", item=closed_parent)
+        s.complete_node(closed_parent, "shipped", disposition="completed", note="n")
+        dangling = s.create_item("dangling", "d", shortcode="LC")
+        s.add_artifact(dangling, "resolves", "LC-99999")
+        s.add_artifact(dangling, "filed-from", never_closed)
+        s.add_artifact(dangling, "note", "LC-99999")
+        s.complete_node(dangling, "shipped", disposition="completed", note="n")
+        watcher = s.create_step(stage="w", role="agent", item=never_closed)
+        s.set_watched_step(watcher, "LC-99999-1")
+        blocked = s.create_item("blocked", "d", shortcode="LC")
+        s.create_step(stage="a", role="agent", item=blocked, deps=[watcher])
+
+        def key(p):
+            return (p.node_id or "", p.message)
+
+        expected = sorted(fsck(s.all_nodes_including_done()), key=key)
+        actual = sorted(fsck(s.integrity_nodes()), key=key)
+
+        self.assertTrue(expected)
+        self.assertEqual(actual, expected)
+        self.assertEqual(
+            sorted(n.id for n in s.integrity_nodes()),
+            sorted(n.id for n in s.all_nodes_including_done()))
+
     def test_reopening_an_item_clears_its_close_fields_and_keeps_history(self):
         s = self.make_store()
         item = s.create_item("an item", "a description", shortcode="LC")
