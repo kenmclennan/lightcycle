@@ -97,10 +97,9 @@ class RunsAggregate:
         out = {i: [] for i in ids}
         if not ids:
             return out
-        placeholders = ", ".join("?" * len(ids))
-        rows = self._conn.execute(
-            "%s WHERE item IN (%s) ORDER BY opened_at, rowid" % (_RUN_SELECT, placeholders), ids
-        ).fetchall()
+        rows = self._fetch_in(
+            "%s WHERE item IN (%%s) ORDER BY opened_at, rowid" % _RUN_SELECT, ids
+        )
         for row in rows:
             record = self._run_row_to_record(row)
             out[record.item].append(record)

@@ -204,10 +204,7 @@ class ItemsAggregate:
         out = {i: None for i in ids}
         if not ids:
             return out
-        placeholders = ", ".join("?" * len(ids))
-        rows = self._conn.execute(
-            "SELECT id, workflow FROM items WHERE id IN (%s)" % placeholders, ids
-        ).fetchall()
+        rows = self._fetch_in("SELECT id, workflow FROM items WHERE id IN (%s)", ids)
         for item_id, workflow in rows:
             out[item_id] = workflow
         return out
@@ -216,13 +213,16 @@ class ItemsAggregate:
         ids = list(dict.fromkeys(tids))
         if not ids:
             return {}
-        placeholders = ", ".join("?" * len(ids))
-        out = {n.id: n for n in self._select_steps("id IN (%s)" % placeholders, ids)}
-        rest = [i for i in ids if i not in out]
-        if rest:
-            placeholders = ", ".join("?" * len(rest))
-            for node in self._select_items("id IN (%s)" % placeholders, rest):
+        out = {}
+        for chunk in self._id_chunks(ids):
+            placeholders = ", ".join("?" * len(chunk))
+            for node in self._select_steps("id IN (%s)" % placeholders, chunk):
                 out[node.id] = node
+            rest = [i for i in chunk if i not in out]
+            if rest:
+                placeholders = ", ".join("?" * len(rest))
+                for node in self._select_items("id IN (%s)" % placeholders, rest):
+                    out[node.id] = node
         return out
 
     def get_node(self, tid):
@@ -333,9 +333,10 @@ class ItemsAggregate:
         out = {i: [] for i in ids}
         if not ids:
             return out
-        placeholders = ", ".join("?" * len(ids))
-        for step in self._select_steps("item IN (%s)" % placeholders, ids):
-            out[step.item].append(step)
+        for chunk in self._id_chunks(ids):
+            placeholders = ", ".join("?" * len(chunk))
+            for step in self._select_steps("item IN (%s)" % placeholders, chunk):
+                out[step.item].append(step)
         return out
 
     def nodes_closed_since(self, since_date):

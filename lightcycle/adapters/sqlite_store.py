@@ -720,30 +720,39 @@ class SqliteStore(
             closed_at=d["closed_at"],
         )
 
+    def _id_chunks(self, ids):
+        size = max(1, self._conn.getlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER) - 8)
+        unique = list(dict.fromkeys(ids))
+        for start in range(0, len(unique), size):
+            yield unique[start : start + size]
+
+    def _fetch_in(self, sql, ids, lead=()):
+        rows = []
+        for chunk in self._id_chunks(ids):
+            placeholders = ", ".join("?" * len(chunk))
+            rows.extend(self._conn.execute(sql % placeholders, (*lead, *chunk)).fetchall())
+        return rows
+
     def _unresolved_deps(self, ids):
         if not ids:
             return {}
-        placeholders = ", ".join("?" * len(ids))
         out = {}
-        for node_id, blocker_id in self._conn.execute(
+        for node_id, blocker_id in self._fetch_in(
             "SELECT d.node_id, d.blocked_by FROM deps d "
             "LEFT JOIN steps s ON s.id = d.blocked_by "
             "LEFT JOIN items i ON i.id = d.blocked_by "
-            "WHERE COALESCE(s.state, i.state, 'ready') != 'done' AND d.node_id IN (%s)"
-            % placeholders,
+            "WHERE COALESCE(s.state, i.state, 'ready') != 'done' AND d.node_id IN (%s)",
             ids,
-        ).fetchall():
+        ):
             out.setdefault(node_id, []).append(blocker_id)
         return out
 
     def _child_states_of(self, item_ids):
         if not item_ids:
             return {}
-        placeholders = ", ".join("?" * len(item_ids))
-        rows = self._conn.execute(
-            "SELECT id, item, state, assignee, role FROM steps WHERE item IN (%s)" % placeholders,
-            item_ids,
-        ).fetchall()
+        rows = self._fetch_in(
+            "SELECT id, item, state, assignee, role FROM steps WHERE item IN (%s)", item_ids
+        )
         deps = self._unresolved_deps([r[0] for r in rows])
         out = {}
         for step_id, item, state, assignee, role in rows:
@@ -765,13 +774,12 @@ class SqliteStore(
         if not rows:
             return []
         ids = [r[0] for r in rows]
-        placeholders = ", ".join("?" * len(ids))
         artifacts_by_id = {}
-        for item_id, atype, value, label, internal, kind in self._conn.execute(
+        for item_id, atype, value, label, internal, kind in self._fetch_in(
             "SELECT item_id, atype, value, label, internal, kind FROM artifacts "
-            "WHERE item_id IN (%s) ORDER BY rowid" % placeholders,
+            "WHERE item_id IN (%s) ORDER BY rowid",
             ids,
-        ).fetchall():
+        ):
             artifacts_by_id.setdefault(item_id, []).append(
                 Artifact(type=atype, value=value, label=label, internal=bool(internal), kind=kind)
             )
