@@ -56,3 +56,12 @@ class TestFooterPhaseFailure(unittest.TestCase):
         self.assertIn("pool starting", text)
         text, _ = self._segment(_health(), running=False)
         self.assertIn("pool not running", text)
+    def test_a_failing_read_shows_in_the_pool_segment(self):
+        glyph = FOOTER_GLYPHS["pool-phase-failing"].glyph
+        read = PhaseFailureRecord("list_prs acme/widget", "exit 1: boom", 0, 120, 3, "polls")
+        text, _ = self._segment(PhaseHealth(PID, (), (read,)))
+        self.assertEqual(text, "%s pool phase failing · list_prs acme/widget 2m (p)" % glyph)
+        text, _ = self._segment(PhaseHealth(
+            PID, (PhaseFailureRecord("monitor", "boom", 0, 30, 6),), (read,)))
+        self.assertEqual(
+            text, "%s pool phase failing · list_prs acme/widget 2m +1 (p)" % glyph)

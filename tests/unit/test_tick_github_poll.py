@@ -544,3 +544,20 @@ class TestWritesStayOffTheTick(unittest.TestCase):
         self.assertLessEqual(applied_at, _POLL + _TICK)
         self.assertEqual(rig.github.update_calls, [(rig.url, "h1")])
         self.assertIn("Branch updated onto main", rig.notes())
+
+
+class TestTickReadFailures(unittest.TestCase):
+    def test_a_tick_carries_the_polls_read_failures(self):
+        github = FakeGitHub(updated_ats={_PR: 1.0}, head_shas={_PR: "a"})
+        snapshot = PrSnapshot(github)
+        monitor = _ProbeMonitor(snapshot, lambda s: s.pr_sync_state(_PR))
+        tick = _tick(monitor, _gate(snapshot, github, InlineGithubPollRunner()))
+
+        first = tick.execute(TickInput(now=0.0))
+        self.assertEqual(first.read_failures, ())
+        github._failing_calls.add("list_prs")
+        carried = [tick.execute(TickInput(now=float(now))) for now in (60, 120, 180)]
+
+        self.assertEqual([r.ticks for r in carried[0].read_failures], [1])
+        self.assertEqual([r.ticks for r in carried[2].read_failures], [3])
+        self.assertEqual(carried[2].read_failures[0].phase, "list_prs acme/widget")

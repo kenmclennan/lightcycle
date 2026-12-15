@@ -5,8 +5,9 @@ class RecordPhaseHealthUseCase:
     def __init__(self, phase_health_status):
         self._status = phase_health_status
 
-    def recorded(self, pid, now, failures):
-        self._status.save(phase_health_recorded(self._status.load(), pid, now, failures))
+    def recorded(self, pid, now, failures, reads=()):
+        self._status.save(
+            phase_health_recorded(self._status.load(), pid, now, failures, reads))
 
 
 class PhaseHealthReadingUseCase:
