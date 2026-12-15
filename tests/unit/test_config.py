@@ -605,8 +605,8 @@ class TestTrustedAuthors(unittest.TestCase):
             _cfg().guidance_shortcode()
 
     def test_the_held_comment_shortcode_is_seeded_hld_with_an_env_override(self):
-        self.assertEqual(dict(_SEED_KEYS)["held-comment-shortcode"], "HLD")
-        self.assertEqual(_cfg(held_comment_shortcode="HLD").held_comment_shortcode(), "HLD")
+        self.assertEqual(dict(_SEED_KEYS)["held-comment-shortcode"], "CMT")
+        self.assertEqual(_cfg(held_comment_shortcode="CMT").held_comment_shortcode(), "CMT")
         env = _cfg(environ={"LC_HELD_COMMENT_SHORTCODE": "ZZZ"})
         self.assertEqual(env.held_comment_shortcode(), "ZZZ")
 

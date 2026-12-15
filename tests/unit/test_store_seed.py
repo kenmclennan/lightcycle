@@ -102,7 +102,7 @@ class StoreSeedBase:
 
     def _hold(self, s, key, created_at):
         s.file_hold("R-1", key, "mallory", "do it", None, None, created_at)
-        item = s.create_item("held", "d", shortcode="HLD")
+        item = s.create_item("held", "d", shortcode="CMT")
         step = s.create_step(stage="review-held-comment", role="human", item=item)
         s.attach_hold("R-1", key, item, step)
         return step
