@@ -97,6 +97,10 @@ class StorePort(ABC):
         pass
 
     @abstractmethod
+    def step_whens(self):
+        pass
+
+    @abstractmethod
     def type_of(self, tid):
         pass
 

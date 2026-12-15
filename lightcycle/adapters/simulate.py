@@ -167,13 +167,9 @@ class RecordingGit(GitPort, TeardownLedgerPort):
         self._record("read_files_at", root, ref, tuple(paths))
         return {path: None for path in paths}
 
-    def added_at(self, root, ref, path):
-        self._record("added_at", root, ref, path)
-        return None
-
-    def last_change_at(self, root, ref, path):
-        self._record("last_change_at", root, ref, path)
-        return None
+    def path_dates(self, root, ref, paths):
+        self._record("path_dates", root, ref, tuple(paths))
+        return {path: (None, None) for path in paths}
 
     def commits_touching(self, root, ref, path, limit):
         self._record("commits_touching", root, ref, path, limit)

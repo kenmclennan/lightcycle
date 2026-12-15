@@ -229,13 +229,9 @@ class FakeGit(GitPort, TeardownLedgerPort):
         files = self._ref_files.get(ref, {})
         return {path: files.get(path) for path in paths}
 
-    def added_at(self, root, ref, path):
-        self.calls.append(("added_at", root, ref, path))
-        return self._added.get(path)
-
-    def last_change_at(self, root, ref, path):
-        self.calls.append(("last_change_at", root, ref, path))
-        return self._approvals.get(path, ())
+    def path_dates(self, root, ref, paths):
+        self.calls.append(("path_dates", root, ref, tuple(paths)))
+        return {p: (self._added.get(p), self._approvals.get(p, ())) for p in paths}
 
     def commits_touching(self, root, ref, path, limit):
         self.calls.append(("commits_touching", root, ref, path, limit))

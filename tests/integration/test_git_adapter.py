@@ -550,23 +550,45 @@ class TestGitAdapterGuidanceRef(unittest.TestCase):
         self.assertNotIn(
             "only-on-branch.md", self.adapter.list_files_at(self.clone, "origin/main"))
 
-    def test_added_at_reads_the_earliest_adding_commit_of_a_path(self):
-        added = self.adapter.added_at(self.clone, "origin/main", "a.md")
-        self.assertRegex(added, r"^\d{4}-\d{2}-\d{2}T")
-        self.assertIsNone(self.adapter.added_at(self.clone, "origin/main", "nope.md"))
-        self.assertIsNone(self.adapter.added_at(self.clone, "origin/nope", "a.md"))
+    def _reference_added(self, path):
+        out = _git(self.clone, "log", "--diff-filter=A", "--format=%cI", "origin/main", "--", path)
+        lines = [line.strip() for line in out.stdout.splitlines() if line.strip()]
+        return lines[-1] if lines else None
 
-    def test_last_change_at_reads_the_latest_commit_touching_a_path(self):
-        first = self.adapter.last_change_at(self.clone, "origin/main", "a.md")
-        _commit(self.clone, "a.md", "v2")
+    def _reference_last_change(self, path):
+        out = _git(
+            self.clone, "log", "-1", "--first-parent", "--format=%H%x1f%cI%x1f%s",
+            "origin/main", "--", path)
+        line = out.stdout.strip("\n")
+        if not line.strip():
+            return ()
+        sha, _, rest = line.partition("\x1f")
+        committed, _, subject = rest.partition("\x1f")
+        return (sha, committed, subject)
+
+    def test_path_dates_matches_the_per_path_log_reads(self):
+        _commit(self.clone, "a.md", "v2", "modify a")
+        _commit(self.clone, "gone.md", "x", "add gone")
+        _git(self.clone, "rm", "-q", "gone.md")
+        _git(self.clone, "commit", "-q", "-m", "remove gone")
+        _commit(self.clone, "gone.md", "y", "re-add gone")
+        _git(self.clone, "checkout", "-q", "-b", "side")
+        _commit(self.clone, "side.md", "s", "add side")
+        _git(self.clone, "checkout", "-q", "main")
+        _commit(self.clone, "main-only.md", "m", "add main-only")
+        _git(self.clone, "merge", "-q", "--no-ff", "-m", "merge side", "side")
         _git(self.clone, "push", "-q", "origin", "main")
-        second = self.adapter.last_change_at(self.clone, "origin/main", "a.md")
-        self.assertNotEqual(first[0], second[0])
-        self.assertRegex(second[1], r"^\d{4}-\d{2}-\d{2}T")
-        self.assertEqual(len(second[0]), 40)
-        self.assertTrue(second[2])
-        self.assertEqual(self.adapter.last_change_at(self.clone, "origin/main", "nope.md"), ())
-        self.assertIsNone(self.adapter.last_change_at(self.clone, "origin/nope", "a.md"))
+        paths = ["a.md", "gone.md", "side.md", "main-only.md", "nope.md"]
+        got = self.adapter.path_dates(self.clone, "origin/main", paths)
+        self.assertEqual(sorted(got), sorted(paths))
+        for path in paths:
+            self.assertEqual(
+                got[path], (self._reference_added(path), self._reference_last_change(path)), path)
+        self.assertEqual(got["nope.md"], (None, ()))
+        self.assertEqual(len(got["a.md"][1][0]), 40)
+        self.assertEqual(
+            self.adapter.path_dates(self.clone, "origin/nope", ["a.md", "b.md"]),
+            {"a.md": (None, None), "b.md": (None, None)})
 
     def test_commits_touching_lists_newest_first_and_honours_the_limit(self):
         _commit(self.clone, "a.md", "v2")

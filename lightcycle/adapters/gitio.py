@@ -322,24 +322,46 @@ def read_file_at(root, ref, path):
     return proc.stdout if proc.returncode == 0 else None
 
 
-def added_at(root, ref, path):
-    proc = git(root, "log", "--diff-filter=A", "--format=%cI", ref, "--", path)
-    if proc.returncode != 0:
-        return None
-    lines = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
-    return lines[-1] if lines else None
-
-
-def last_change_at(root, ref, path):
-    proc = git(root, "log", "-1", "--first-parent", "--format=%H%x1f%cI%x1f%s", ref, "--", path)
-    if proc.returncode != 0:
-        return None
-    line = proc.stdout.strip("\n")
-    if not line.strip():
-        return ()
-    sha, _, rest = line.partition("\x1f")
-    committed, _, subject = rest.partition("\x1f")
-    return (sha, committed, subject)
+def path_dates(root, ref, paths):
+    wanted = set(paths)
+    added, last = {}, {}
+    added_ok = last_ok = False
+    proc = git(
+        root, "log", "--first-parent", "--name-only", "-z", "--no-renames",
+        "--format=%x01%H%x1f%cI%x1f%s", ref, "--", ".")
+    if proc.returncode == 0:
+        last_ok = True
+        for record in proc.stdout.split("\x01"):
+            if not record:
+                continue
+            header, *names = record.split("\0")
+            sha, _, rest = header.partition("\x1f")
+            committed, _, subject = rest.partition("\x1f")
+            for name in names:
+                name = name.strip("\n")
+                if name in wanted and name not in last:
+                    last[name] = (sha, committed, subject)
+    proc = git(
+        root, "log", "--diff-filter=A", "--name-only", "-z", "--no-renames",
+        "--format=%x01%cI", ref, "--", ".")
+    if proc.returncode == 0:
+        added_ok = True
+        for record in proc.stdout.split("\x01"):
+            if not record:
+                continue
+            header, *names = record.split("\0")
+            committed = header.strip()
+            for name in names:
+                name = name.strip("\n")
+                if name in wanted and committed:
+                    added[name] = committed
+    return {
+        path: (
+            (added.get(path) if added_ok else None),
+            (last.get(path, ()) if last_ok else None),
+        )
+        for path in paths
+    }
 
 
 def commits_touching(root, ref, path, limit):
@@ -597,11 +619,8 @@ class GitAdapter(GitPort):
                 out[path] = None
         return out
 
-    def added_at(self, root, ref, path):
-        return added_at(root, ref, path)
-
-    def last_change_at(self, root, ref, path):
-        return last_change_at(root, ref, path)
+    def path_dates(self, root, ref, paths):
+        return path_dates(root, ref, paths)
 
     def commits_touching(self, root, ref, path, limit):
         return commits_touching(root, ref, path, limit)

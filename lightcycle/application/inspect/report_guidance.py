@@ -88,7 +88,9 @@ class ReportGuidanceUseCase:
         opportunity = {e.id: 0 for e in entries}
         spawns = 0
         work = {}
-        steps = self._store.all_steps_including_done()
+        contexts = {}
+        projects = {}
+        steps = self._store.step_whens()
         items = {i.id: i for i in self._store.all_items_including_done()}
         catalog = ProjectRegistry(self._store).catalog()
         delivered = self._records("guidance-delivered")
@@ -116,15 +118,16 @@ class ReportGuidanceUseCase:
                 continue
             spawns += 1
             item = items.get(step.item)
-            project = self._project(catalog, item)
+            if step.item not in projects:
+                projects[step.item] = self._project(catalog, item)
+            project = projects[step.item]
             facets = project.facets if project else ()
             repo = project.identity if project else (item.repo if item is not None else None) or None
             label = item.project if item is not None else None
             parsed = parse_pin(item.workflow) if item is not None else None
             origin = parsed[0] if parsed else None
-            for entry in entries:
-                if matches(entry, facets, repo, label, step.stage, origin):
-                    opportunity[entry.id] += 1
+            context = (tuple(facets), repo, label, step.stage, origin)
+            contexts[context] = contexts.get(context, 0) + 1
             if project is not None:
                 key, registered = project.identity, True
             else:
@@ -134,6 +137,10 @@ class ReportGuidanceUseCase:
             bucket["spawns"] += 1
             step_key = (step.stage, origin)
             bucket["steps"][step_key] = bucket["steps"].get(step_key, 0) + 1
+        for (facets, repo, label, stage, origin), count in contexts.items():
+            for entry in entries:
+                if matches(entry, facets, repo, label, stage, origin):
+                    opportunity[entry.id] += count
         usage = {
             i: Usage(all_deliveries.get(i, 0), all_citations.get(i, 0), last.get(i))
             for i in known
@@ -213,25 +220,19 @@ class ReportGuidanceUseCase:
                 unreached, failure.stderr.strip() or "gh exited %d" % failure.returncode))
         return results, notes
 
-    def _added(self, root, entries, usage):
+    def _dates(self, root, entries, usage):
         ref = GuidanceLibrary(self._git).ref(root)
-        if ref is None:
-            return {}
-        return {
-            e.id: self._git.added_at(root, ref, e.id + ".md")
-            for e in entries
-            if e.status == "stable" and usage[e.id].last_delivered is None
-        }
-
-    def _approvals(self, root, entries):
-        ref = GuidanceLibrary(self._git).ref(root)
-        if ref is None:
-            return {}
-        return {
-            e.id: Approval.from_git(self._git.last_change_at(root, ref, e.id + ".md"))
-            for e in entries
-            if e.status == "stable"
-        }
+        stable = [e for e in entries if e.status == "stable"]
+        if ref is None or not stable:
+            return {}, {}
+        dates = self._git.path_dates(root, ref, [e.id + ".md" for e in stable])
+        added, approvals = {}, {}
+        for e in stable:
+            when, last_change = dates[e.id + ".md"]
+            if usage[e.id].last_delivered is None:
+                added[e.id] = when
+            approvals[e.id] = Approval.from_git(last_change)
+        return added, approvals
 
     def execute(self, now, since=None):
         project = self._store.get_project(GUIDANCE_WORKSPACE)
@@ -247,8 +248,7 @@ class ReportGuidanceUseCase:
         thresholds = Thresholds(
             self._config.guidance_unused_after_deliveries(), self._config.guidance_dormant_days())
         moment = datetime.datetime.fromtimestamp(now).astimezone()
-        added = self._added(project.local_path, entries, usage)
-        approvals = self._approvals(project.local_path, entries)
+        added, approvals = self._dates(project.local_path, entries, usage)
         rows = [
             dataclasses.replace(
                 r, deliveries=window[r.id][0], citations=window[r.id][1],
