@@ -435,6 +435,14 @@ class FakeStore(StorePort):
             return None
         return record.get("workflow")
 
+    def item_workflows_of_many(self, item_ids):
+        return {i: self.item_workflow(i) for i in dict.fromkeys(item_ids)}
+
+    def nodes_of_many(self, tids):
+        return {
+            t: n for t in dict.fromkeys(tids) if (n := self.find_node(t)) is not None
+        }
+
     def get_step(self, tid):
         record = self._get(tid)
         if record.get("type") != "step":
@@ -1033,6 +1041,9 @@ class FakeStore(StorePort):
             r for r in self._runs
             if r.item == item and (pid is None or r.pass_id == pid)
         ]
+
+    def runs_of_many(self, items):
+        return {i: self.runs_of(i) for i in dict.fromkeys(items)}
 
     def open_runs_of(self, item, pid=None):
         return [r for r in self.runs_of(item, pid) if r.is_open]

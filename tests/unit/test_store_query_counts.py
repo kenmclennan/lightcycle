@@ -135,6 +135,96 @@ class TestRollupQueryCount(unittest.TestCase):
         self.assertEqual(small, large)
 
 
+_REVIEW_METAS = {
+    "writer": {"model": "sonnet", "step": "write-code", "routes": {"done": "review-code"},
+               "phase": "code"},
+    "reviewer": {"model": "sonnet", "step": "review-code",
+                 "routes": {"done": "await-merge", "rejected": "write-code"},
+                 "phase": "code", "review": "done"},
+    "gate": {"step": "await-merge", "phase": "code", "sends-back": "changes",
+             "routes": {"changes": "write-code", "merged": "cleanup"},
+             "on_pr_feedback": "handle-feedback", "on_mention_token": "@lc"},
+    "handle-feedback": {"model": "sonnet", "step": "handle-feedback",
+                        "routes": {"done": "await-merge"}, "phase": "code"},
+}
+
+
+class _ReviewFlows:
+    def __init__(self):
+        from tests.support.fake_fs import flow_from_metas
+        self._flow = flow_from_metas(_REVIEW_METAS)
+
+    def resolve_selection(self, selector):
+        return selector
+
+    def load_flow(self, name=None, project=None):
+        return self._flow
+
+
+def _close(s, item, stage, outcome="done"):
+    step = create_owned_step(s, stage, role="agent", item=item, stage=stage)
+    s.claim_ready("agent")
+    s.complete_node(step, outcome)
+    return step
+
+
+def _review_yield_store(closed_count):
+    import json
+    from lightcycle.domain.feedback import ReviewEscape
+
+    s = make_sqlite_store()
+    for i in range(closed_count):
+        item = s.create_item("closed %d" % i, "a description", shortcode="GRID", workflow="o/w@v1")
+        s.open_pass(item)
+        rid = s.open_run(item, s.current_pass(item).id, "code")
+        s.set_pr(rid, "https://github.com/x/y/pull/%d" % i)
+        _close(s, item, "write-code")
+        review = _close(s, item, "review-code")
+        if i % 2 == 0:
+            s.add_artifact(
+                review, "review-verdict", json.dumps({"pass": ["done"], "phase": "code"}),
+                internal=True)
+        if i % 3 == 0:
+            s.add_artifact(review, "review-findings", json.dumps([]), internal=True)
+        if i < 5:
+            gate = _close(s, item, "await-merge", "changes")
+            feedback = create_owned_step(
+                s, "handle-feedback", role="agent", item=item, stage="handle-feedback")
+            s.set_watched_step(feedback, gate)
+            s.claim_ready("agent")
+            s.complete_node(feedback, "done")
+            s.add_artifact(feedback, "rework-decision", "x", label="inline:%d" % i, internal=True)
+            for trigger, via in ((gate, "change-request"), (feedback, "pr-comment")):
+                s.record_escape(ReviewEscape(
+                    trigger_step=trigger, item=item, run_id=rid, verdict_step=review,
+                    via=via, at="2026-01-01T00:00:00+00:00", note="n", source="unknown",
+                    authors=None))
+            fix = s.create_item("fix %d" % i, "a description", shortcode="GRID")
+            s.add_artifact(fix, "caused-by", item)
+            s.add_artifact(fix, "found-by", "ken")
+        s.complete_node(item, "merged", disposition="completed")
+    return s
+
+
+def _review_yield_query_count(closed_count):
+    from lightcycle.application.feedback.review_yield import ReviewYieldUseCase
+
+    s = _review_yield_store(closed_count)
+    counter = QueryCounter(s._conn)
+    report = ReviewYieldUseCase(s, _ReviewFlows()).execute(None)
+    rows = [row for stage in report["stages"] for row in stage["verdict_rows"]]
+    escapes = [row for stage in report["stages"] for row in stage["escape_rows"]]
+    assert rows
+    assert any(r["kind"] == "rework" for r in escapes)
+    assert any(r["kind"] == "post-merge" for r in escapes)
+    return counter.count
+
+
+class TestReviewYieldQueryCount(unittest.TestCase):
+    def test_review_yield_issues_the_same_number_of_queries_at_10_and_200_closed_items(self):
+        self.assertEqual(_review_yield_query_count(10), _review_yield_query_count(200))
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -67,10 +67,10 @@ _SEVERAL_FLOW = flow_from_metas(dict(
 
 
 class _Rig:
-    def __init__(self, flow=_FLOW):
+    def __init__(self, flow=_FLOW, workflow=None):
         self.flow = flow
         self.store = FakeStore()
-        self.item = self.store.create_item("feature", "d")
+        self.item = self.store.create_item("feature", "d", workflow=workflow)
         self.rid = plant_pr(self.store, self.item, "https://github.com/x/y/pull/1", phase="code")
         self.complete = CompleteStepUseCase(self.store, _FlowAdapter(flow), worktrees=NoopWorktrees(), config=None)
         self.current = self.store.create_step(stage="write-code", role="agent", item=self.item)
@@ -97,13 +97,9 @@ def _records_of(store, step):
 
 
 class _PinnedFlows(_FlowAdapter):
-    def __init__(self, flows, pins=None):
+    def __init__(self, flows):
         super().__init__(_FLOW)
         self.flows = flows
-        self.pins = pins or {}
-
-    def workflow_for(self, step):
-        return self.pins.get(step.item, "o/w@old")
 
     def resolve_selection(self, selector):
         return selector if "@" in selector else "%s@new" % selector
@@ -1019,13 +1015,13 @@ class TestVerdictRecord(unittest.TestCase):
 
 class TestPrunedPins(unittest.TestCase):
     def _reviewed(self):
-        rig = _Rig()
+        rig = _Rig(workflow="o/w@old")
         rig.done("done")
         review = rig.done("done")
         return rig, review
 
-    def _report(self, rig, flows, pins=None):
-        return ReviewYieldUseCase(rig.store, _PinnedFlows(flows, pins)).execute(None)
+    def _report(self, rig, flows):
+        return ReviewYieldUseCase(rig.store, _PinnedFlows(flows)).execute(None)
 
     def test_a_recorded_verdict_is_counted_when_no_workflow_loads(self):
         rig, _review = self._reviewed()
@@ -1074,13 +1070,13 @@ class TestPrunedPins(unittest.TestCase):
         rig, review = self._reviewed()
         odd = rig.store.create_step(stage="mystery", role="agent", item=rig.item)
         rig.store.complete_step_atomic(odd, "done", None, None)
-        gone = rig.store.create_item("gone", "d")
+        gone = rig.store.create_item("gone", "d", workflow="p/x@gone")
         plant_pr(rig.store, gone, "https://github.com/x/y/pull/2", phase="code")
         rig.current = rig.store.create_step(stage="write-code", role="agent", item=gone)
         rig.done("done")
         rig.done("done")
         _unrecord(rig.store, rig.item, gone)
-        report = self._report(rig, {"o/w@old": _FLOW}, {gone: "p/x@gone"})
+        report = self._report(rig, {"o/w@old": _FLOW})
         (stage,) = report["stages"]
         self.assertEqual([r["step"] for r in stage["verdict_rows"]], [review])
         self.assertEqual((report["unresolved_steps"], report["undeclared_steps"]), (2, 1))
@@ -1112,6 +1108,24 @@ class TestPrunedPins(unittest.TestCase):
         self.assertEqual(
             (stage["passes"], stage["rejections"], stage["pass_outcome"]),
             (1, 1, "next, complete"))
+
+
+class TestReviewYieldBulkInputs(unittest.TestCase):
+    def test_an_escape_whose_nodes_are_gone_is_unattributed(self):
+        rig = _Rig()
+        rig.to_gate()
+        rig.done("changes", note="rename")
+        stray = rig.store.create_step(stage="await-merge", role="agent", item=rig.item)
+        rig.store.record_escape(ReviewEscape(
+            trigger_step=stray, item=rig.item, run_id=rig.rid, verdict_step="GONE-1.9",
+            via="change-request", at="2026-10-01T09:00:00+00:00", note="n", source="unknown",
+            authors=None))
+        orphan = rig.store.create_item("orphan", "d")
+        rig.store.add_artifact(orphan, "caused-by", "NOPE-7")
+        report = ReviewYieldUseCase(rig.store, _FlowAdapter(_FLOW)).execute(None)
+        self.assertEqual(
+            [(r["kind"], r["verdict_step"]) for r in report["unattributed_escapes"]],
+            [("rework", "GONE-1.9"), ("post-merge", None)])
 
 
 class _DataRootConfig:
