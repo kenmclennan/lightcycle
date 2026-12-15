@@ -31,6 +31,18 @@ class StepsAggregate:
             ).fetchall()
         ]
 
+    def labels_of_many(self, tids):
+        ids = list(dict.fromkeys(tids))
+        out = {t: [] for t in ids}
+        if not ids:
+            return out
+        placeholders = ", ".join("?" * len(ids))
+        for node_id, label in self._conn.execute(
+            "SELECT node_id, label FROM labels WHERE node_id IN (%s)" % placeholders, ids
+        ).fetchall():
+            out[node_id].append(label)
+        return out
+
     def reclaim(self, tid):
         try:
             cur = self._conn.execute(
@@ -393,6 +405,20 @@ class StepsAggregate:
             "SELECT state, ts FROM history WHERE node_id = ? ORDER BY seq ASC", (tid,)
         ).fetchall()
         return [(r[0], r[1]) for r in rows]
+
+    def history_of_many(self, tids):
+        ids = list(dict.fromkeys(tids))
+        out = {t: [] for t in ids}
+        if not ids:
+            return out
+        placeholders = ", ".join("?" * len(ids))
+        for node_id, state, ts in self._conn.execute(
+            "SELECT node_id, state, ts FROM history WHERE node_id IN (%s) ORDER BY seq ASC"
+            % placeholders,
+            ids,
+        ).fetchall():
+            out[node_id].append((state, ts))
+        return out
 
     def steps_at_step(self, step):
         return self._select_steps("stage = ?", (step,))

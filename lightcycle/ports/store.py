@@ -209,6 +209,10 @@ class StorePort(ABC):
         pass
 
     @abstractmethod
+    def labels_of_many(self, tids):
+        pass
+
+    @abstractmethod
     def items_with_label(self, label):
         pass
 
@@ -469,11 +473,19 @@ class StorePort(ABC):
         pass
 
     @abstractmethod
+    def children_of_many(self, item_ids):
+        pass
+
+    @abstractmethod
     def claimed_steps(self):
         pass
 
     @abstractmethod
     def history(self, tid):
+        pass
+
+    @abstractmethod
+    def history_of_many(self, tids):
         pass
 
     @abstractmethod

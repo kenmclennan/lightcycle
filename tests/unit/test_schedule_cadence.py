@@ -3,7 +3,7 @@ import unittest
 
 from lightcycle.application.errors import UseCaseError
 from lightcycle.application.flow.engine_steps import SCHEDULE_ORIGIN_LABEL
-from lightcycle.application.work.automation import is_automation_item
+from lightcycle.application.work.automation import automation_item_ids
 from tests.support.fake_git import FakeGit
 from tests.support.schedule_fakes import (
     ScheduleRig,
@@ -61,7 +61,7 @@ class TestFiring(unittest.TestCase):
         kinds = {a.type: a.value for a in rig.store.item_artifacts(item_id)}
         self.assertEqual(item.repo, "acme/app")
         self.assertIn("schedule-state", kinds)
-        self.assertTrue(is_automation_item(rig.store, item))
+        self.assertTrue(item.id in automation_item_ids(rig.store, [item]))
         self.assertIn("schedule-guard:materials-changed", labels)
 
     def test_the_project_shortcode_is_the_default(self):

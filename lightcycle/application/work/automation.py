@@ -18,8 +18,9 @@ AUTOMATION_LABELS = frozenset({
 })
 
 
-def is_automation_item(store, item):
-    return bool(AUTOMATION_LABELS.intersection(store.labels_of(item.id)))
+def automation_item_ids(store, items):
+    labels = store.labels_of_many([i.id for i in items])
+    return {item_id for item_id, found in labels.items() if AUTOMATION_LABELS.intersection(found)}
 
 
 @dataclass(frozen=True)
@@ -45,9 +46,12 @@ class AutomationUseCase:
         self._store = store
 
     def execute(self, input: AutomationInput) -> AutomationTotal:
-        items = [
+        closed = [
             i for i in self._store.all_items_including_done()
-            if is_closed_item(i) and _closed_on(i, input.day) and is_automation_item(self._store, i)
+            if is_closed_item(i) and _closed_on(i, input.day)
         ]
-        children = [s for i in items for s in self._store.children(i.id)]
+        ids = automation_item_ids(self._store, closed)
+        items = [i for i in closed if i.id in ids]
+        by_item = self._store.children_of_many([i.id for i in items])
+        children = [s for i in items for s in by_item[i.id]]
         return AutomationTotal(count=len(items), spend=item_cost(children))

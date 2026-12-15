@@ -2,7 +2,7 @@ import datetime
 from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
-from lightcycle.application.work.automation import is_automation_item
+from lightcycle.application.work.automation import automation_item_ids
 from lightcycle.application.work.item_partition import is_backlogged_item, is_closed_item
 from lightcycle.application.work.project_of import project_of
 from lightcycle.domain.work import DayFilter, ItemCost, ProjectIdentity, item_cost, parse_timestamp
@@ -105,7 +105,7 @@ def _project_label(project):
     return project if project is not None else "No project"
 
 
-def _project_reports(store, items, sections):
+def _project_reports(store, items, sections, steps_by_item):
     groups: Dict[Optional[str], list] = {}
     for item in items:
         groups.setdefault(_project_key(store, item), []).append(item)
@@ -116,7 +116,7 @@ def _project_reports(store, items, sections):
             project=project,
             completed=sum(1 for i in group if i.disposition == "completed"),
             abandoned=sum(1 for i in group if i.disposition in ("abandoned", "aborted")),
-            spend=item_cost([s for i in group for s in store.children(i.id)]),
+            spend=item_cost([s for i in group for s in steps_by_item.get(i.id, [])]),
             delivered=tuple(lists.get("Delivered", ())),
             fixed=tuple(lists.get("Fixed", ())),
             improved=tuple(lists.get("Improved", ())),
@@ -132,17 +132,20 @@ class ReportUseCase:
     def execute(self, input: ReportInput) -> ReportResponse:
         all_items = self._store.all_items_including_done()
         closed_in_range = [i for i in all_items if is_closed_item(i) and _closed_on(i, input.day_filter)]
-        automation_items = [i for i in closed_in_range if is_automation_item(self._store, i)]
-        automation_ids = {i.id for i in automation_items}
+        automation_ids = automation_item_ids(self._store, closed_in_range)
+        automation_items = [i for i in closed_in_range if i.id in automation_ids]
         items = [i for i in closed_in_range if i.id not in automation_ids]
         completed = sum(1 for i in items if i.disposition == "completed")
         abandoned = sum(1 for i in items if i.disposition in ("abandoned", "aborted"))
-        automation_steps = [s for i in automation_items for s in self._store.children(i.id)]
+        all_steps = self._store.all_steps_including_done()
+        steps_by_item = {}
+        for s in all_steps:
+            steps_by_item.setdefault(s.item, []).append(s)
+        automation_steps = [s for i in automation_items for s in steps_by_item.get(i.id, [])]
         automation_spend = item_cost(automation_steps)
-        all_children = [s for i in items for s in self._store.children(i.id)]
+        all_children = [s for i in items for s in steps_by_item.get(i.id, [])]
         spend = item_cost(all_children)
         day_cache_hit_rate = item_cost(all_children + automation_steps).cache_hit_rate
-        all_steps = self._store.all_steps_including_done()
         backlog_start, backlog_close = _backlog_start_and_close(self._store, input.day_filter, all_steps, all_items)
         summary = None
         if input.day_filter.kind == "day":
@@ -153,7 +156,7 @@ class ReportUseCase:
             sections, unmatched = split_summary(summary, project_by_item_id)
         else:
             sections, unmatched = {}, None
-        projects = _project_reports(self._store, items, sections)
+        projects = _project_reports(self._store, items, sections, steps_by_item)
         return ReportResponse(
             day_filter=input.day_filter, completed=completed, abandoned=abandoned, spend=spend,
             automation_count=len(automation_items), automation_spend=automation_spend,

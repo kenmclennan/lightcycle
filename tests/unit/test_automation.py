@@ -19,7 +19,7 @@ from lightcycle.application.work.automation import (
     AUTOMATION_LABELS,
     AutomationInput,
     AutomationUseCase,
-    is_automation_item,
+    automation_item_ids,
 )
 from lightcycle.application.work.closed_count import closed_count
 from tests.support.fake_store import FakeStore
@@ -55,12 +55,12 @@ class TestMembershipIsByLabel(unittest.TestCase):
     def test_a_scheduled_item_is_automation(self):
         s = FakeStore()
         item = s.get_item(_closed(s, "SCH-1", label=SCHEDULE_ORIGIN_LABEL, step="build"))
-        self.assertTrue(is_automation_item(s, item))
+        self.assertTrue(item.id in automation_item_ids(s, [item]))
 
     def test_the_same_workflow_filed_by_hand_is_project_work(self):
         s = FakeStore()
         item = s.get_item(_closed(s, "SCH-1", step="build"))
-        self.assertFalse(is_automation_item(s, item))
+        self.assertFalse(item.id in automation_item_ids(s, [item]))
 
     def test_a_scheduled_item_is_not_counted_as_a_close(self):
         s = FakeStore()
@@ -71,12 +71,22 @@ class TestMembershipIsByLabel(unittest.TestCase):
     def test_an_unlabelled_aud_item_is_project_work(self):
         s = FakeStore()
         item = s.get_item(_closed(s, "AUD-1"))
-        self.assertFalse(is_automation_item(s, item))
+        self.assertFalse(item.id in automation_item_ids(s, [item]))
+
+    def test_automation_item_ids_returns_only_items_with_an_automation_label(self):
+        s = FakeStore()
+        items = [s.create_item("i%d" % n, "d", id="Z-%d" % n) for n in range(4)]
+        s.label_add(items[0], SUMMARY_ORIGIN_LABEL)
+        s.label_add(items[1], RETRO_ORIGIN_LABEL)
+        s.label_add(items[2], "unrelated")
+        nodes = [s.get_node(i) for i in items]
+
+        self.assertEqual(automation_item_ids(s, nodes), {items[0], items[1]})
 
     def test_a_labelled_lc_item_is_automation(self):
         s = FakeStore()
         item = s.get_item(_closed(s, "LC-1", label=RETRO_ORIGIN_LABEL, step="audit"))
-        self.assertTrue(is_automation_item(s, item))
+        self.assertTrue(item.id in automation_item_ids(s, [item]))
 
 
 def _mixed_store():

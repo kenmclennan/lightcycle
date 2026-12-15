@@ -1,4 +1,11 @@
+import datetime
 import unittest
+
+from lightcycle.adapters.tui.done_list import build_done_rows
+from lightcycle.application.flow.engine_steps import SUMMARY_ORIGIN_LABEL
+from lightcycle.application.work import CATEGORY_ALL, DoneInput, DoneUseCase
+from lightcycle.application.work.report import ReportInput, ReportUseCase
+from lightcycle.domain.work import DayFilter
 
 from lightcycle.application.work import SearchInput, SearchUseCase
 from lightcycle.application.work.watched_steps import watched_step_ids
@@ -28,6 +35,47 @@ def _item_rollup_query_count(done_child_count):
     counter = QueryCounter(s._conn)
     s.get_node(item)
     return counter.count
+
+
+def _closed_store(closed_count):
+    s = make_sqlite_store()
+    for i in range(closed_count):
+        item = s.create_item("closed %d" % i, "a description", shortcode="GRID")
+        for _ in range(3):
+            step = create_owned_step(s, "step", role="agent", item=item)
+            s.claim_ready("agent")
+            s.complete_node(step, "done")
+        if i % 5 == 0:
+            s.label_add(item, SUMMARY_ORIGIN_LABEL)
+        s.complete_node(item, "merged", disposition="completed")
+    return s
+
+
+def _done_load_query_count(closed_count):
+    s = _closed_store(closed_count)
+    counter = QueryCounter(s._conn)
+    use_case = DoneUseCase(s)
+    resp = use_case.execute(DoneInput(category=CATEGORY_ALL))
+    assert resp.rows
+    use_case.counts()
+    build_done_rows(s, resp.rows, datetime.datetime(2026, 1, 5).astimezone(), {})
+    return counter.count
+
+
+def _report_query_count(closed_count):
+    s = _closed_store(closed_count)
+    counter = QueryCounter(s._conn)
+    resp = ReportUseCase(s).execute(ReportInput(DayFilter.all_time()))
+    assert resp.completed > 0
+    return counter.count
+
+
+class TestDoneAndReportQueryCount(unittest.TestCase):
+    def test_a_done_load_issues_the_same_number_of_queries_at_10_and_200_closed_items(self):
+        self.assertEqual(_done_load_query_count(10), _done_load_query_count(200))
+
+    def test_an_all_time_report_issues_the_same_number_of_queries_at_10_and_200_closed_items(self):
+        self.assertEqual(_report_query_count(10), _report_query_count(200))
 
 
 class TestSearchQueryCount(unittest.TestCase):

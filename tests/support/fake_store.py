@@ -602,6 +602,15 @@ class FakeStore(StorePort):
             return list(b.get("labels") or [])
         return list(self._labels.get(tid, []))
 
+    def labels_of_many(self, tids):
+        return {t: self.labels_of(t) for t in dict.fromkeys(tids)}
+
+    def children_of_many(self, item_ids):
+        return {i: self.children(i) for i in dict.fromkeys(item_ids)}
+
+    def history_of_many(self, tids):
+        return {t: self.history(t) for t in dict.fromkeys(tids)}
+
     def update_state(self, tid, state):
         record = self._get(tid)
         record["state"] = _RAW_STORAGE_STATE.get(state, state)

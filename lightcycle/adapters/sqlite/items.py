@@ -296,6 +296,16 @@ class ItemsAggregate:
     def children(self, item_id):
         return self._select_steps("item = ?", (item_id,))
 
+    def children_of_many(self, item_ids):
+        ids = list(dict.fromkeys(item_ids))
+        out = {i: [] for i in ids}
+        if not ids:
+            return out
+        placeholders = ", ".join("?" * len(ids))
+        for step in self._select_steps("item IN (%s)" % placeholders, ids):
+            out[step.item].append(step)
+        return out
+
     def nodes_closed_since(self, since_date):
         return self._select_steps(
             "state = 'done' AND substr(closed_at, 1, 10) >= ?", (since_date,)
