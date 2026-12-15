@@ -305,6 +305,38 @@ class TestMonitorPrsFeedback(unittest.TestCase):
         run = store.current_run(item, None)
         self.assertEqual(run.comments_dispatched_through, str(1300.0))
 
+    def test_a_bots_own_thread_reply_admits_both_comments(self):
+        url = "https://github.com/x/y/pull/30-own-thread"
+        root = self._inline_comment(1200.0, body="please fix X", cid="c1")
+        reply = self._inline_comment(1300.0, body="also Y", cid="c2", in_reply_to="c1")
+        gh = FakeGitHub(push_time=1000.0, timed_comments=[root, reply])
+        store, item, step, worktrees, uc = self._setup(url, gh)
+
+        uc.execute()
+
+        self.assertEqual(
+            self._admitted_keys(store, step), [["inline:c1", "inline:c2"]])
+
+    def test_an_already_admitted_root_is_not_admitted_again(self):
+        url = "https://github.com/x/y/pull/30-own-thread-again"
+        root = self._inline_comment(1200.0, body="please fix X", cid="c1")
+        gh = FakeGitHub(push_time=1000.0, timed_comments=[root])
+        store, item, step, worktrees, uc = self._setup(url, gh)
+        uc.execute()
+        feedback = self._spawned_feedback_steps(store, step)[0]
+        store.complete_node(feedback.id, "done")
+        store.complete_node(step, "changes")
+        reply = self._inline_comment(1300.0, body="also Y", cid="c2", in_reply_to="c1")
+        gh._timed_comments = [root, reply]
+        self._open_next_gate(store, item, gh, 2000.0)
+
+        uc.execute()
+
+        self.assertEqual(
+            [a.value for t in store.all_nodes() if t.type == "step" and t.stage == "handle-feedback"
+             for a in store.item_artifacts(t.id) if a.type == "admitted-comments"],
+            ["inline:c2"])
+
     def test_trusted_bot_review_spawns(self):
         url = "https://github.com/x/y/pull/30-bot"
         gh = FakeGitHub(push_time=1000.0, timed_reviews=[self._bot_review(1500.0)])

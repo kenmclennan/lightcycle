@@ -13,15 +13,24 @@ def thread_key(comment):
 
 
 def outstanding_threads(comments):
-    latest = {}
+    threads = {}
     for c in sorted(comments, key=lambda c: c.created_at):
         if LC_MARKER in c.body:
             continue
         key = thread_key(c)
         if key is None:
             continue
-        latest[key] = c
-    return list(latest.values())
+        threads.setdefault(key, []).append(c)
+    kept = []
+    for thread in threads.values():
+        author = thread[-1].author.casefold()
+        run = []
+        for c in reversed(thread):
+            if c.author.casefold() != author:
+                break
+            run.append(c)
+        kept.extend(reversed(run))
+    return kept
 
 
 def is_engine_marked(comment):
