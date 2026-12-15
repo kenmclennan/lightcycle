@@ -18,6 +18,7 @@ from lightcycle.application.services.worktree import WorktreeService
 from lightcycle.application.pool.check_content_pin import CheckContentPinUseCase
 from lightcycle.application.pool.pr_lookups import latest_step
 from lightcycle.application.pool.resolve_merged_prs import ResolveMergedPrsUseCase
+from lightcycle.application.work.close_item import CloseItemInput, CloseItemUseCase
 from lightcycle.domain.runs import RunState
 from lightcycle.application.services.flow import FlowService
 from lightcycle.domain.work import State
@@ -435,6 +436,27 @@ class TestMonitorPrsMergeIntoAHumanStage(unittest.TestCase):
         created = [n for n in store.all_steps() if n.stage == "cleanup" and n.item == item]
         self.assertEqual(len(created), 1)
         self.assertEqual(created[0].role, "human")
+
+    def test_a_hold_rejected_by_a_merge_that_routes_onward_is_named_when_the_item_closes(self):
+        store, item, step, uc = self._setup()
+        (run,) = store.open_runs_of(item)
+        held_item = store.create_item("Held comment", "body", shortcode="CMT")
+        triage = store.create_step(stage="triage-held-comment", role="agent", item=held_item)
+        store.file_hold(run.id, "mention:12", "stranger", "body", None, None, 1.0)
+        store.attach_hold(run.id, "mention:12", held_item, triage)
+
+        uc.execute()
+
+        self.assertEqual(store.get_node(item).state, State.WAITING)
+        self.assertEqual([s for s in store.all_steps() if s.stage == "review-overtaken-comments"], [])
+        CloseItemUseCase(store, FakeWorktrees()).execute(
+            CloseItemInput(item=item, reason="merged", disposition="completed")
+        )
+        (notice,) = [s for s in store.all_steps() if s.stage == "review-overtaken-comments"]
+        filed = store.get_item(notice.item)
+        self.assertIn("https://github.com/x/y/pull/77#issuecomment-12", filed.description)
+        self.assertIn("stranger", filed.description)
+        self.assertIn("never triaged", filed.description)
 
 
 
@@ -902,6 +924,39 @@ class TestMergeClosesAnItemWithAnOpenFeedbackStep(unittest.TestCase):
         uc.execute()
 
         self._assert_reported(store, item)
+
+
+class TestMergeReportsAHeldCommentItNeverTriaged(unittest.TestCase):
+    URL = "https://github.com/x/y/pull/7"
+
+    def _merge(self):
+        store = FakeStore()
+        item = store.create_item("a no-change spec", "a description", shortcode="LC")
+        run_id = plant_pr(store, item, self.URL)
+        store.create_step(stage="ready-merge", role="human", item=item)
+        held_item = store.create_item("Held comment", "body", shortcode="CMT")
+        triage = store.create_step(stage="triage-held-comment", role="agent", item=held_item)
+        store.file_hold(run_id, "mention:12", "stranger", "body", None, None, 1.0)
+        store.attach_hold(run_id, "mention:12", held_item, triage)
+        gh = FakeGitHub(merged_prs={self.URL})
+        uc = ResolveMergedPrsUseCase(
+            store, gh, FakeWorktrees(), _FlowAdapter(_FLOW), _RecordingComplete(),
+            CheckContentPinUseCase(
+                store, gh, _FlowAdapter(_FLOW), trusted_authors=lambda: frozenset()),
+        )
+        uc.execute()
+        return store, item
+
+    def test_an_expired_hold_is_named_in_the_overtaken_comments_note(self):
+        store, item = self._merge()
+
+        self.assertEqual(store.get_node(item).state, "done")
+        (notice,) = [s for s in store.all_steps() if s.stage == "review-overtaken-comments"]
+        filed = store.get_item(notice.item)
+        self.assertEqual(filed.title, "PR comments to check: x/y#7")
+        self.assertIn(self.URL + "#issuecomment-12", filed.description)
+        self.assertIn("stranger", filed.description)
+        self.assertIn("never triaged", filed.description)
 
 
 class TestMonitorPrsClosedUnmerged(unittest.TestCase):
