@@ -319,9 +319,9 @@ def _attach_flags(args):
     return vars(ns)
 
 
-def _workflow_flags(args):
+def _workflow_flags(args, command="workflow"):
     try:
-        ns, _extras = build_parser(COMMANDS["workflow"]).parse_known_args(args)
+        ns, _extras = build_parser(COMMANDS[command]).parse_known_args(args)
     except SystemExit:
         return {}
     return vars(ns)
@@ -365,6 +365,8 @@ def main(argv=None):
             parsed_flags = _attach_flags(argv[1:])
         elif cmd == "workflow":
             parsed_flags = _workflow_flags(argv[1:])
+        elif cmd == "project":
+            parsed_flags = _workflow_flags(argv[1:], "project")
         elif cmd == "config":
             parsed_flags = _config_flags(argv[1:])
         if not worker_permitted(cmd, parsed_flags):
