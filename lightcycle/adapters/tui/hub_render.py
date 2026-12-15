@@ -491,8 +491,8 @@ def _item_cost_text(children):
     return _format_item_cost(cost)
 
 
-def _item_wall_active(store, item, children, now):
-    start = Duration.earliest_claim(store.history(child.id) for child in children)
+def _item_wall_active(history_of, item, children, now):
+    start = Duration.earliest_claim(history_of(child.id) for child in children)
     if start is None:
         return None
     end = item.closed_at if item.state == State.DONE and item.closed_at else now
@@ -543,7 +543,7 @@ def _stat_line_item(store, item, children, flow_service, now, pool_halted=False)
             return None
         lead = display_stage(flow_service.display_for(cur), cur.stage)
     segments = [lead, _step_count_text(children)]
-    wall_active = _item_wall_active(store, item, children, now)
+    wall_active = _item_wall_active(store.history, item, children, now)
     if wall_active is not None:
         segments.append(format_wall_and_active(*wall_active))
     cost_text = _item_cost_text(children)

@@ -120,9 +120,7 @@ class DoneUseCase:
 
     def _closed_entries(self):
         if self._closed_items_cache is None:
-            self._closed_items_cache = [
-                (n, automation.is_automation_item(self._store, n))
-                for n in self._store.all_items_including_done()
-                if is_closed_item(n)
-            ]
+            closed = [n for n in self._store.all_items_including_done() if is_closed_item(n)]
+            ids = automation.automation_item_ids(self._store, closed)
+            self._closed_items_cache = [(n, n.id in ids) for n in closed]
         return self._closed_items_cache

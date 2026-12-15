@@ -223,6 +223,50 @@ class StoreContractBase:
         s.label_remove(tid, "ci-pending")
         self.assertEqual(set(s.labels_of(tid)), {"ci-released:1"})
 
+    def test_labels_of_many_matches_labels_of(self):
+        s = self.make_store()
+        labelled = self._step(s, "a")
+        plain = self._step(s, "b")
+        s.label_add(labelled, "ci-pending")
+        s.label_add(labelled, "ci-released:1")
+        got = s.labels_of_many([labelled, plain, "NOPE-1"])
+        self.assertTrue(got[labelled])
+        self.assertEqual(set(got[labelled]), set(s.labels_of(labelled)))
+        self.assertEqual(got[plain], [])
+        self.assertEqual(got["NOPE-1"], [])
+
+    def test_children_of_many_matches_children(self):
+        s = self.make_store()
+        with_steps = s.create_item("a", "d", shortcode="LC")
+        without = s.create_item("b", "d", shortcode="LC")
+        s.create_step(item=with_steps)
+        s.create_step(item=with_steps)
+        got = s.children_of_many([with_steps, without, "NOPE-1"])
+        self.assertTrue(got[with_steps])
+        self.assertEqual(
+            sorted(c.id for c in got[with_steps]), sorted(c.id for c in s.children(with_steps))
+        )
+        self.assertEqual(got[without], [])
+        self.assertEqual(got["NOPE-1"], [])
+
+    def test_history_of_many_matches_history(self):
+        s = self.make_store()
+        claimed = self._step(s, "a", role="agent")
+        untouched = self._step(s, "b", role="human")
+        s.claim_ready("agent")
+        s.complete_node(claimed, "done")
+        got = s.history_of_many([claimed, untouched, "NOPE-1"])
+        self.assertTrue(got[claimed])
+        self.assertEqual(got[claimed], s.history(claimed))
+        self.assertEqual(got[untouched], [])
+        self.assertEqual(got["NOPE-1"], [])
+
+    def test_bulk_reads_map_unknown_and_empty_ids_to_empty_lists(self):
+        s = self.make_store()
+        self.assertEqual(s.labels_of_many(["X-1", "X-1"]), {"X-1": []})
+        self.assertEqual(s.children_of_many(["X-1"]), {"X-1": []})
+        self.assertEqual(s.history_of_many(["X-1"]), {"X-1": []})
+
     def test_items_with_label_returns_done_and_open_items_and_only_the_labelled(self):
         s = self.make_store()
         open_item = s.create_item("open", "d", shortcode="LC")

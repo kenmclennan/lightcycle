@@ -108,5 +108,60 @@ class TestBuildDoneRowsCache(unittest.TestCase):
         self.assertEqual(rows[0].cost, "$2.50")
 
 
+class TestBuildDoneRowsBulkReads(unittest.TestCase):
+    def _store_with_closed_items(self, count):
+        store = FakeStore()
+        for n in range(count):
+            item = store.create_item("story %d" % n, "d")
+            step = store.create_step(stage="build", role="agent", item=item)
+            store.claim_ready("agent")
+            store.accrue_active_seconds([step], 60)
+            seed_usage(store, step, 100, 10, 0, 0, 1.25, "list", None)
+            store.complete_node(step, "done")
+            store.complete_node(item, "merged")
+        return store
+
+    def test_build_done_rows_reads_children_and_history_in_bulk_for_stale_rows_only(self):
+        store = self._store_with_closed_items(5)
+        expected = _done_rows(store)
+        self.assertTrue(expected[0].time)
+        cache = {}
+        resp = DoneUseCase(store).execute(DoneInput())
+        original_many = store.children_of_many
+        original_history_many = store.history_of_many
+        calls = {"many": [], "history_many": 0}
+
+        def many(ids):
+            calls["many"].append(list(ids))
+            return original_many(ids)
+
+        def history_many(ids):
+            calls["history_many"] += 1
+            return original_history_many(ids)
+
+        store.children_of_many = many
+        store.history_of_many = history_many
+
+        cold = build_done_rows(store, resp.rows, _NOW, cache)
+        self.assertEqual(cold, expected)
+        self.assertEqual((len(calls["many"]), calls["history_many"]), (1, 1))
+
+        calls["many"].clear()
+        calls["history_many"] = 0
+        build_done_rows(store, resp.rows, _NOW, cache)
+        self.assertEqual((len(calls["many"]), calls["history_many"]), (0, 0))
+
+        kept = [r.step.id for r in resp.rows[:2]]
+        for r in resp.rows[2:4]:
+            del cache[r.step.id]
+        changed = resp.rows[4].step
+        cache[changed.id] = ("1999-01-01T00:00:00+00:00",) + cache[changed.id][1:]
+        stale = [r.step.id for r in resp.rows[2:]]
+        build_done_rows(store, resp.rows, _NOW, cache)
+        self.assertEqual(len(calls["many"]), 1)
+        self.assertEqual(sorted(calls["many"][0]), sorted(stale))
+        self.assertTrue(set(kept).isdisjoint(calls["many"][0]))
+
+
 if __name__ == "__main__":
     unittest.main()

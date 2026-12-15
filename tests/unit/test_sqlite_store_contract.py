@@ -5,6 +5,7 @@ from tests.support.store_contract import StoreContractBase
 from lightcycle.adapters import sqlite_store
 from lightcycle.adapters.sqlite_store import SqliteStore
 from lightcycle.ports.store import StoreError
+from tests.support.query_counter import QueryCounter
 from tests.support.step_factory import create_owned_step
 
 
@@ -14,6 +15,16 @@ class TestSqliteStoreContract(StoreContractBase, unittest.TestCase):
 
     def make_store_with_context_artifact_types(self, types):
         return make_sqlite_store(extra_config={"context-artifact-types": " ".join(types)})
+
+
+class TestSqliteBulkReadsIssueNoQueryForNoIds(unittest.TestCase):
+    def test_bulk_reads_of_no_ids_return_an_empty_dict_without_a_query(self):
+        s = make_sqlite_store()
+        counter = QueryCounter(s._conn)
+        self.assertEqual(s.labels_of_many([]), {})
+        self.assertEqual(s.children_of_many([]), {})
+        self.assertEqual(s.history_of_many([]), {})
+        self.assertEqual(counter.count, 0)
 
 
 class TestSqliteStoreDisconnect(unittest.TestCase):

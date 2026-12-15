@@ -8,7 +8,7 @@ from lightcycle.application.work.automation import (
     AutomationInput,
     AutomationTotal,
     AutomationUseCase,
-    is_automation_item,
+    automation_item_ids,
 )
 from lightcycle.application.work.backlog import BacklogInput, BacklogUseCase
 from lightcycle.application.work.close_item import CloseItemInput, CloseItemUseCase
@@ -58,7 +58,7 @@ __all__ = [
     "AutomationInput",
     "AutomationTotal",
     "AutomationUseCase",
-    "is_automation_item",
+    "automation_item_ids",
     "ActiveStepsUseCase",
     "BacklogInput",
     "BacklogUseCase",
