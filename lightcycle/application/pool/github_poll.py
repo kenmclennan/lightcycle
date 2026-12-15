@@ -28,6 +28,9 @@ class GithubPollUseCase:
         config.github_poll_seconds()
         config.github_view_refresh_polls()
 
+    def read_failures(self):
+        return self._poll.read_failures()
+
     def settle(self):
         self._runner.join()
         self._flush()
@@ -106,6 +109,8 @@ class GithubPollUseCase:
             self._publish_budget()
             if wanted.prs:
                 self._poll.run(wanted, now, refresh_polls)
+            else:
+                self._poll.reset_read_failures()
 
         if not self._runner.start(cycle):
             return False

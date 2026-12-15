@@ -461,6 +461,7 @@ def _tick_result(alive, draining):
     result = Result()
     result.pool = pool
     result.phase_failures = []
+    result.read_failures = ()
     return result
 
 

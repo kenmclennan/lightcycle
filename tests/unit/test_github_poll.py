@@ -825,3 +825,16 @@ class TestRunnerAndConfig(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestReadFailureReset(unittest.TestCase):
+    def test_a_poll_with_nothing_to_watch_clears_the_read_failures(self):
+        pool = _Pool()
+        pool.tick(0)
+        pool.github._failing_calls.add("list_prs")
+        pool.tick(60)
+        self.assertTrue(pool.gate.read_failures())
+
+        pool.tick(120, prs=())
+
+        self.assertEqual(pool.gate.read_failures(), ())

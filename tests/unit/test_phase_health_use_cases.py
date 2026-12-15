@@ -24,3 +24,15 @@ class TestPhaseHealthReading(unittest.TestCase):
         self.assertEqual(reading(_health(pid=PID + 1)), ())
         self.assertEqual(reading(None), ())
         self.assertEqual([r.phase for r in reading(_health())], ["monitor"])
+
+
+class TestRecordPhaseHealth(unittest.TestCase):
+    def test_recording_stores_the_reads_a_tick_carries(self):
+        from lightcycle.application.pool.phase_health import RecordPhaseHealthUseCase
+
+        status = FakePhaseHealthStatus(None)
+        reads = (PhaseFailureRecord("list_prs a/b", "boom", 0, 10, 4, "polls"),)
+
+        RecordPhaseHealthUseCase(status).recorded(PID, 10.0, [], reads)
+
+        self.assertEqual(status.load().reads, reads)

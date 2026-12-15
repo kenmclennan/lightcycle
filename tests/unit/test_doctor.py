@@ -1538,3 +1538,12 @@ class TestDoctorPoolPhases(unittest.TestCase):
         self.assertEqual(self._problems(health, FakeLock(running=False, pid=5)), [])
         two = PhaseHealth(5, (PhaseFailureRecord("monitor", "e", 0, 10, 2),))
         self.assertEqual(self._problems(two, FakeLock(running=True, pid=5)), [])
+
+    def test_a_failing_read_is_a_pool_problem(self):
+        from lightcycle.domain.pool import PhaseFailureRecord, PhaseHealth
+        record = PhaseFailureRecord("list_prs acme/widget", "exit 1: boom", 0, 120, 3, "polls")
+        health = PhaseHealth(5, (), (record,))
+        problems = self._problems(health, FakeLock(running=True, pid=5))
+        self.assertEqual(
+            [p.message for p in problems],
+            ["list_prs acme/widget has failed for 2m (3 polls): exit 1: boom"])

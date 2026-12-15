@@ -24,6 +24,7 @@ from lightcycle.domain.pool.phase_health import (
 from lightcycle.domain.pool.plan import PoolPlan
 from lightcycle.domain.pool.pr_repo import pr_repo
 from lightcycle.domain.pool.rate_limit import RateLimitEvent
+from lightcycle.domain.pool.read_failures import ReadFailureStreaks
 from lightcycle.domain.pool.ready_queue import ReadyQueue
 from lightcycle.domain.pool.spin_ledger import SpinLedger, StepSpin
 from lightcycle.domain.pool.usage import (
@@ -44,7 +45,7 @@ __all__ = [
     "pool_health_score", "maintenance_health_score", "releases_behind",
     "AttributionEvent", "Breaker", "TickHealth", "TickTiming", "tick_age_text", "tick_health",
     "tick_timing_from_state", "tick_timing_recorded", "tick_timing_started", "ConfigReloadState", "GithubBudget", "GuidanceSyncState", "MemoryGateState", "MachineHeadroom", "ModelRates", "PoolPlan", "RateLimitEvent",
-    "ReadyQueue", "SpinLedger", "StepSpin", "ToolUsage", "UsageEvent", "UsageResume", "Worker",
+    "ReadFailureStreaks", "ReadyQueue", "SpinLedger", "StepSpin", "ToolUsage", "UsageEvent", "UsageResume", "Worker",
     "WorkerPool", "admission_cap", "MISSING_STATUS", "CheckCancel", "ci_outcome",
     "PrWorkflows", "pr_workflows_expected", "failing_checks", "running_check_under_ceiling", "cancelled_check", "check_label", "is_concluded", "judged_checks", "status_mismatch", "timed_out_check", "unfinished_runs", "github_budget_from_state", "github_budget_level", "github_budget_low", "pr_repo", "price_tokens", "resolve_usage", "sum_attribution_events",
     "sum_usage_events",

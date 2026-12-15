@@ -13,6 +13,7 @@ class PhaseFailureRecord:
     first_at: float
     last_at: float
     ticks: int
+    unit: str = "ticks"
 
     def as_dict(self) -> dict:
         return {
@@ -21,6 +22,7 @@ class PhaseFailureRecord:
             "first_at": self.first_at,
             "last_at": self.last_at,
             "ticks": self.ticks,
+            "unit": self.unit,
         }
 
 
@@ -28,9 +30,14 @@ class PhaseFailureRecord:
 class PhaseHealth:
     pid: int
     failures: tuple
+    reads: tuple = ()
 
     def as_dict(self) -> dict:
-        return {"pid": self.pid, "failures": [r.as_dict() for r in self.failures]}
+        return {
+            "pid": self.pid,
+            "failures": [r.as_dict() for r in self.failures],
+            "reads": [r.as_dict() for r in self.reads],
+        }
 
 
 def _is_number(value):
@@ -45,11 +52,14 @@ def _record_from_state(raw):
     first_at = raw.get("first_at")
     last_at = raw.get("last_at")
     ticks = raw.get("ticks")
+    unit = raw.get("unit", "ticks")
+    if not isinstance(unit, str):
+        return None
     if not isinstance(phase, str) or not isinstance(error, str):
         return None
     if not _is_number(first_at) or not _is_number(last_at) or not _is_number(ticks):
         return None
-    return PhaseFailureRecord(phase, error, first_at, last_at, int(ticks))
+    return PhaseFailureRecord(phase, error, first_at, last_at, int(ticks), unit)
 
 
 def phase_health_from_state(state):
@@ -59,16 +69,22 @@ def phase_health_from_state(state):
     failures = state.get("failures")
     if not _is_number(pid) or not isinstance(failures, list):
         return None
-    records = []
-    for raw in failures:
-        record = _record_from_state(raw)
-        if record is None:
-            return None
-        records.append(record)
-    return PhaseHealth(int(pid), tuple(records))
+    reads = state.get("reads", [])
+    if not isinstance(reads, list):
+        return None
+    parsed = []
+    for group in (failures, reads):
+        records = []
+        for raw in group:
+            record = _record_from_state(raw)
+            if record is None:
+                return None
+            records.append(record)
+        parsed.append(tuple(records))
+    return PhaseHealth(int(pid), parsed[0], parsed[1])
 
 
-def phase_health_recorded(previous, pid, now, failures):
+def phase_health_recorded(previous, pid, now, failures, reads=()):
     kept = {}
     if previous is not None and previous.pid == pid:
         kept = {r.phase: r for r in previous.failures}
@@ -80,13 +96,13 @@ def phase_health_recorded(previous, pid, now, failures):
         else:
             records.append(PhaseFailureRecord(
                 failure.phase, failure.error, earlier.first_at, now, earlier.ticks + 1))
-    return PhaseHealth(pid, tuple(records))
+    return PhaseHealth(pid, tuple(records), tuple(reads))
 
 
 def phase_failure_readings(health):
     if health is None:
         return ()
-    reportable = [r for r in health.failures if r.ticks >= PHASE_FAILURE_REPORT_TICKS]
+    reportable = [r for r in health.failures + health.reads if r.ticks >= PHASE_FAILURE_REPORT_TICKS]
     return tuple(sorted(reportable, key=lambda r: (-(r.last_at - r.first_at), r.phase)))
 
 
@@ -98,5 +114,5 @@ def phase_failure_text(record):
     error = " ".join(record.error.split())
     if len(error) > ERROR_TEXT_LIMIT:
         error = error[:ERROR_TEXT_LIMIT] + "..."
-    return "%s has failed for %s (%d ticks): %s" % (
-        record.phase, phase_failure_duration_text(record), record.ticks, error)
+    return "%s has failed for %s (%d %s): %s" % (
+        record.phase, phase_failure_duration_text(record), record.ticks, record.unit, error)

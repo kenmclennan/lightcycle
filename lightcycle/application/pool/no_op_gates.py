@@ -49,6 +49,9 @@ class NoOpGithubPollGate:
     def execute(self, now):
         return False
 
+    def read_failures(self):
+        return ()
+
 
 class NoOpGithubBudget:
     def reading(self):

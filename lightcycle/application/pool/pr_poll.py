@@ -3,7 +3,7 @@ import zlib
 from dataclasses import replace
 
 from lightcycle.application.pool.pr_snapshot import PrEntry
-from lightcycle.domain.pool import pr_repo
+from lightcycle.domain.pool import ReadFailureStreaks, pr_repo
 from lightcycle.ports.github import ReadFailure
 
 def _unsettled(view):
@@ -27,8 +27,26 @@ class PrPoll:
         self._tips = {}
         self._runs = 0
         self._rules_logged = {}
+        self._failed = {}
+        self._streaks = ReadFailureStreaks()
+        self._published = ()
+
+    def read_failures(self):
+        return self._published
+
+    def reset_read_failures(self):
+        self._streaks.clear()
+        self._published = ()
+
+    def _note_failure(self, read, target, failure):
+        detail = failure.stderr.strip().splitlines()[0] if failure.stderr.strip() else ""
+        error = "exit %s" % failure.returncode
+        if detail:
+            error += ": " + detail
+        self._failed["%s %s" % (read, target)] = error
 
     def _log_failure(self, read, target, failure):
+        self._note_failure(read, target, failure)
         detail = failure.stderr.strip().splitlines()[0] if failure.stderr.strip() else ""
         message = "%s %s failed (exit %s)" % (read, target, failure.returncode)
         if detail:
@@ -38,6 +56,7 @@ class PrPoll:
 
     def run(self, wanted, now, refresh_polls):
         self._now = now
+        self._failed = {}
         self._writes.perform(self._github)
         by_repo = {}
         for pr in sorted(wanted.prs):
@@ -53,6 +72,7 @@ class PrPoll:
         self._read_checks(wanted.checks)
         self._snapshot.retain(wanted.prs, wanted.checks)
         self._writes.retain(wanted.prs)
+        self._published = self._streaks.recorded(self._failed, now)
         self._runs += 1
 
     def _poll_repo(self, repo, prs, refresh_polls):
@@ -254,6 +274,7 @@ class PrPoll:
             required = self._writes.required_checks(self._github, view.base_key)
             if isinstance(required, ReadFailure):
                 self._snapshot.publish_required_failure(view.base_key, required)
+                self._note_failure("required_checks", view.base_key, required)
                 seen = (required.returncode, required.stderr)
                 if self._rules_logged.get(view.base_key) != seen:
                     self._rules_logged[view.base_key] = seen

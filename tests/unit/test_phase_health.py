@@ -83,3 +83,40 @@ class TestPhaseHealth(unittest.TestCase):
         self.assertIsNone(phase_health_from_state(bad))
         health = phase_health_from_state(good)
         self.assertEqual(phase_health_from_state(health.as_dict()), health)
+
+
+class TestReadFailures(unittest.TestCase):
+    def _records(self, ticks):
+        return tuple(PhaseFailureRecord("list_prs a/b", "exit 1: boom", 0, 120, n, "polls")
+                     for n in (ticks,))
+
+    def test_a_read_failing_three_polls_is_reported_and_two_is_not(self):
+        two = PhaseHealth(PID, (), self._records(2))
+        three = PhaseHealth(PID, (), self._records(3))
+
+        self.assertEqual(phase_failure_readings(two), ())
+        self.assertEqual(len(phase_failure_readings(three)), 1)
+        self.assertEqual(
+            phase_failure_text(phase_failure_readings(three)[0]),
+            "list_prs a/b has failed for 2m (3 polls): exit 1: boom")
+        self.assertIn("(3 ticks)", phase_failure_text(PhaseFailureRecord("m", "e", 0, 1, 3)))
+
+    def test_reads_are_stored_verbatim_and_an_old_file_still_loads(self):
+        reads = self._records(5)
+        health = phase_health_recorded(None, PID, 10, [_fail()], reads)
+        self.assertEqual(health.reads, reads)
+        again = phase_health_recorded(health, PID, 20, [_fail()], reads)
+        self.assertEqual(again.reads, reads)
+        self.assertEqual(phase_health_from_state(health.as_dict()), health)
+
+        old = {"pid": 1, "failures": [
+            {"phase": "m", "error": "e", "first_at": 1, "last_at": 2, "ticks": 3}]}
+        loaded = phase_health_from_state(old)
+        self.assertEqual(loaded.reads, ())
+        self.assertEqual(loaded.failures[0].unit, "ticks")
+
+    def test_malformed_reads_read_as_none(self):
+        base = {"pid": 1, "failures": []}
+        self.assertIsNone(phase_health_from_state(dict(base, reads="x")))
+        bad = {"phase": "m", "error": "e", "first_at": 1, "last_at": 2, "ticks": 3, "unit": 4}
+        self.assertIsNone(phase_health_from_state(dict(base, reads=[bad])))

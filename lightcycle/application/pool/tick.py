@@ -77,6 +77,7 @@ class TickResponse:
     stranded: Optional[CloseStrandedItemsResponse] = None
     callouts: Optional[CalloutDispatchResponse] = None
     phase_failures: List[PhaseFailure] = field(default_factory=list)
+    read_failures: tuple = ()
 
 
 class TickUseCase:
@@ -165,6 +166,10 @@ class TickUseCase:
         finally:
             self._workers.end_tick()
 
+    def _poll_github(self, now):
+        self._github_poll_gate.execute(now)
+        return self._github_poll_gate.read_failures()
+
     def _run_tick(self, input: TickInput) -> TickResponse:
         guard = self._phase_guard.run
         self._phase_guard.take_failures()
@@ -176,7 +181,7 @@ class TickUseCase:
         stranded_result = guard("stranded-gate", self._stranded_gate.execute, None)
         monitor_result = guard(
             "monitor", lambda: self._monitor.execute(sleeps), MonitorPrsResponse(merged=[]))
-        guard("github-poll", lambda: self._github_poll_gate.execute(input.now), None)
+        read_failures = guard("github-poll", lambda: self._poll_github(input.now), ())
         cadence_result = guard(
             "cadence", lambda: self._cadence.execute(input.now, sleeps), CadenceGatesResponse())
         schedules_result = cadence_result.schedules
@@ -277,4 +282,5 @@ class TickUseCase:
             stranded=stranded_result,
             callouts=callouts_result,
             phase_failures=self._phase_guard.take_failures(),
+            read_failures=read_failures,
         )

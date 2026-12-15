@@ -121,3 +121,13 @@ class _Healthy:
     def execute(self, sleeps=()):
         from lightcycle.application.pool.monitor_prs import MonitorPrsResponse
         return MonitorPrsResponse(merged=[])
+
+
+class TestRaisingGithubPollReadFailures(unittest.TestCase):
+    def test_a_raising_github_poll_reports_no_read_failures(self):
+        tick = _tick(github_poll_gate=_Raises())
+
+        result = tick.execute(TickInput(now=1000.0))
+
+        self.assertEqual(result.read_failures, ())
+        self.assertEqual([f.phase for f in result.phase_failures], ["github-poll"])

@@ -747,7 +747,7 @@ def cmd_start(argv):
                 continue
             duration = time.monotonic() - tick_started
             record.finished(os.getpid(), time.time(), duration)
-            phase_record.recorded(os.getpid(), time.time(), result.phase_failures)
+            phase_record.recorded(os.getpid(), time.time(), result.phase_failures, result.read_failures)
             prev_now, consecutive_failures, _ = _advance_tick_state(
                 prev_now, consecutive_failures, now, True, tick_failure_cap)
             lines, prev_snapshot = _format_tick(result, prev_snapshot, now)

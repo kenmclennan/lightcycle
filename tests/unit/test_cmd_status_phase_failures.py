@@ -47,3 +47,19 @@ class TestCmdStatusPhaseFailures(unittest.TestCase):
         self.assertLess(out.index("pool phase failing"), out.index("== inbox"))
         self.assertNotIn("pool phase failing", self._run(False))
         self.assertNotIn("pool phase failing", self._run(True, "--json"))
+
+    def test_status_prints_a_failing_read(self):
+        record = PhaseFailureRecord("list_prs acme/widget", "exit 1: boom", 0, 120, 3, "polls")
+        cli_mod.set_container(FakeContainer(
+            store=FakeStore(), lock=FakeLock(running=True, pid=PID),
+            phase_health_status=FakePhaseHealthStatus(PhaseHealth(PID, (), (record,)))))
+        out = io.StringIO()
+        lanes = {"inbox": [], "active": [], "queue": []}
+        with mock.patch.object(inspect_cmds, "StatusUseCase") as use_case, \
+                mock.patch.object(inspect_cmds, "_flow", lambda: None), \
+                redirect_stdout(out):
+            use_case.return_value.execute.return_value = mock.Mock(lanes=lanes)
+            cmd_status([])
+        self.assertIn(
+            "pool phase failing: list_prs acme/widget has failed for 2m (3 polls): exit 1: boom",
+            out.getvalue().splitlines())
