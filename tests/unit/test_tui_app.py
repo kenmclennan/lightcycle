@@ -2644,7 +2644,7 @@ class TestDoneTabSwitch(unittest.TestCase):
 
 
 _DONE_STORE_READS = (
-    "all_items_including_done", "closed_items", "labels_of_many", "children_of_many",
+    "all_items_including_done", "closed_items", "labels_of_many", "step_usages_of_many",
     "closed_items_signature",
 )
 

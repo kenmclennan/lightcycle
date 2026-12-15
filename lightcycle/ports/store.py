@@ -493,6 +493,10 @@ class StorePort(ABC):
         pass
 
     @abstractmethod
+    def step_usages_of_many(self, item_ids):
+        pass
+
+    @abstractmethod
     def claimed_steps(self):
         pass
 

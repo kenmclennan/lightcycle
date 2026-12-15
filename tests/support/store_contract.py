@@ -249,6 +249,33 @@ class StoreContractBase:
         self.assertEqual(got[without], [])
         self.assertEqual(got["NOPE-1"], [])
 
+    def test_step_usages_of_many_matches_children(self):
+        import dataclasses
+        s = self.make_store()
+        item_a = s.create_item("a", "d", shortcode="LC")
+        item_empty = s.create_item("b", "d", shortcode="LC")
+        agent = s.create_step(stage="build", role="agent", item=item_a)
+        s.create_step(stage="human-review", role="human", item=item_a)
+        unpriced = s.create_step(stage="review", role="agent", item=item_a)
+        s.claim_ready("agent")
+        s.accrue_active_seconds([agent], 90)
+        seed_usage(s, agent, 100, 10, 5, 2, 1.25, "list", 7)
+        seed_usage(s, unpriced, 10, 1, 0, 0, 0.0, "unpriced", None)
+        got = s.step_usages_of_many([item_a, item_empty, "NOPE-1", item_a])
+        self.assertEqual(set(got), {item_a, item_empty, "NOPE-1"})
+        by_id = {u.id: u for u in got[item_a]}
+        children = {c.id: c for c in s.children(item_a)}
+        self.assertEqual(set(by_id), set(children))
+        self.assertEqual(len(got[item_a]), 3)
+        for sid, usage in by_id.items():
+            for f in dataclasses.fields(usage):
+                self.assertEqual(getattr(usage, f.name), getattr(children[sid], f.name), f.name)
+        self.assertEqual(got[item_empty], [])
+        self.assertEqual(got["NOPE-1"], [])
+
+    def test_step_usages_of_many_of_an_empty_list_is_empty(self):
+        self.assertEqual(self.make_store().step_usages_of_many([]), {})
+
     def test_item_workflows_of_many_matches_item_workflow(self):
         s = self.make_store()
         pinned = s.create_item("a", "d", shortcode="LC", workflow="o/w@v1")
