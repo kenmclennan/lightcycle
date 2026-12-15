@@ -11,6 +11,7 @@ from lightcycle.adapters.tui.design_system import (
     CURSOR_GLYPH,
     MODAL_OVERLAY_ALPHA,
 )
+from lightcycle.domain.work import DayTree
 from lightcycle.adapters.tui.row_grid import (
     atomic_column_width,
 )
@@ -64,6 +65,9 @@ class ProjectFilterPicker(ModalScreen):
     }}
     .picker-option-selected {{
         background: {COLOURS["selected-bg"]};
+    }}
+    .picker-option-hidden {{
+        display: none;
     }}
     #picker-foot {{
         height: 2;
@@ -124,6 +128,115 @@ class ProjectFilterPicker(ModalScreen):
 
     def action_apply(self) -> None:
         self.dismiss(self._options[self._index][0])
+
+    def action_cancel(self) -> None:
+        self.dismiss(PICKER_CANCELLED)
+
+
+class DayFilterPicker(ModalScreen):
+    CSS = ProjectFilterPicker.CSS.replace("ProjectFilterPicker", "DayFilterPicker")
+
+    BINDINGS = [
+        Binding("up", "move_up", "Up", show=False),
+        Binding("down", "move_down", "Down", show=False),
+        Binding("right", "open_group", "Open", show=False),
+        Binding("left", "close_group", "Close", show=False),
+        Binding("enter", "apply", "Apply", show=False),
+        Binding("escape", "cancel", "Cancel", show=False),
+    ]
+
+    FOOTER = "↑↓ move · →← open/close · enter apply · esc cancel"
+    GROUP_KINDS = ("month", "week")
+
+    def __init__(self, nodes, all_value, cursor, opened, heading="Filter by day"):
+        super().__init__()
+        self._day_nodes = nodes
+        self._all_value = all_value
+        self._heading = heading
+        self._index = cursor
+        self._open = set(opened)
+        for ancestor in DayTree.ancestors(nodes, cursor):
+            self._open.add(ancestor)
+        self._count_width = max(1, atomic_column_width([str(n.count) for n in nodes]))
+        label_width = atomic_column_width([self._text(i, True) for i in range(len(nodes))])
+        computed_width = (
+            PICKER_BORDER_WIDTH
+            + PICKER_PADDING_WIDTH
+            + PICKER_CURSOR_PREFIX_WIDTH
+            + label_width
+            + PICKER_COLUMN_GAP
+            + self._count_width
+        )
+        footer_width = PICKER_BORDER_WIDTH + PICKER_PADDING_WIDTH + len(self.FOOTER)
+        self._picker_width = max(computed_width, footer_width, PICKER_MIN_WIDTH)
+
+    def _is_group(self, index) -> bool:
+        return self._day_nodes[index].filter.kind in self.GROUP_KINDS
+
+    def _text(self, index, expanded) -> str:
+        node = self._day_nodes[index]
+        marker = ""
+        if self._is_group(index):
+            marker = ("▾ " if expanded else "▸ ")
+        return "  " * node.depth + marker + node.label
+
+    def _visible(self, index) -> bool:
+        return all(a in self._open for a in DayTree.ancestors(self._day_nodes, index))
+
+    def _visible_indexes(self) -> list:
+        return [i for i in range(len(self._day_nodes)) if self._visible(i)]
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="picker"):
+            yield Static(self._heading, id="picker-head")
+            for index, node in enumerate(self._day_nodes):
+                yield PickerOption(
+                    self._text(index, index in self._open), node.count, self._count_width,
+                    id="picker-option-%d" % index, hidden=not self._visible(index))
+            yield Static(self.FOOTER, id="picker-foot")
+
+    def on_mount(self) -> None:
+        self.query_one("#picker").styles.width = self._picker_width
+        self._paint()
+
+    def _paint(self) -> None:
+        for index in range(len(self._day_nodes)):
+            option = self.query_one("#picker-option-%d" % index, PickerOption)
+            option.label_text = self._text(index, index in self._open)
+            option.set_class(not self._visible(index), "picker-option-hidden")
+            option.set_highlighted(index == self._index)
+
+    def action_move_down(self) -> None:
+        visible = self._visible_indexes()
+        later = [i for i in visible if i > self._index]
+        if later:
+            self._index = later[0]
+            self._paint()
+
+    def action_move_up(self) -> None:
+        earlier = [i for i in self._visible_indexes() if i < self._index]
+        if earlier:
+            self._index = earlier[-1]
+            self._paint()
+
+    def action_open_group(self) -> None:
+        if self._is_group(self._index) and self._index not in self._open:
+            self._open.add(self._index)
+            self._paint()
+
+    def action_close_group(self) -> None:
+        if self._is_group(self._index) and self._index in self._open:
+            self._open.discard(self._index)
+            self._paint()
+            return
+        parent = self._day_nodes[self._index].parent
+        if parent is not None:
+            self._index = parent
+            self._paint()
+
+    def action_apply(self) -> None:
+        node = self._day_nodes[self._index]
+        self.dismiss(self._all_value if node.filter.kind == "all" else node.filter)
 
     def action_cancel(self) -> None:
         self.dismiss(PICKER_CANCELLED)
@@ -226,8 +339,8 @@ def pool_prompt_body(worker_count):
 
 
 class PickerOption(Horizontal):
-    def __init__(self, label, count, count_width, *, id=None):
-        super().__init__(id=id, classes="picker-option")
+    def __init__(self, label, count, count_width, *, id=None, hidden=False):
+        super().__init__(id=id, classes="picker-option picker-option-hidden" if hidden else "picker-option")
         self.label_text = label
         self.count = count
         self.count_width = count_width

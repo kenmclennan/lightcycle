@@ -1,4 +1,6 @@
 import datetime
+
+from lightcycle.domain.work import DayFilter
 import threading
 import unittest
 
@@ -37,7 +39,7 @@ class TestReportRunner(unittest.TestCase):
         runner, built = self._runner()
 
         for _ in range(4):
-            runner.execute(ReportInput(DAY))
+            runner.execute(ReportInput(DayFilter.day(DAY)))
 
         self.assertEqual(len(built), 1)
 
@@ -46,7 +48,7 @@ class TestReportRunner(unittest.TestCase):
         seen = []
 
         def run():
-            runner.execute(ReportInput(DAY))
+            runner.execute(ReportInput(DayFilter.day(DAY)))
             seen.append(built[0].built_on)
 
         threads = [threading.Thread(target=run) for _ in range(3)]
@@ -72,4 +74,4 @@ class TestReportRunner(unittest.TestCase):
         runner.close()
 
         with self.assertRaises(RuntimeError):
-            runner.execute(ReportInput(DAY))
+            runner.execute(ReportInput(DayFilter.day(DAY)))

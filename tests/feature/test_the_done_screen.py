@@ -1,6 +1,8 @@
 import datetime
 
 import pytest
+
+from lightcycle.domain.work import DayFilter
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from lightcycle.adapters.tui.app import (
@@ -27,9 +29,13 @@ def ctx():
         session.close()
 
 
-def _launch_and_switch_to_done(ctx, store):
+def _PINNED_NOW():
+    return datetime.datetime(2026, 1, 3, 9, 0, 0)
+
+
+def _launch_and_switch_to_done(ctx, store, now=None):
     ctx["store"] = store
-    ctx["session"] = launch(make_test_container(store=store))
+    ctx["session"] = launch(make_test_container(store=store), now=now)
     ctx["session"].press("]")
     ctx["session"].press("]")
 
@@ -54,11 +60,8 @@ def _colour_of(style):
 
 
 def _picker_option_by_label(screen, label):
-    from lightcycle.adapters.tui.design_system import CURSOR_GLYPH
-
     for option in screen.query(PickerOption):
-        text = _rendered_text(option.query_one("#picker-option-label"))
-        if text.replace(CURSOR_GLYPH.glyph, "").strip() == label:
+        if option.label_text.strip() == label:
             return option
     raise AssertionError("no picker option labelled %r" % label)
 
@@ -136,7 +139,7 @@ def _done_shown_two_projects(ctx, project_a, project_b):
     short_b = project_b.rsplit("/", 1)[-1]
     ctx["expected_counts"] = {short_a: 1, short_b: 1}
     ctx["expected_total"] = 2
-    _launch_and_switch_to_done(ctx, store)
+    _launch_and_switch_to_done(ctx, store, _PINNED_NOW)
 
 
 @given(parsers.parse(
@@ -169,7 +172,7 @@ def _done_shown_two_projects_different_days(ctx, project_a, project_b):
     store.complete_node(item_b, "merged")
     store._records[item_b]["closed_at"] = "2026-01-01T10:00:00+00:00"
     ctx["picked_project_item"] = item_a
-    _launch_and_switch_to_done(ctx, store)
+    _launch_and_switch_to_done(ctx, store, _PINNED_NOW)
 
 
 @given("the done tab is shown with closed items on two distinct days")
@@ -186,7 +189,7 @@ def _done_shown_two_days(ctx):
     ctx["earlier_item"] = earlier
     ctx["later_item"] = later
     ctx["expected_total"] = 2
-    _launch_and_switch_to_done(ctx, store)
+    _launch_and_switch_to_done(ctx, store, _PINNED_NOW)
 
 
 @given("the done tab is shown with a closed item on a single day")
@@ -195,7 +198,7 @@ def _done_shown_single_day(ctx):
     item = store.create_item("closed item", "a description")
     store.complete_node(item, "merged")
     store._records[item]["closed_at"] = "2026-01-01T10:00:00+00:00"
-    _launch_and_switch_to_done(ctx, store)
+    _launch_and_switch_to_done(ctx, store, _PINNED_NOW)
 
 
 @given("the done tab is shown with a closed item")
@@ -251,9 +254,29 @@ def _when_done_filtered_to_empty_day(ctx):
     session = ctx["session"]
     empty_day = datetime.date(2026, 1, 5)
     ctx["picked_day"] = empty_day
-    session.app._done_day_filter = empty_day
+    session.app._done_day_filter = DayFilter.day(empty_day)
     session.run(session.app._refresh)
     session.pause()
+
+
+@when("Left is pressed")
+def _press_left(ctx):
+    ctx["session"].press("left")
+
+
+@when("Right is pressed")
+def _press_right(ctx):
+    ctx["session"].press("right")
+
+
+@then(parsers.parse('the picker lists "{label}"'))
+def _picker_lists(ctx, label):
+    assert _picker_option_by_label(ctx["session"].app.screen, label).display
+
+
+@then(parsers.parse('the picker does not list "{label}"'))
+def _picker_does_not_list(ctx, label):
+    assert not _picker_option_by_label(ctx["session"].app.screen, label).display
 
 
 @when("Down is pressed")
@@ -372,19 +395,24 @@ def _picker_closed(ctx):
     assert not isinstance(ctx["session"].app.screen, ProjectFilterPicker)
 
 
-@then("the picker shows each distinct day with its own item count, most recent first")
-def _picker_shows_days_most_recent_first(ctx):
+@then(parsers.parse(
+    'the picker shows "{month}" and its current week open, with each distinct day under it '
+    'and its own item count, most recent first'
+))
+def _picker_shows_days_most_recent_first(ctx, month):
     from lightcycle.adapters.tui.design_system import CURSOR_GLYPH
 
     screen = ctx["session"].app.screen
-    day_options = list(screen.query(PickerOption))[1:]
+    options = [o for o in screen.query(PickerOption) if o.display]
     labels = [
         _rendered_text(o.query_one("#picker-option-label")).replace(CURSOR_GLYPH.glyph, "").strip()
-        for o in day_options
+        for o in options
     ]
-    counts = [_rendered_text(o.query_one(".picker-option-count")).strip() for o in day_options]
-    assert labels == [ctx["later_day"].isoformat(), ctx["earlier_day"].isoformat()]
-    assert counts == ["1", "1"]
+    counts = [_rendered_text(o.query_one(".picker-option-count")).strip() for o in options]
+    assert labels == [
+        "All", "\u25be " + month, "\u25be This week", "2026-01-02 Fri", "2026-01-01 Thu",
+    ]
+    assert counts == ["2", "2", "2", "1", "1"]
 
 
 @then("the done tab is filtered to the most recently closed item")

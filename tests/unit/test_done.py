@@ -1,3 +1,4 @@
+from lightcycle.domain.work import DayFilter
 import datetime
 import unittest
 
@@ -161,7 +162,7 @@ class TestDoneDayFilter(unittest.TestCase):
         drop = s.create_item("drop", "a description")
         s.complete_node(drop, "merged")
         s._records[drop]["closed_at"] = "2026-01-02T10:00:00+00:00"
-        resp = DoneUseCase(s).execute(DoneInput(day=datetime.date(2026, 1, 1)))
+        resp = DoneUseCase(s).execute(DoneInput(day_filter=DayFilter.day(datetime.date(2026, 1, 1))))
         self.assertEqual([r.step.id for r in resp.rows], [keep])
 
     def test_a_day_with_zero_matches_returns_nothing(self):
@@ -169,7 +170,7 @@ class TestDoneDayFilter(unittest.TestCase):
         item = s.create_item("item", "a description")
         s.complete_node(item, "merged")
         s._records[item]["closed_at"] = "2026-01-01T10:00:00+00:00"
-        resp = DoneUseCase(s).execute(DoneInput(day=datetime.date(2026, 1, 5)))
+        resp = DoneUseCase(s).execute(DoneInput(day_filter=DayFilter.day(datetime.date(2026, 1, 5))))
         self.assertEqual(resp.rows, [])
 
     def test_none_returns_everything_unchanged(self):
@@ -180,7 +181,7 @@ class TestDoneDayFilter(unittest.TestCase):
         b = s.create_item("b", "a description")
         s.complete_node(b, "merged")
         s._records[b]["closed_at"] = "2026-01-02T10:00:00+00:00"
-        resp = DoneUseCase(s).execute(DoneInput(day=None))
+        resp = DoneUseCase(s).execute(DoneInput(day_filter=None))
         self.assertEqual(sorted(r.step.id for r in resp.rows), sorted([a, b]))
 
     def test_an_item_with_no_closed_at_never_matches_a_specific_day_but_appears_under_none(self):
@@ -188,9 +189,9 @@ class TestDoneDayFilter(unittest.TestCase):
         item = s.create_item("no closed at", "a description")
         s.complete_node(item, "merged")
         s._records[item]["closed_at"] = None
-        specific = DoneUseCase(s).execute(DoneInput(day=datetime.date(2026, 1, 1)))
+        specific = DoneUseCase(s).execute(DoneInput(day_filter=DayFilter.day(datetime.date(2026, 1, 1))))
         self.assertEqual(specific.rows, [])
-        unfiltered = DoneUseCase(s).execute(DoneInput(day=None))
+        unfiltered = DoneUseCase(s).execute(DoneInput(day_filter=None))
         self.assertEqual([r.step.id for r in unfiltered.rows], [item])
 
     def test_offsets_bucket_by_their_own_recorded_local_calendar_day(self):
@@ -202,8 +203,8 @@ class TestDoneDayFilter(unittest.TestCase):
         s.complete_node(late_offset, "merged")
         s._records[late_offset]["closed_at"] = "2026-01-02T02:30:00+00:00"
 
-        jan_1 = DoneUseCase(s).execute(DoneInput(day=datetime.date(2026, 1, 1)))
-        jan_2 = DoneUseCase(s).execute(DoneInput(day=datetime.date(2026, 1, 2)))
+        jan_1 = DoneUseCase(s).execute(DoneInput(day_filter=DayFilter.day(datetime.date(2026, 1, 1))))
+        jan_2 = DoneUseCase(s).execute(DoneInput(day_filter=DayFilter.day(datetime.date(2026, 1, 2))))
 
         self.assertEqual([r.step.id for r in jan_1.rows], [early_offset])
         self.assertEqual([r.step.id for r in jan_2.rows], [late_offset])
@@ -443,3 +444,50 @@ class TestDoneUseCaseMemoization(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDoneDayRangeFilter(unittest.TestCase):
+    def _store(self, closed_dates):
+        s = FakeStore()
+        ids = {}
+        for closed in closed_dates:
+            item = s.create_item("item %s" % closed, "a description")
+            s.complete_node(item, "merged")
+            s._records[item]["closed_at"] = "%sT10:00:00+00:00" % closed
+            ids[closed] = item
+        return s, ids
+
+    def test_a_week_filter_returns_items_on_every_day_in_it_inclusive_of_both_ends(self):
+        s, ids = self._store(
+            ["2026-01-04", "2026-01-05", "2026-01-08", "2026-01-11", "2026-01-12"])
+
+        resp = DoneUseCase(s).execute(DoneInput(day_filter=DayFilter.week_of(datetime.date(2026, 1, 7))))
+
+        self.assertEqual(
+            sorted(r.step.id for r in resp.rows),
+            sorted([ids["2026-01-05"], ids["2026-01-08"], ids["2026-01-11"]]),
+        )
+
+    def test_a_month_filter_returns_items_in_that_month_only(self):
+        s, ids = self._store(["2025-12-31", "2026-01-01", "2026-01-31", "2026-02-01"])
+
+        resp = DoneUseCase(s).execute(DoneInput(day_filter=DayFilter.month_of(datetime.date(2026, 1, 9))))
+
+        self.assertEqual(
+            sorted(r.step.id for r in resp.rows), sorted([ids["2026-01-01"], ids["2026-01-31"]]))
+
+    def test_a_range_filter_composes_with_a_project_filter(self):
+        s = FakeStore()
+        s.add_project("org-a/proj-a")
+        s.add_project("org-b/proj-b")
+        keep = s.create_item("keep", "a description", project="org-a/proj-a")
+        s.complete_node(keep, "merged")
+        s._records[keep]["closed_at"] = "2026-01-06T10:00:00+00:00"
+        other = s.create_item("other", "a description", project="org-b/proj-b")
+        s.complete_node(other, "merged")
+        s._records[other]["closed_at"] = "2026-01-07T10:00:00+00:00"
+
+        resp = DoneUseCase(s).execute(DoneInput(
+            project="proj-a", day_filter=DayFilter.week_of(datetime.date(2026, 1, 7))))
+
+        self.assertEqual([r.step.id for r in resp.rows], [keep])

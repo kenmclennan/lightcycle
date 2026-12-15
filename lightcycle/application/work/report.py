@@ -5,13 +5,13 @@ from typing import Dict, Optional, Tuple
 from lightcycle.application.work.automation import is_automation_item
 from lightcycle.application.work.item_partition import is_backlogged_item, is_closed_item
 from lightcycle.application.work.project_of import project_of
-from lightcycle.domain.work import ItemCost, ProjectIdentity, item_cost, parse_timestamp
+from lightcycle.domain.work import DayFilter, ItemCost, ProjectIdentity, item_cost, parse_timestamp
 from lightcycle.domain.work.summary_split import split_summary
 
 
 @dataclass(frozen=True)
 class ReportInput:
-    day: datetime.date
+    day_filter: DayFilter
 
 
 @dataclass(frozen=True)
@@ -27,7 +27,7 @@ class ProjectReport:
 
 @dataclass(frozen=True)
 class ReportResponse:
-    day: datetime.date
+    day_filter: DayFilter
     completed: int
     abandoned: int
     spend: ItemCost
@@ -73,17 +73,27 @@ def _local_midnight(day):
     return datetime.datetime.combine(day, datetime.time()).astimezone()
 
 
-def _closed_on(item, day):
+def _closed_on(item, day_filter):
     parsed = parse_timestamp(item.closed_at)
-    return parsed is not None and parsed.date() == day
+    return parsed is not None and day_filter.contains(parsed.date())
 
 
-def _backlog_start_and_close(store, day, steps=None, items=None):
+def _backlog_start_and_close(store, day_filter, steps=None, items=None):
     items = store.all_items_including_done() if items is None else items
     earliest = _earliest_step_created_by_item(store.all_steps_including_done() if steps is None else steps)
-    start = _backlog_size_asof(store, items, earliest, _local_midnight(day))
-    close = _backlog_size_asof(store, items, earliest, _local_midnight(day + datetime.timedelta(days=1)))
-    return start, close
+    if day_filter.kind == "all":
+        created = [c.date() for c in (parse_timestamp(i.created_at) for i in items) if c is not None]
+        if not created:
+            return 0, 0
+        start_at = _local_midnight(min(created))
+        close_at = datetime.datetime.max.replace(tzinfo=datetime.timezone.utc)
+    else:
+        start_at = _local_midnight(day_filter.start)
+        close_at = _local_midnight(day_filter.end + datetime.timedelta(days=1))
+    return (
+        _backlog_size_asof(store, items, earliest, start_at),
+        _backlog_size_asof(store, items, earliest, close_at),
+    )
 
 
 def _project_key(store, item):
@@ -95,7 +105,7 @@ def _project_label(project):
     return project if project is not None else "No project"
 
 
-def _project_reports(store, items, day, sections):
+def _project_reports(store, items, sections):
     groups: Dict[Optional[str], list] = {}
     for item in items:
         groups.setdefault(_project_key(store, item), []).append(item)
@@ -121,10 +131,10 @@ class ReportUseCase:
 
     def execute(self, input: ReportInput) -> ReportResponse:
         all_items = self._store.all_items_including_done()
-        closed_on_day = [i for i in all_items if is_closed_item(i) and _closed_on(i, input.day)]
-        automation_items = [i for i in closed_on_day if is_automation_item(self._store, i)]
+        closed_in_range = [i for i in all_items if is_closed_item(i) and _closed_on(i, input.day_filter)]
+        automation_items = [i for i in closed_in_range if is_automation_item(self._store, i)]
         automation_ids = {i.id for i in automation_items}
-        items = [i for i in closed_on_day if i.id not in automation_ids]
+        items = [i for i in closed_in_range if i.id not in automation_ids]
         completed = sum(1 for i in items if i.disposition == "completed")
         abandoned = sum(1 for i in items if i.disposition in ("abandoned", "aborted"))
         automation_steps = [s for i in automation_items for s in self._store.children(i.id)]
@@ -133,17 +143,19 @@ class ReportUseCase:
         spend = item_cost(all_children)
         day_cache_hit_rate = item_cost(all_children + automation_steps).cache_hit_rate
         all_steps = self._store.all_steps_including_done()
-        backlog_start, backlog_close = _backlog_start_and_close(self._store, input.day, all_steps, all_items)
-        row = self._store.day_summary(input.day)
-        summary = row.summary if row else None
+        backlog_start, backlog_close = _backlog_start_and_close(self._store, input.day_filter, all_steps, all_items)
+        summary = None
+        if input.day_filter.kind == "day":
+            row = self._store.day_summary(input.day_filter.start)
+            summary = row.summary if row else None
         project_by_item_id = {i.id: _project_key(self._store, i) for i in items}
         if summary:
             sections, unmatched = split_summary(summary, project_by_item_id)
         else:
             sections, unmatched = {}, None
-        projects = _project_reports(self._store, items, input.day, sections)
+        projects = _project_reports(self._store, items, sections)
         return ReportResponse(
-            day=input.day, completed=completed, abandoned=abandoned, spend=spend,
+            day_filter=input.day_filter, completed=completed, abandoned=abandoned, spend=spend,
             automation_count=len(automation_items), automation_spend=automation_spend,
             cache_hit_rate=day_cache_hit_rate,
             backlog_start=backlog_start, backlog_close=backlog_close,

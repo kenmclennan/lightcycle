@@ -7,6 +7,8 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from lightcycle.adapters.tui.app import DoneTable, PickerOption, ReportView
 from textual.widgets import Markdown
 
+from lightcycle.domain.work import DayFilter
+
 from tests.support.fake_store import FakeStore
 from tests.support.tui_harness import launch, make_test_container
 
@@ -35,11 +37,8 @@ def _report_source(session):
 
 
 def _picker_option_by_label(screen, label):
-    from lightcycle.adapters.tui.design_system import CURSOR_GLYPH
-
     for option in screen.query(PickerOption):
-        text = _rendered_text(option.query_one("#picker-option-label"))
-        if text.replace(CURSOR_GLYPH.glyph, "").strip() == label:
+        if option.label_text.strip() == label:
             return option
     raise AssertionError("no picker option labelled %r" % label)
 
@@ -119,6 +118,11 @@ def _press_down(ctx):
     ctx["session"].press("down")
 
 
+@when("Up is pressed")
+def _press_up(ctx):
+    ctx["session"].press("up")
+
+
 @when("Enter is pressed")
 def _press_enter(ctx):
     ctx["session"].press("enter")
@@ -136,6 +140,23 @@ def _report_document_closed(ctx, closed):
     assert "%d item closed" % closed in _report_source(ctx["session"])
 
 
+@then(parsers.parse("the report document shows {closed:d} items closed"))
+def _report_document_closed_plural(ctx, closed):
+    assert "%d items closed" % closed in _report_source(ctx["session"])
+
+
+@then(parsers.parse('the report day filter row shows "{value}"'))
+def _report_day_filter_row_shows(ctx, value):
+    widget = ctx["session"].app.query_one("#report-day-filter-left")
+    assert _rendered_text(widget).strip() == value
+
+
+@then(parsers.parse('the picker lists "{label}"'))
+def _picker_lists(ctx, label):
+    option = _picker_option_by_label(ctx["session"].app.screen, label)
+    assert option.display
+
+
 @then("the report document shows a recorded cost")
 def _report_document_cost(ctx):
     assert "$2.50 spent" in _report_source(ctx["session"])
@@ -150,23 +171,26 @@ def _picker_header(ctx, text):
 @then("the picker shows today with a zero count")
 def _picker_shows_today_zero(ctx):
     screen = ctx["session"].app.screen
-    option = _picker_option_by_label(screen, _TODAY.isoformat())
+    option = _picker_option_by_label(screen, _TODAY.isoformat() + " " + _TODAY.strftime("%a") + "  today")
     count_widget = option.query_one(".picker-option-count")
     assert _rendered_text(count_widget).strip() == "0"
 
 
-@then("the picker shows each distinct day with its own item count, most recent first")
+@then("the picker shows each distinct day under its week and month with its own item count, most recent first")
 def _picker_shows_days(ctx):
     from lightcycle.adapters.tui.design_system import CURSOR_GLYPH
 
     screen = ctx["session"].app.screen
     labels = []
     for option in screen.query(PickerOption):
+        if not option.display:
+            continue
         text = _rendered_text(option.query_one("#picker-option-label"))
-        text = text.replace(CURSOR_GLYPH.glyph, "").strip()
-        if text != _TODAY.isoformat():
-            labels.append(text)
-    assert labels == [ctx["later_day"].isoformat(), ctx["earlier_day"].isoformat()]
+        labels.append(text.replace(CURSOR_GLYPH.glyph, "").strip())
+    assert labels == [
+        "All time", "\u25be January 2026", "\u25be This week",
+        "2026-01-03 Sat  today", "2026-01-02 Fri", "2026-01-01 Thu",
+    ]
 
 
 @then("the report day filter row shows the earlier day")
@@ -179,7 +203,7 @@ def _report_day_filter_row(ctx):
 def _done_tab_filtered_to_earlier_day(ctx):
     session = ctx["session"]
     assert session.app._view == "done"
-    assert session.app._done_day_filter == ctx["earlier_day"]
+    assert session.app._done_day_filter == DayFilter.day(ctx["earlier_day"])
     table = session.app.query_one(DoneTable)
     assert table.row_count == 1
     assert table.ordered_rows[0].key.value == ctx["earlier_item"]

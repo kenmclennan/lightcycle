@@ -15,6 +15,7 @@ from lightcycle.application.flow.engine_steps import (
     SUMMARY_ORIGIN_LABEL,
 )
 from lightcycle.domain.flow import Flow
+from lightcycle.domain.work import DayFilter
 from lightcycle.domain.flow.step_def import StepDef
 from lightcycle.domain.pool import GithubBudget, MemoryGateState, ToolUsage
 from lightcycle.domain.work import State
@@ -648,7 +649,7 @@ def _done_day_picker(size):
 
 def _done_day_filtered(size):
     session = _done_with_cost(size)
-    session.app._done_day_filter = datetime.date(2026, 1, 1)
+    session.app._done_day_filter = DayFilter.day(datetime.date(2026, 1, 1))
     session.run(session.app._refresh)
     session.pause()
     return session
@@ -660,7 +661,7 @@ def _backlog_filter_wrapped(size):
 
 def _done_filter_wrapped(size):
     session = _done_with_cost((WRAPPED_DONE_WIDTH, size[1]))
-    session.app._done_day_filter = datetime.date(2026, 1, 1)
+    session.app._done_day_filter = DayFilter.day(datetime.date(2026, 1, 1))
     session.run(session.app._refresh)
     session.pause()
     return session
@@ -745,7 +746,7 @@ def _report_day_picker(size):
 
 def _report_historical_day(size):
     session = _report_today(size)
-    session.app._report_day = datetime.date(2025, 12, 31)
+    session.app._report_day_filter = DayFilter.day(datetime.date(2025, 12, 31))
     session.run(session.app._refresh_report_view)
     session.pause()
     return session

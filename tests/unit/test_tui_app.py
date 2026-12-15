@@ -30,6 +30,7 @@ from lightcycle.adapters.tui.app import (
     PoolPromptScreen,
     PriorityTable,
     ProjectFilterPicker,
+    DayFilterPicker,
     ShortcutBar,
     TabStrip,
     ReportView,
@@ -65,7 +66,7 @@ from lightcycle.application.inspect import DoctorReport
 from lightcycle.application.setup import UpgradeResponse
 from lightcycle.application.work.report import ReportInput, ReportUseCase
 from lightcycle.domain.health import Problem
-from lightcycle.domain.work import State
+from lightcycle.domain.work import DayFilter, State
 from tests.support.fake_machine import FakeMachine
 from tests.support.fake_store import FakeStore
 from tests.support.fake_workers import FakeWorkers
@@ -2670,7 +2671,7 @@ class TestDoneRows(unittest.TestCase):
 
 
 class TestDoneFilterRowFlow(unittest.TestCase):
-    DAY = datetime.date(2026, 9, 20)
+    DAY = DayFilter.day(datetime.date(2026, 9, 20))
 
     def _flowed(self, width, project=None, day=DAY, count=149, store=None):
         session = _launch_sized(width, 2, store)
@@ -3172,8 +3173,8 @@ class TestDoneCostTimeGatedOffThePoll(unittest.TestCase):
         session.press("]")
         session.press("]")
         app = session.app
-        day_a = datetime.date(2026, 1, 1)
-        day_b = datetime.date(2026, 1, 2)
+        day_a = DayFilter.day(datetime.date(2026, 1, 1))
+        day_b = DayFilter.day(datetime.date(2026, 1, 2))
 
         app._done_day_filter = day_a
         session.run(app._refresh)
@@ -3371,6 +3372,23 @@ class TestDoneUseCaseGatedOffThePoll(unittest.TestCase):
         self.assertEqual(_done_cell(session, item, "id"), item)
 
 
+def _picker_rows(session):
+    from lightcycle.adapters.tui.design_system import CURSOR_GLYPH
+
+    rows = []
+    for option in session.app.screen.query(PickerOption):
+        if not option.display:
+            continue
+        label = _rendered_text(option.query_one("#picker-option-label", Static))
+        count = _rendered_text(option.query_one(".picker-option-count", Static))
+        rows.append((label.replace(CURSOR_GLYPH.glyph, "").strip(), count.strip()))
+    return rows
+
+
+def _hidden_picker_labels(session):
+    return [o.label_text.strip() for o in session.app.screen.query(PickerOption) if not o.display]
+
+
 class TestDoneDayPicker(unittest.TestCase):
     def _launch_two_days(self):
         store = FakeStore()
@@ -3380,7 +3398,12 @@ class TestDoneDayPicker(unittest.TestCase):
         newer = store.create_item("newer item", "a description")
         store.complete_node(newer, "merged")
         store._records[newer]["closed_at"] = "2026-01-02T10:00:00+00:00"
-        session = _launch_done(store)
+        session = launch(
+            make_test_container(store=store),
+            now=lambda: datetime.datetime(2026, 1, 3, 9, 0, 0),
+        )
+        session.press("]")
+        session.press("]")
         self.addCleanup(session.close)
         return session, older, newer
 
@@ -3389,22 +3412,52 @@ class TestDoneDayPicker(unittest.TestCase):
 
         session.press("d")
 
-        self.assertIsInstance(session.app.screen, ProjectFilterPicker)
+        self.assertIsInstance(session.app.screen, DayFilterPicker)
         head = session.app.screen.query_one("#picker-head")
         self.assertEqual(_rendered_text(head).strip(), "Filter by day")
+        self.assertEqual(_picker_rows(session), [
+            ("All", "2"), ("\u25be January 2026", "2"), ("\u25be This week", "2"),
+            ("2026-01-02 Fri", "1"), ("2026-01-01 Thu", "1"),
+        ])
 
     def test_selecting_a_day_filters_immediately_and_closes_the_picker(self):
         session, older, newer = self._launch_two_days()
 
         session.press("d")
         session.press("down")
+        session.press("down")
+        session.press("down")
         session.press("enter")
 
-        self.assertNotIsInstance(session.app.screen, ProjectFilterPicker)
+        self.assertNotIsInstance(session.app.screen, DayFilterPicker)
         table = session.app.query_one(DoneTable)
         self.assertEqual(table.row_count, 1)
         self.assertIn(row_key(session, newer), table.rows)
         self.assertNotIn(row_key(session, older), table.rows)
+
+    def test_applying_a_week_filters_done_and_names_it_in_the_day_field(self):
+        session, older, newer = self._launch_two_days()
+
+        session.press("d")
+        session.press("down")
+        session.press("down")
+        session.press("enter")
+
+        self.assertEqual(session.app.query_one(DoneTable).row_count, 2)
+        self.assertIn("DAY This week (2026-01-01 to 2026-01-03)", block_text(session.app, "done"))
+
+    def test_applying_a_month_filters_done_to_that_month_only(self):
+        session, older, newer = self._launch_two_days()
+        session.app._container.store._records[older]["closed_at"] = "2025-12-20T10:00:00+00:00"
+
+        session.press("d")
+        session.press("down")
+        session.press("enter")
+
+        table = session.app.query_one(DoneTable)
+        self.assertEqual(table.row_count, 1)
+        self.assertIn(row_key(session, newer), table.rows)
+        self.assertIn("DAY January 2026", block_text(session.app, "done"))
 
     def test_d_is_a_no_op_outside_the_done_tab(self):
         session = launch(make_test_container(store=FakeStore()))
@@ -3412,7 +3465,143 @@ class TestDoneDayPicker(unittest.TestCase):
 
         session.press("d")
 
-        self.assertNotIsInstance(session.app.screen, ProjectFilterPicker)
+        self.assertNotIsInstance(session.app.screen, DayFilterPicker)
+
+
+class TestDayFilterPicker(unittest.TestCase):
+    def _launch(self, now=datetime.datetime(2026, 1, 3, 9, 0, 0)):
+        store = FakeStore()
+        for title, closed in (
+            ("a", "2026-01-01T10:00:00+00:00"), ("b", "2026-01-02T10:00:00+00:00"),
+            ("c", "2025-12-30T10:00:00+00:00"), ("d", "2025-11-10T10:00:00+00:00"),
+        ):
+            item = store.create_item(title, "a description")
+            store.complete_node(item, "merged")
+            store._records[item]["closed_at"] = closed
+        session = launch(make_test_container(store=store), now=lambda: now)
+        session.press("]")
+        session.press("]")
+        self.addCleanup(session.close)
+        return session
+
+    def test_opens_with_only_the_current_month_and_week_expanded(self):
+        session = self._launch()
+
+        session.press("d")
+
+        shown = [label for label, _ in _picker_rows(session)]
+        self.assertEqual(shown[:3], ["All", "\u25be January 2026", "\u25be This week"])
+        self.assertIn("\u25b8 December 2025", shown)
+        self.assertIn("\u25b8 November 2025", shown)
+        hidden = _hidden_picker_labels(session)
+        self.assertIn("2025-11-10 Mon", hidden)
+        self.assertEqual(len(hidden), len(session.app.screen.query(PickerOption)) - len(shown))
+        self.assertGreater(len(hidden), 0)
+
+    def test_right_opens_a_collapsed_group_and_left_closes_or_moves_to_the_parent(self):
+        session = self._launch()
+        session.press("d")
+        for _ in range(5):
+            session.press("down")
+
+        session.press("right")
+        month_opened = [label for label, _ in _picker_rows(session)]
+        session.press("down")
+        session.press("right")
+        week_opened = [label for label, _ in _picker_rows(session)]
+        session.press("left")
+        week_closed = [label for label, _ in _picker_rows(session)]
+        session.press("right")
+        session.press("down")
+        session.press("left")
+        on_week = session.app.screen._day_nodes[session.app.screen._index].label
+        session.press("left")
+        session.press("left")
+        session.press("left")
+        collapsed_month = [label for label, _ in _picker_rows(session)]
+        session.press("left")
+        on_month = session.app.screen._day_nodes[session.app.screen._index].label
+
+        self.assertIn("\u25b8 Week of 29 Dec", month_opened)
+        self.assertNotIn("2025-12-30 Tue", month_opened)
+        self.assertIn("2025-12-30 Tue", week_opened)
+        self.assertNotIn("2025-12-30 Tue", week_closed)
+        self.assertEqual(on_week, "Week of 29 Dec")
+        self.assertIn("\u25b8 December 2025", collapsed_month)
+        self.assertEqual(on_month, "December 2025")
+
+    def test_left_on_a_collapsed_month_and_on_the_all_row_does_nothing(self):
+        session = self._launch()
+        session.press("d")
+
+        session.press("left")
+        on_all = session.app.screen._index
+        for _ in range(5):
+            session.press("down")
+        before = session.app.screen._index
+        session.press("left")
+
+        self.assertEqual(on_all, 0)
+        self.assertEqual(before, 5)
+        self.assertEqual(session.app.screen._index, 5)
+
+    def test_enter_on_a_week_applies_the_whole_week_and_does_not_toggle(self):
+        session = self._launch()
+        session.press("d")
+        session.press("down")
+        session.press("down")
+
+        session.press("enter")
+
+        self.assertNotIsInstance(session.app.screen, DayFilterPicker)
+        self.assertEqual(
+            session.app._done_day_filter,
+            DayFilter(
+                "week", datetime.date(2026, 1, 1), datetime.date(2026, 1, 4)),
+        )
+        session.press("d")
+        self.assertEqual(session.app.screen._index, 2)
+        self.assertIn(2, session.app.screen._open)
+
+    def test_the_footer_text_is_exact(self):
+        session = self._launch()
+
+        session.press("d")
+
+        foot = session.app.screen.query_one("#picker-foot", Static)
+        self.assertEqual(_rendered_text(foot).strip(), "\u2191\u2193 move \u00b7 \u2192\u2190 open/close \u00b7 enter apply \u00b7 esc cancel")
+
+    def test_the_cursor_starts_on_the_current_selection(self):
+        session = self._launch()
+        session.app._done_day_filter = DayFilter.day(datetime.date(2026, 1, 1))
+        session.run(session.app._refresh)
+        session.pause()
+
+        session.press("d")
+        session.press("enter")
+
+        self.assertEqual(session.app._done_day_filter, DayFilter.day(datetime.date(2026, 1, 1)))
+
+    def test_the_cursor_opens_the_ancestors_of_a_selection_in_a_collapsed_group(self):
+        session = self._launch()
+        session.app._done_day_filter = DayFilter.day(datetime.date(2025, 11, 10))
+        session.run(session.app._refresh)
+        session.pause()
+
+        session.press("d")
+
+        shown = [label for label, _ in _picker_rows(session)]
+        self.assertIn("2025-11-10 Mon", shown)
+
+    def test_escape_cancels_without_changing_the_filter(self):
+        session = self._launch()
+
+        session.press("d")
+        session.press("down")
+        session.press("escape")
+
+        self.assertNotIsInstance(session.app.screen, DayFilterPicker)
+        self.assertIsNone(session.app._done_day_filter)
 
 
 def _launch_report(store, **kwargs):
@@ -3572,7 +3761,7 @@ class TestReportGatedOffThePoll(unittest.TestCase):
         store = FakeStore()
         session = _launch_report(store)
         self.addCleanup(session.close)
-        session.app._report_inflight_day = session.app._now().date()
+        session.app._report_inflight_filter = DayFilter.day(session.app._now().date())
         counter = _CountingReportUseCase()
 
         with counter.patcher():
@@ -3590,7 +3779,40 @@ class TestReportGatedOffThePoll(unittest.TestCase):
         session.press("]")
         session.press("]")
         session.press("]")
-        session.app._report_day = datetime.date(2026, 1, 1)
+        session.app._report_day_filter = DayFilter.day(datetime.date(2026, 1, 1))
+        session.run(session.app._refresh_report_view)
+        session.pause()
+        counter = _CountingReportUseCase()
+
+        with counter.patcher():
+            session.poll_tick()
+
+        self.assertEqual(counter.calls, 0)
+
+    def _launch_report_at(self, now):
+        session = launch(make_test_container(store=FakeStore()), now=lambda: now)
+        self.addCleanup(session.close)
+        session.press("]")
+        session.press("]")
+        session.press("]")
+        return session
+
+    def test_a_poll_while_a_week_holding_today_is_selected_recomputes(self):
+        session = self._launch_report_at(datetime.datetime(2026, 1, 2, 9, 0, 0))
+        session.app._report_day_filter = DayFilter.week_of(datetime.date(2026, 1, 2))
+        session.run(session.app._refresh_report_view)
+        session.pause()
+        counter = _CountingReportUseCase()
+
+        with counter.patcher():
+            session.poll_tick()
+            session.poll_tick()
+
+        self.assertEqual(counter.calls, 2)
+
+    def test_a_poll_on_a_past_month_does_not_recompute(self):
+        session = self._launch_report_at(datetime.datetime(2026, 2, 2, 9, 0, 0))
+        session.app._report_day_filter = DayFilter.month_of(datetime.date(2026, 1, 2))
         session.run(session.app._refresh_report_view)
         session.pause()
         counter = _CountingReportUseCase()
@@ -3614,26 +3836,26 @@ class TestReportGatedOffThePoll(unittest.TestCase):
         session.press("]")
         session.press("]")
         app = session.app
-        day_a = datetime.date(2026, 1, 1)
+        day_a = DayFilter.day(datetime.date(2026, 1, 1))
         today = datetime.date(2026, 1, 2)
 
-        app._report_day = day_a
+        app._report_day_filter = day_a
         session.run(app._refresh_report_view)
         session.pause()
 
         counter = _CountingReportUseCase()
         with counter.patcher():
-            app._report_day = day_a
+            app._report_day_filter = day_a
             session.run(app._refresh_report_view)
             session.pause()
         self.assertEqual(counter.calls, 0, "revisiting an already-computed past day should not recompute")
 
         counter = _CountingReportUseCase()
         with counter.patcher():
-            app._report_day = today
+            app._report_day_filter = DayFilter.day(today)
             session.run(app._refresh_report_view)
             session.pause()
-            app._report_day = today
+            app._report_day_filter = DayFilter.day(today)
             session.run(app._refresh_report_view)
             session.pause()
         self.assertEqual(counter.calls, 2, "today should always be recomputed on every trigger")
@@ -3663,11 +3885,11 @@ class TestReportOffTheUiThread(unittest.TestCase):
         started = threading.Event()
         finished = threading.Event()
 
-        def compute(day):
+        def compute(day_filter):
             started.set()
             release.wait(HANG_GUARD_SECONDS)
             finished.set()
-            return ReportUseCase(store).execute(ReportInput(day))
+            return ReportUseCase(store).execute(ReportInput(day_filter))
 
         self.addCleanup(release.set)
         return compute, started, release, finished
@@ -3714,10 +3936,10 @@ class TestReportOffTheUiThread(unittest.TestCase):
         session.press("]")
         session.press("]")
         session.press("]")
-        stale = ReportUseCase(store).execute(ReportInput(datetime.date(2026, 1, 1)))
+        stale = ReportUseCase(store).execute(ReportInput(DayFilter.day(datetime.date(2026, 1, 1))))
         self.assertIn("0 items closed", _report_source(session))
 
-        session.run(lambda: session.app._apply_report_result(datetime.date(2026, 1, 1), stale))
+        session.run(lambda: session.app._apply_report_result(DayFilter.day(datetime.date(2026, 1, 1)), stale))
         session.pause()
 
         self.assertIn("0 items closed", _report_source(session))
@@ -3758,11 +3980,11 @@ class TestReportOffTheUiThread(unittest.TestCase):
         store = FakeStore()
         outcomes = iter([RuntimeError("boom"), None])
 
-        def compute(day):
+        def compute(day_filter):
             outcome = next(outcomes)
             if outcome is not None:
                 raise outcome
-            return ReportUseCase(store).execute(ReportInput(day))
+            return ReportUseCase(store).execute(ReportInput(day_filter))
 
         session = launch(make_test_container(store=store), report_compute=compute)
         self.addCleanup(session.close)
@@ -3770,7 +3992,7 @@ class TestReportOffTheUiThread(unittest.TestCase):
             session.press("]")
         loading = session.app.query_one("#report-loading", Static)
         self.assertIn("unavailable", _rendered_text(loading))
-        self.assertIsNone(session.app._report_inflight_day)
+        self.assertIsNone(session.app._report_inflight_filter)
 
         session.poll_tick()
 
@@ -3878,11 +4100,13 @@ class TestReportDayPicker(unittest.TestCase):
 
         session.press("d")
 
-        self.assertIsInstance(session.app.screen, ProjectFilterPicker)
+        self.assertIsInstance(session.app.screen, DayFilterPicker)
         head = session.app.screen.query_one("#picker-head")
         self.assertEqual(_rendered_text(head).strip(), "Filter by day")
-        today_option = _picker_option_by_label(session.app.screen, "2026-01-03")
-        self.assertEqual(_rendered_text(today_option.query_one(".picker-option-count", Static)), "0")
+        self.assertEqual(_picker_rows(session), [
+            ("All time", "2"), ("\u25be January 2026", "2"), ("\u25be This week", "2"),
+            ("2026-01-03 Sat  today", "0"), ("2026-01-02 Fri", "1"), ("2026-01-01 Thu", "1"),
+        ])
 
     def test_selecting_a_day_updates_the_figures_and_day_filter_bar(self):
         session, older, newer = self._launch_two_days()
@@ -3892,11 +4116,49 @@ class TestReportDayPicker(unittest.TestCase):
         session.press("down")
         session.press("enter")
 
-        self.assertNotIsInstance(session.app.screen, ProjectFilterPicker)
-        self.assertEqual(session.app._report_day, datetime.date(2026, 1, 1))
+        self.assertNotIsInstance(session.app.screen, DayFilterPicker)
+        self.assertEqual(session.app._report_day_filter, DayFilter.day(datetime.date(2026, 1, 1)))
         left = session.app.query_one("#report-day-filter-left", Static)
         self.assertEqual(_rendered_text(left).strip(), "2026-01-01")
         self.assertIn("1 item closed", _report_source(session))
+
+    def test_applying_a_month_updates_the_document_and_the_day_field(self):
+        session, _older, _newer = self._launch_two_days()
+
+        session.press("d")
+        session.press("up")
+        session.press("up")
+        session.press("enter")
+        session.pause()
+
+        left = session.app.query_one("#report-day-filter-left", Static)
+        self.assertEqual(_rendered_text(left).strip(), "January 2026")
+        self.assertIn("2 items closed", _report_source(session))
+        self.assertIn("# January 2026", _report_source(session))
+
+    def test_applying_all_time_reports_every_closed_item(self):
+        session, _older, _newer = self._launch_two_days()
+
+        session.press("d")
+        for _ in range(3):
+            session.press("up")
+        session.press("enter")
+        session.pause()
+
+        left = session.app.query_one("#report-day-filter-left", Static)
+        self.assertEqual(_rendered_text(left).strip(), "All time")
+        self.assertIn("2 items closed", _report_source(session))
+
+    def test_applying_the_week_names_it_with_its_range_up_to_today(self):
+        session, _older, _newer = self._launch_two_days()
+
+        session.press("d")
+        session.press("up")
+        session.press("enter")
+        session.pause()
+
+        left = session.app.query_one("#report-day-filter-left", Static)
+        self.assertEqual(_rendered_text(left).strip(), "This week (2026-01-01 to 2026-01-03)")
 
 
 class TestReportOpensDoneForDay(unittest.TestCase):
@@ -3919,15 +4181,61 @@ class TestReportOpensDoneForDay(unittest.TestCase):
         session.press("d")
         session.press("down")
         session.press("enter")
-        self.assertEqual(session.app._report_day, datetime.date(2026, 1, 1))
+        self.assertEqual(session.app._report_day_filter, DayFilter.day(datetime.date(2026, 1, 1)))
 
         session.press("enter")
 
         self.assertEqual(session.app._view, "done")
-        self.assertEqual(session.app._done_day_filter, datetime.date(2026, 1, 1))
+        self.assertEqual(session.app._done_day_filter, DayFilter.day(datetime.date(2026, 1, 1)))
         table = session.app.query_one(DoneTable)
         self.assertIn(row_key(session, older), table.rows)
         self.assertNotIn(row_key(session, newer), table.rows)
+
+    def _launch_on_report(self):
+        store = FakeStore()
+        older = store.create_item("older item", "a description")
+        store.complete_node(older, "merged")
+        store._records[older]["closed_at"] = "2026-01-01T10:00:00+00:00"
+        newer = store.create_item("newer item", "a description")
+        store.complete_node(newer, "merged")
+        store._records[newer]["closed_at"] = "2026-01-02T10:00:00+00:00"
+        session = launch(
+            make_test_container(store=store),
+            now=lambda: datetime.datetime(2026, 1, 3, 9, 0, 0),
+        )
+        self.addCleanup(session.close)
+        for _ in range(3):
+            session.press("]")
+        return session, older, newer
+
+    def test_enter_carries_the_selected_week_to_done(self):
+        session, older, newer = self._launch_on_report()
+        session.press("d")
+        session.press("up")
+        session.press("enter")
+
+        session.press("enter")
+
+        self.assertEqual(session.app._view, "done")
+        self.assertEqual(
+            session.app._done_day_filter,
+            DayFilter("week", datetime.date(2026, 1, 1), datetime.date(2026, 1, 4)),
+        )
+        table = session.app.query_one(DoneTable)
+        self.assertIn(row_key(session, older), table.rows)
+        self.assertIn(row_key(session, newer), table.rows)
+
+    def test_enter_on_all_time_clears_the_done_day_filter(self):
+        session, _older, _newer = self._launch_on_report()
+        session.press("d")
+        for _ in range(3):
+            session.press("up")
+        session.press("enter")
+
+        session.press("right")
+
+        self.assertEqual(session.app._view, "done")
+        self.assertIsNone(session.app._done_day_filter)
 
     def test_enter_is_a_no_op_outside_report(self):
         session = launch(make_test_container(store=FakeStore()))
@@ -4217,12 +4525,9 @@ class TestDoneTabAutomationFilter(unittest.TestCase):
         session.pause()
 
         session.press("d")
-        counts = [
-            _rendered_text(o.query_one(".picker-option-count", Static)).strip()
-            for o in session.app.screen.query(".picker-option")
-        ]
+        counts = [count for _label, count in _picker_rows(session)]
 
-        self.assertEqual(counts, ["2", "2"])
+        self.assertEqual(counts[:2], ["2", "2"])
 
 
 class TestDoctorReportView(unittest.TestCase):
