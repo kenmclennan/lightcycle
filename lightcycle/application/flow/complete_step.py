@@ -235,6 +235,7 @@ class CompleteStepUseCase:
                 won, new = self._store.complete_step_atomic(
                     input.step, input.outcome, self._expected_assignee(), spec)
                 if not won:
+                    self._refuse_if_claimed_elsewhere(input.step)
                     return CompleteResponse(next_step=None)
                 if ends_pass:
                     runs = self._passes.close_in_transaction(t.item)
@@ -252,6 +253,14 @@ class CompleteStepUseCase:
                 closed = True
         self._release(t.item, runs, closed)
         return CompleteResponse(next_step=new, teardown_refusal=refusal)
+
+    def _refuse_if_claimed_elsewhere(self, step):
+        current = self._store.get_node(step)
+        if current.state == State.DONE:
+            return
+        raise UseCaseError(
+            "%s is claimed by another worker; not closing it, nothing was stored." % step
+        )
 
     def _write_outcome(self, t, input: CompleteInput, repair):
         marker = "outcome: %s" % input.outcome

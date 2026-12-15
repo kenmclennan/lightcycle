@@ -237,10 +237,12 @@ class TestCompleteTask(unittest.TestCase):
         item = s.create_item("st", "a description", workflow="spec-driven", shortcode="GRID")
         bid = s.create_step(stage="build", role="agent", item=item)
         s.assign(bid, "w1")
-        resp = CompleteStepUseCase(
-            s, flow_for(METAS, s), config=FakeConfig("w2"), worktrees=None
-        ).execute(CompleteInput(step=bid, outcome="done"))
-        self.assertIsNone(resp.next_step)
+        with self.assertRaises(UseCaseError) as ctx:
+            CompleteStepUseCase(
+                s, flow_for(METAS, s), config=FakeConfig("w2"), worktrees=None
+            ).execute(CompleteInput(step=bid, outcome="done"))
+        self.assertIn(bid, str(ctx.exception))
+        self.assertIn("claimed by another worker", str(ctx.exception))
         self.assertEqual(s.get_node(bid).state, "running")
         self.assertIsNone(s.get_node(bid).notes)
 
