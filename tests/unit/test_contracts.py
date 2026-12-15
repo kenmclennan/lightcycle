@@ -8,6 +8,7 @@ from lightcycle.domain.contracts import ArtifactRequirement, FlowContracts, Step
 from lightcycle.ports.workflow_bundle import StepPrompt
 from lightcycle.domain.flow import Flow
 from lightcycle.domain.flow.graph import parse_graph
+from lightcycle.domain.workflows.front_matter_keys import WORKFLOW_KEYS
 from lightcycle.domain.flow.hooks import (
     CI_FAILED_CAP,
     CI_FAILURE,
@@ -222,6 +223,61 @@ class TestUnknownHeadings(unittest.TestCase):
         flow = Flow.from_graph(graph, _HOOK_METAS)
         self.assertEqual(dict(graph.hooks), {})
         self.assertTrue(graph.nodes)
+        self.assertIsNotNone(flow)
+
+
+class TestUnknownFrontMatterKeys(unittest.TestCase):
+    _BODY = "entry: build\n\nnodes:\n  build  coder\n\nedges:\n  build  done  next\n\nhooks:\n  pr_merge  build  merged\n"
+
+    def _contracts(self, text):
+        return _hook_contracts(parse_graph(text), _HOOK_METAS)
+
+    def test_misspelled_miscased_and_colonless_keys_are_listed_with_their_lines_and_hints(self):
+        for bad in ("schedul: x", "Schedule: x", "schedule"):
+            text = "---\nsummary: x\n%s\n---\n" % bad + self._BODY
+            self.assertIn("\n%s\n" % bad, text)
+            a = self._contracts(text)
+            key = bad.split(":")[0]
+            self.assertEqual(a.unknown_front_matter_keys(), [[3, key]])
+            self.assertEqual(a.as_dict()["unknown_front_matter_keys"], [[3, key]])
+            self.assertFalse(a.ok())
+            message = FlowContracts.unknown_front_matter_key_message("w", 3, key)
+            self.assertEqual(
+                message,
+                "workflows/w.md line 3: unknown front-matter key '%s' (did you mean 'schedule:'?)" % key)
+        self.assertEqual(
+            FlowContracts.unknown_front_matter_key_message("w", 2, "name"),
+            "workflows/w.md line 2: unknown front-matter key 'name'")
+
+    def test_a_text_with_some_unknown_and_some_known_keys_lists_only_the_unknown(self):
+        text = "---\nsummary: x\nlifecycles: y\nconfig: z\nwhen_to_use: w\n---\n" + self._BODY
+        self.assertEqual(
+            self._contracts(text).unknown_front_matter_keys(),
+            [[3, "lifecycles"], [5, "when_to_use"]])
+
+    def test_indented_comment_list_and_blank_lines_and_a_file_without_a_closing_marker_are_not_keys(self):
+        text = "---\nschedule:\n  foo: 1\n# note: x\n- item: y\n\nsummary: x\n---\n" + self._BODY
+        for fragment in ("  foo: 1", "# note: x", "- item: y", "\n\n"):
+            self.assertIn(fragment, text)
+        self.assertEqual(self._contracts(text).unknown_front_matter_keys(), [])
+        unclosed = "---\nschedul: x\n" + self._BODY
+        self.assertIn("schedul: x", unclosed)
+        self.assertEqual(self._contracts(unclosed).unknown_front_matter_keys(), [])
+
+    def test_the_committed_test_library_and_every_known_key_are_clean(self):
+        text = (Path(_ROOT) / "workflows" / "spec-driven.md").read_text()
+        self.assertEqual(parse_graph(text).front_matter_key_lines, ())
+        self.assertEqual(len(WORKFLOW_KEYS), 6)
+        every = "---\n" + "".join("%s: x\n" % k for k in WORKFLOW_KEYS) + "---\n" + self._BODY
+        a = self._contracts(every)
+        self.assertEqual(a.unknown_front_matter_keys(), [])
+        self.assertEqual(parse_graph(every).front_matter_key_lines, ())
+
+    def test_a_graph_with_an_unknown_key_still_loads(self):
+        graph = parse_graph("---\nschedul: x\n---\n" + self._BODY)
+        flow = Flow.from_graph(graph, _HOOK_METAS)
+        self.assertTrue(graph.nodes)
+        self.assertTrue(graph.edges)
         self.assertIsNotNone(flow)
 
 

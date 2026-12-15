@@ -290,6 +290,44 @@ class TestHookLiteralsHaveOneDefinition(unittest.TestCase):
         self.assertEqual(offenders, [], "hook literal respelled outside %s: %s" % (allowed, offenders))
 
 
+_WORKFLOW_KEY_READERS = {
+    "application/workflows/list.py": ("summary",),
+    "commands/workflow.py": ("summary", "when-to-use"),
+    "application/pool/schedule_resolution.py": ("schedule",),
+    "application/workflows/check_dir.py": ("schedule",),
+    "application/workflows/script_tooling.py": ("schedule",),
+    "domain/workflows/lifecycle.py": ("lifecycle", "config", "config-example"),
+}
+
+
+def _key_literal_reads(tree, keys):
+    hits = []
+    for node in ast.walk(tree):
+        candidates = []
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "get" and node.args):
+            candidates.append(node.args[0])
+        elif isinstance(node, ast.Subscript):
+            candidates.append(node.slice)
+        elif isinstance(node, ast.Compare) and any(isinstance(op, (ast.In, ast.NotIn)) for op in node.ops):
+            candidates.append(node.left)
+        for c in candidates:
+            if isinstance(c, ast.Constant) and c.value in keys:
+                hits.append((c.lineno, c.value))
+    return hits
+
+
+class TestWorkflowKeyLiteralsHaveOneDefinition(unittest.TestCase):
+    def test_readers_name_their_key_from_the_list(self):
+        offenders = []
+        for relative, keys in _WORKFLOW_KEY_READERS.items():
+            path = LIGHTCYCLE / relative
+            self.assertTrue(path.exists(), relative)
+            for lineno, key in _key_literal_reads(ast.parse(path.read_text()), keys):
+                offenders.append("%s:%d: %s" % (relative, lineno, key))
+        self.assertEqual(offenders, [], "workflow key literal respelled in a reader: %s" % offenders)
+
+
 class TestSingleHomeWorkerRefusalMessage(unittest.TestCase):
     def test_worker_refusal_literal_appears_only_in_render(self):
         token = "workers may not run"

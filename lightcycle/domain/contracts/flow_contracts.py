@@ -1,7 +1,9 @@
+import difflib
 import re
 
 from lightcycle.domain.contracts.step_contract import StepContract
 from lightcycle.domain.flow.graph import HEADINGS
+from lightcycle.domain.workflows.front_matter_keys import WORKFLOW_KEYS
 from lightcycle.domain.flow.hooks import (
     HOOK_MIN_ARITY, PR_CLOSE, PR_FEEDBACK, PR_FEEDBACK_ROUTE, PR_MERGE, RETIRED_HOOKS,
     cap_target_occurrences,
@@ -246,6 +248,17 @@ class FlowContracts:
     def unknown_headings(self):
         return [[line, text] for line, text in self._graph.heading_lines]
 
+    def unknown_front_matter_keys(self):
+        return [[line, key] for line, key in self._graph.front_matter_key_lines]
+
+    @staticmethod
+    def unknown_front_matter_key_message(workflow, line, key):
+        message = "workflows/%s.md line %d: unknown front-matter key '%s'" % (workflow, line, key)
+        close = difflib.get_close_matches(key, WORKFLOW_KEYS, n=1)
+        if close:
+            message += " (did you mean '%s:'?)" % close[0]
+        return message
+
     @staticmethod
     def unknown_heading_message(workflow, line, text):
         message = "workflows/%s.md line %d: unknown section heading '%s'" % (workflow, line, text)
@@ -410,6 +423,7 @@ class FlowContracts:
             and not self.malformed_hook_occurrences()
             and not self.unknown_hooks()
             and not self.unknown_headings()
+            and not self.unknown_front_matter_keys()
             and not self.feedback_route_problems()
             and not self.presents_problems()
             and not self.detail_problems()
@@ -442,6 +456,7 @@ class FlowContracts:
             "feedback_route_problems": self.feedback_route_problems(),
             "unknown_hooks": self.unknown_hooks(),
             "unknown_headings": self.unknown_headings(),
+            "unknown_front_matter_keys": self.unknown_front_matter_keys(),
             "presents_problems": self.presents_problems(),
             "detail_problems": self.detail_problems(),
             "principal_output_problems": self.principal_output_problems(),

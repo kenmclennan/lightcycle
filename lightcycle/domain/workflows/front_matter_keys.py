@@ -1,0 +1,7 @@
+SUMMARY = "summary"
+WHEN_TO_USE = "when-to-use"
+SCHEDULE = "schedule"
+LIFECYCLE = "lifecycle"
+CONFIG = "config"
+CONFIG_EXAMPLE = "config-example"
+WORKFLOW_KEYS = (SUMMARY, WHEN_TO_USE, SCHEDULE, LIFECYCLE, CONFIG, CONFIG_EXAMPLE)

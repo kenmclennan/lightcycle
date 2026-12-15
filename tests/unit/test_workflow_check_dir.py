@@ -228,6 +228,28 @@ class TestWorkflowCheckDirUnknownHeading(unittest.TestCase):
         self.assertEqual(err.count(message), 1, err)
 
 
+class TestWorkflowCheckDirUnknownFrontMatterKey(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        cli.set_container(_Container())
+        self.root = _bundle(self.tmp)
+
+    def test_a_misspelled_schedule_key_fails_naming_the_file_line_and_key_once(self):
+        path = os.path.join(self.root, "workflows", "spec-driven.md")
+        with open(path) as f:
+            text = f.read()
+        with open(path, "w") as f:
+            f.write("---\nschedul:\n  every: 1h\n---\n" + text)
+        rc, out, err = run_check("--dir", self.root, "spec-driven")
+        self.assertEqual(rc, 1, err)
+        self.assertIn("spec-driven: FAILED", out)
+        message = (
+            "workflows/spec-driven.md line 2: unknown front-matter key 'schedul' "
+            "(did you mean 'schedule:'?)")
+        self.assertEqual(err.count(message), 1, err)
+
+
 class TestPinnedCheckNamesEveryProblem(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -264,6 +286,16 @@ class TestPinnedCheckNamesEveryProblem(unittest.TestCase):
         self._assert_named(
             "workflows/spec-driven.md line %d: unknown section heading 'hook:'" % line,
             "unknown_headings")
+
+    def test_an_unknown_front_matter_key_is_named_with_file_and_line(self):
+        path = os.path.join(self.root, "workflows", "spec-driven.md")
+        with open(path) as f:
+            text = f.read()
+        with open(path, "w") as f:
+            f.write("---\nschedul: x\n---\n" + text)
+        self._assert_named(
+            "workflows/spec-driven.md line 2: unknown front-matter key 'schedul'",
+            "unknown_front_matter_keys")
 
     def test_an_unknown_hook_is_named_with_file_and_line(self):
         self._add_hook("on_pr_mrege  code-await-merge  merged")

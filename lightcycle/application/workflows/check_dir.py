@@ -23,6 +23,7 @@ from lightcycle.application.workflows.lifecycle import (
     directory_lifecycle_problems,
 )
 from lightcycle.domain.flow.graph import parse_graph
+from lightcycle.domain.workflows.front_matter_keys import SCHEDULE
 from lightcycle.domain.workflows.contract import ENGINE_CONTRACT, contract_compatible
 from lightcycle.domain.workflows.source import parse_source_manifest
 from lightcycle.ports.workflow_source import FetchedBundle, WorkflowSourceError
@@ -158,7 +159,7 @@ class CheckWorkflowDirUseCase:
         if manifest.requires_engine is None:
             for wf_name in sorted(bundle.workflows):
                 meta, _ = split_frontmatter(bundle.workflows[wf_name] or "")
-                if isinstance(meta.get("schedule"), dict) and meta["schedule"]:
+                if isinstance(meta.get(SCHEDULE), dict) and meta[SCHEDULE]:
                     problems.append(
                         "workflow %s declares schedule: but source.toml has no requires-engine; "
                         "older engines would ignore it" % wf_name)

@@ -8,6 +8,7 @@ from lightcycle.domain.work import ProjectIdentity
 from lightcycle.ports.store import ProjectResolutionError
 from lightcycle.domain.schedule.schedule import Schedule, merge_schedule
 from lightcycle.domain.workflows.identity import format_pin, parse_pin
+from lightcycle.domain.workflows.front_matter_keys import SCHEDULE
 
 SCHEDULE_LABEL_PREFIX = "schedule:"
 
@@ -35,7 +36,7 @@ def _selector_of(workflow):
 
 def _suggestion_of(flow, pin):
     meta = flow.workflow_meta(pin)
-    suggestion = meta.get("schedule")
+    suggestion = meta.get(SCHEDULE)
     return suggestion if isinstance(suggestion, dict) and suggestion else None
 
 

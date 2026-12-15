@@ -167,6 +167,8 @@ def check_bundle_references(bundle):
             messages.append(contracts.unknown_hook_message(name, line, hook))
         for line, text in contracts.unknown_headings():
             messages.append(contracts.unknown_heading_message(name, line, text))
+        for line, key in contracts.unknown_front_matter_keys():
+            messages.append(contracts.unknown_front_matter_key_message(name, line, key))
         for stage, outcome, problem in contracts.feedback_route_problems():
             messages.append("pr_feedback_route on %r %r: %s" % (stage, outcome, problem))
         for frm, outcome, target in contracts.undeclared_edge_targets():
