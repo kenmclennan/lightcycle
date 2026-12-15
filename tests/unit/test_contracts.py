@@ -165,6 +165,66 @@ class TestUnknownHooks(unittest.TestCase):
         self.assertIn("on_pr_mrege", graph.hooks)
 
 
+class TestUnknownHeadings(unittest.TestCase):
+    _BASE = "entry: build\n\nnodes:\n  build  coder\n\nedges:\n  build  done  next\n\n%s\n  pr_merge  build  merged\n"
+
+    def _contracts(self, text):
+        graph = parse_graph(text)
+        return _hook_contracts(graph, _HOOK_METAS)
+
+    def test_misspelled_missing_colon_and_miscased_headings_are_listed_with_their_lines(self):
+        for heading, hint in (("hook:", False), ("hooks", True), ("Hooks:", True)):
+            text = self._BASE % heading
+            line = text.splitlines().index(heading) + 1
+            a = self._contracts(text)
+            self.assertEqual(a.unknown_headings(), [[line, heading]])
+            self.assertEqual(a.as_dict()["unknown_headings"], [[line, heading]])
+            self.assertFalse(a.ok())
+            message = FlowContracts.unknown_heading_message("w", line, heading)
+            self.assertTrue(message.startswith(
+                "workflows/w.md line %d: unknown section heading '%s'" % (line, heading)))
+            self.assertEqual("did you mean 'hooks:'?" in message, hint)
+
+    def test_a_text_with_some_unknown_and_some_valid_headings_lists_only_the_unknown(self):
+        text = (
+            "entry: build\n\nnodes:\n  build  coder\n\nedge:\n  build  done  next\n\n"
+            "edges:\n  build  done  next\n\nhook:\n  pr_merge  build  merged\n"
+        )
+        lines = text.splitlines()
+        a = self._contracts(text)
+        self.assertEqual(
+            a.unknown_headings(),
+            [[lines.index("edge:") + 1, "edge:"], [lines.index("hook:") + 1, "hook:"]],
+        )
+
+    def test_front_matter_prose_and_fences_are_not_headings(self):
+        text = (
+            "---\nsummary: x\nschedule:\n  every 1h\n---\n"
+            "entry: build\n\nNote:\n  indented prose\n\nA sentence here.\n  more\n\n"
+            "```\nhook:\n  pr_merge  build  merged\n```\n\n"
+            "hooks:\n  pr_merge  build  merged\n"
+        )
+        self.assertIn("schedule:\n  every", text)
+        self.assertIn("```\nhook:\n  pr_merge", text)
+        a = self._contracts(text)
+        self.assertEqual(a.unknown_headings(), [])
+
+    def test_the_committed_test_library_and_every_exact_heading_are_clean(self):
+        text = (Path(_ROOT) / "workflows" / "spec-driven.md").read_text()
+        self.assertIn("hooks:\n", text)
+        graph = parse_graph(text)
+        self.assertEqual(graph.heading_lines, ())
+        self.assertEqual(
+            parse_graph("entry: a\n\nnodes:\n  a  b\n\npass-end:\n  a done\n").heading_lines, ())
+
+    def test_a_graph_with_an_unknown_heading_still_loads(self):
+        graph = parse_graph(self._BASE % "hook:")
+        flow = Flow.from_graph(graph, _HOOK_METAS)
+        self.assertEqual(dict(graph.hooks), {})
+        self.assertTrue(graph.nodes)
+        self.assertIsNotNone(flow)
+
+
 class TestUnresolvedSteps(unittest.TestCase):
     def test_destination_only_fileless_target_is_not_unresolved(self):
         metas = {"coder": {"step": "build", "routes": {"done": "review-conflict"}}}

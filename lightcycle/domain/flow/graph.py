@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
@@ -5,6 +6,8 @@ from lightcycle.domain.flow.hooks import HOOK_MIN_ARITY
 
 
 _SECTIONS = ("nodes", "edges", "hooks", "signals", "display", "pass-end", "disposition")
+HEADINGS = ("entry", "requires", "provides", "workspace", "phase") + _SECTIONS
+_WORD_HEAD = re.compile(r"[a-z0-9-]+:?")
 
 
 def _expect(parts, count, line_no, section, shape):
@@ -34,6 +37,7 @@ class WorkflowGraph:
     pass_ends: frozenset = field(default_factory=frozenset)
     disposition: dict = field(default_factory=dict)
     hook_lines: tuple = ()
+    heading_lines: tuple = ()
 
     def __post_init__(self):
         object.__setattr__(self, "nodes", MappingProxyType(dict(self.nodes)))
@@ -99,10 +103,30 @@ def parse_graph(text):
     pass_ends = set()
     disposition = {}
     hook_lines = []
+    heading_lines = []
     section = None
-    for line_no, line in enumerate(text.splitlines(), start=1):
+    lines = text.splitlines()
+    in_front = bool(lines) and lines[0].strip() == "---" and any(
+        entry_line.strip() == "---" for entry_line in lines[1:]
+    )
+    in_fence = False
+    for line_no, line in enumerate(lines, start=1):
         if not line.strip():
             continue
+        if in_front:
+            if line_no > 1 and line.strip() == "---":
+                in_front = False
+        elif line[0] not in " \t":
+            if line.startswith(("```", "~~~")):
+                in_fence = not in_fence
+            elif not in_fence:
+                stripped = line.strip()
+                bare = stripped[:-1] if stripped.endswith(":") else stripped
+                shaped = _WORD_HEAD.fullmatch(stripped) or bare.lower() in HEADINGS
+                exact = stripped.endswith(":") and stripped[:-1] in HEADINGS
+                following = next((x for x in lines[line_no:] if x.strip()), "")
+                if shaped and not exact and following[:1] in (" ", "\t"):
+                    heading_lines.append((line_no, stripped))
         if line[0] not in " \t":
             head = line.split(":", 1)[0].strip()
             value = line.split(":", 1)[1].strip() if ":" in line else ""
@@ -188,5 +212,5 @@ def parse_graph(text):
         nodes=nodes, edges=edges, hooks=hooks, signals=signals,
         workspaces=workspaces, phases=phases, primary=primary, display=display,
         pass_ends=frozenset(pass_ends), disposition=disposition,
-        hook_lines=tuple(hook_lines),
+        hook_lines=tuple(hook_lines), heading_lines=tuple(heading_lines),
     )
