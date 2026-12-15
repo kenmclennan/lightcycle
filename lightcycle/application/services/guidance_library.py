@@ -1,8 +1,7 @@
+from lightcycle.application.services.guidance_snapshot import GuidanceSnapshot
 from lightcycle.domain.guidance.guidance import ENTRY, MALFORMED, classify
 from lightcycle.frontmatter import split_frontmatter
 from lightcycle.ports.git import GitReadError
-
-NO_REF_ENTRY = "guidance"
 
 
 def _unclosed(text):
@@ -36,12 +35,16 @@ class GuidanceLibrary:
             return []
         return self._git.list_files_at(root, ref)
 
-    def load(self, root):
+    def snapshot(self, root):
         ref = self.ref(root)
         if ref is None:
-            return [], [(NO_REF_ENTRY, self.no_ref_reason(root))]
-        return self.load_files(
-            self._git.list_files_at(root, ref), lambda rel: self._git.read_file_at(root, ref, rel))
+            return GuidanceSnapshot(ref, [], {}, self.load_files, self.no_ref_reason(root))
+        files = self._git.list_files_at(root, ref)
+        contents = self._git.read_files_at(root, ref, [f for f in files if f.endswith(".md")])
+        return GuidanceSnapshot(ref, files, contents, self.load_files)
+
+    def load(self, root):
+        return self.snapshot(root).load()
 
     def load_files(self, paths, read):
         entries, problems = [], []

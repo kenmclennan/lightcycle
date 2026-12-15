@@ -556,6 +556,47 @@ class GitAdapter(GitPort):
     def read_file_at(self, root, ref, path):
         return read_file_at(root, ref, path)
 
+    def read_files_at(self, root, ref, paths):
+        paths = list(paths)
+        out = {}
+        batched = []
+        for path in paths:
+            if "\n" in path:
+                out[path] = read_file_at(root, ref, path)
+            else:
+                batched.append(path)
+        if batched:
+            out.update(self._read_batch(root, ref, batched))
+        return {path: out.get(path) for path in paths}
+
+    def _read_batch(self, root, ref, paths):
+        request = "".join("%s:%s\n" % (ref, path) for path in paths).encode("utf-8")
+        cmd = ["git", "-C", root, "cat-file", "--batch"]
+        try:
+            proc = run_in_group(
+                cmd, capture_output=True, input=request, timeout=_GIT_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            return {}
+        if proc.returncode != 0:
+            return {}
+        data = proc.stdout
+        out = {}
+        pos = 0
+        for path in paths:
+            end = data.find(b"\n", pos)
+            if end < 0:
+                break
+            fields = data[pos:end].split(b" ")
+            pos = end + 1
+            if len(fields) >= 3 and fields[-1].isdigit():
+                size = int(fields[-1])
+                body = data[pos:pos + size]
+                pos += size + 1
+                out[path] = body if fields[-2] == b"blob" else None
+            else:
+                out[path] = None
+        return out
+
     def added_at(self, root, ref, path):
         return added_at(root, ref, path)
 

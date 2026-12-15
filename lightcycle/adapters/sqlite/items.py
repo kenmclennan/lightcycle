@@ -1,6 +1,7 @@
 from lightcycle.domain.feedback import RETRO_ORIGIN_LABEL, RETROED_LABEL
+from lightcycle.domain.health.integrity_node import IntegrityArtifact, IntegrityNode
 from lightcycle.domain.runs import Pass
-from lightcycle.domain.work import Artifact, NodeView, default_kind_for
+from lightcycle.domain.work import Artifact, NodeView, default_kind_for, derive_state
 from lightcycle.domain.work.item import ItemFields
 from lightcycle.domain.work.outputs import StepStamp
 from lightcycle.ports.store import ItemText, NodeNotFoundError, StoreError
@@ -110,6 +111,38 @@ class ItemsAggregate:
             return self.all_steps_including_done() + self.all_items_including_done()
         finally:
             self._conn.rollback()
+
+    def integrity_nodes(self):
+        blockers = {}
+        for node_id, in self._conn.execute(
+            "SELECT d.node_id FROM deps d "
+            "LEFT JOIN steps s ON s.id = d.blocked_by "
+            "LEFT JOIN items i ON i.id = d.blocked_by "
+            "WHERE COALESCE(s.state, i.state, 'ready') != 'done'"
+        ).fetchall():
+            blockers[node_id] = blockers.get(node_id, 0) + 1
+        steps = self._conn.execute(
+            "SELECT id, item, state, assignee, role, watched_step FROM steps"
+        ).fetchall()
+        child_states = {}
+        nodes = []
+        for sid, item, state, assignee, role, watched in steps:
+            derived = derive_state("step", state == "done", assignee, blockers.get(sid, 0), role, [])
+            child_states.setdefault(item, []).append(derived)
+            nodes.append(IntegrityNode(sid, "step", item, derived, watched))
+        artifacts = {}
+        for item_id, atype, value in self._conn.execute(
+            "SELECT item_id, atype, value FROM artifacts WHERE atype IN ('resolves', 'filed-from') "
+            "ORDER BY rowid"
+        ).fetchall():
+            artifacts.setdefault(item_id, []).append(IntegrityArtifact(atype, value))
+        for iid, state in self._conn.execute("SELECT id, state FROM items").fetchall():
+            derived = derive_state(
+                "item", state == "done", None, bool(blockers.get(iid)), None,
+                child_states.get(iid, []))
+            nodes.append(IntegrityNode(
+                iid, "item", None, derived, None, tuple(artifacts.get(iid, ()))))
+        return nodes
 
     def all_items(self):
         return self._select_items("state != 'done'")

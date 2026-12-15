@@ -70,8 +70,20 @@ class WorkflowScripts:
         self._bundle = bundle
         self._fs = fs
         self._config = config
+        self._metas = {}
 
     def _step_metas(self, directory):
+        if directory not in self._metas:
+            try:
+                self._metas[directory] = self._parse_step_metas(directory)
+            except ValueError as e:
+                self._metas[directory] = e
+        cached = self._metas[directory]
+        if isinstance(cached, ValueError):
+            raise cached
+        return cached
+
+    def _parse_step_metas(self, directory):
         metas = {}
         roots = with_engine_fragments(directory, self._config)
         for role in self._bundle.step_roles(directory):

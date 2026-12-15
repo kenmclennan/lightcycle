@@ -20,6 +20,7 @@ from lightcycle.domain.feedback import (
     HeldComment,
     can_transition,
 )
+from lightcycle.domain.health.integrity_node import IntegrityArtifact, IntegrityNode
 from lightcycle.domain.money import Cost
 from lightcycle.domain.pool import ToolUsage
 from lightcycle.domain.runs import Pass, PhaseRun, pass_id, run_id
@@ -352,6 +353,18 @@ class FakeStore(StorePort):
 
     def all_nodes_including_done(self):
         return self.all_steps_including_done() + self.all_items_including_done()
+
+    def integrity_nodes(self):
+        return [
+            IntegrityNode(
+                n.id, n.type, getattr(n, "item", None) if n.type == "step" else None, n.state,
+                getattr(n, "watched_step", None),
+                tuple(
+                    IntegrityArtifact(a.type, a.value)
+                    for a in getattr(n, "artifacts", ())
+                    if a.type in ("resolves", "filed-from")))
+            for n in self.all_steps_including_done() + self.all_items_including_done()
+        ]
 
     def all_items(self):
         return [self._to_item(b) for b in self._records.values()

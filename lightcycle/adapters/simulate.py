@@ -163,6 +163,10 @@ class RecordingGit(GitPort, TeardownLedgerPort):
         self._record("read_file_at", root, ref, path)
         return None
 
+    def read_files_at(self, root, ref, paths):
+        self._record("read_files_at", root, ref, tuple(paths))
+        return {path: None for path in paths}
+
     def added_at(self, root, ref, path):
         self._record("added_at", root, ref, path)
         return None
