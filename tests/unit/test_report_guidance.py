@@ -269,6 +269,21 @@ class TestOpportunity(unittest.TestCase):
         _step(store, _item(store, "other/repo"), "")
         self.assertEqual(_rows(use.execute(time.time()))["t"].opportunity, 2)
 
+    def test_deliveries_resolve_registered_unregistered_and_ambiguous_projects_together(self):
+        store, use = self._store({"py.md": _entry(facets=["python"])})
+        store.add_project("a/dup")
+        store.add_project("b/dup")
+        for repo in ("kenmclennan/lightcycle", "lightcycle", "ghost/repo", "dup"):
+            _step(store, _item(store, repo), "")
+        report = use.execute(time.time())
+        buckets = {p["project"]: p for p in report.projects}
+        self.assertEqual(buckets["kenmclennan/lightcycle"]["spawns"], 2)
+        self.assertTrue(buckets["kenmclennan/lightcycle"]["registered"])
+        self.assertEqual(buckets["kenmclennan/lightcycle"]["facets"], ["python", "cli"])
+        for ref in ("ghost/repo", "dup"):
+            self.assertFalse(buckets[ref]["registered"])
+            self.assertEqual(buckets[ref]["facets"], [])
+
     def test_unresolvable_projects_are_listed_unregistered_with_no_facets(self):
         store, use = self._store({"any.md": _entry(), "py.md": _entry(facets=["python"])})
         _step(store, _item(store), "")

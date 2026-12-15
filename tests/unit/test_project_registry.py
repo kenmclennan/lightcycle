@@ -1,7 +1,8 @@
 import unittest
 
 from lightcycle.application.setup import ProjectRegistry
-from lightcycle.ports.store import ProjectResolutionError
+from lightcycle.application.setup.project_registry import ProjectCatalog
+from lightcycle.ports.store import ProjectNotRegisteredError, ProjectResolutionError
 from tests.support.fake_store import FakeStore
 
 
@@ -71,6 +72,58 @@ class TestProjectRegistry(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _CountingStore(FakeStore):
+    def __init__(self):
+        super().__init__()
+        self.list_projects_calls = 0
+
+    def list_projects(self):
+        self.list_projects_calls += 1
+        return super().list_projects()
+
+
+class TestProjectCatalog(unittest.TestCase):
+    def _catalog(self):
+        s = FakeStore()
+        s.add_project("acme/horde", local_path="/p/horde")
+        s.add_project("acme/app", local_path="/p/acme-app")
+        s.add_project("other/app", local_path="/p/other-app")
+        return ProjectRegistry(s).catalog()
+
+    def test_find_matches_a_full_identity(self):
+        self.assertEqual(self._catalog().find("acme/horde").identity, "acme/horde")
+
+    def test_find_matches_an_unambiguous_short_name(self):
+        self.assertEqual(self._catalog().find("horde").identity, "acme/horde")
+
+    def test_find_raises_the_registry_message_for_an_unknown_ref(self):
+        with self.assertRaises(ProjectNotRegisteredError) as ctx:
+            self._catalog().find("ghost")
+        self.assertEqual(
+            str(ctx.exception),
+            "project 'ghost' is not registered - run `lc project add <owner/name> --path <dir>`")
+
+    def test_find_raises_the_registry_message_for_an_ambiguous_short_name(self):
+        with self.assertRaises(ProjectResolutionError) as ctx:
+            self._catalog().find("app")
+        self.assertEqual(
+            str(ctx.exception),
+            "project name 'app' is ambiguous - matches acme/app, other/app; "
+            "use the full owner/name identity")
+
+    def test_an_empty_catalog_raises_not_registered_for_any_ref(self):
+        with self.assertRaises(ProjectNotRegisteredError):
+            ProjectCatalog([]).find("acme/horde")
+
+    def test_a_catalog_reads_the_project_table_once(self):
+        s = _CountingStore()
+        s.add_project("acme/horde")
+        catalog = ProjectRegistry(s).catalog()
+        for ref in ("acme/horde", "horde", "acme/horde"):
+            catalog.find(ref)
+        self.assertEqual(s.list_projects_calls, 1)
 
 
 class _Cfg:

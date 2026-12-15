@@ -219,9 +219,9 @@ class RemoveProjectUseCase:
             raise UseCaseError(str(e))
 
 
-class ProjectRegistry:
-    def __init__(self, store):
-        self._store = store
+class ProjectCatalog:
+    def __init__(self, projects):
+        self._projects = list(projects)
 
     def find(self, ref):
         matches = self._match(ref)
@@ -237,6 +237,22 @@ class ProjectRegistry:
             )
         return matches[0]
 
+    def _match(self, ref):
+        if "/" in ref:
+            return [p for p in self._projects if p.identity == ref]
+        return [p for p in self._projects if ProjectIdentity.short_name(p.identity) == ref]
+
+
+class ProjectRegistry:
+    def __init__(self, store):
+        self._store = store
+
+    def catalog(self):
+        return ProjectCatalog(self._store.list_projects())
+
+    def find(self, ref):
+        return self.catalog().find(ref)
+
     def resolve_path(self, ref):
         if os.path.isabs(ref):
             return ref
@@ -248,9 +264,3 @@ class ProjectRegistry:
                 "existing one" % (project.identity, project.identity)
             )
         return project.local_path
-
-    def _match(self, ref):
-        rows = self._store.list_projects()
-        if "/" in ref:
-            return [p for p in rows if p.identity == ref]
-        return [p for p in rows if ProjectIdentity.short_name(p.identity) == ref]

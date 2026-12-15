@@ -126,3 +126,42 @@ class TestRollupQueryCount(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _guidance_report_query_count(delivery_count):
+    from lightcycle.application.inspect.report_guidance import ReportGuidanceUseCase
+    from tests.support.fake_fs import FakeFs
+    from tests.support.fake_git import FakeGit
+    from tests.support.fake_github import FakeGitHub
+    from tests.unit.test_doctor import FakeWorkflowBundle, FakeWorkflowSource
+    from tests.unit.test_report_guidance import ROOT, _cfg, _entry
+
+    s = make_sqlite_store()
+    s.add_project("guidance", local_path=ROOT)
+    s.add_project("kenmclennan/lightcycle", facets=["python"])
+    repos = ["kenmclennan/lightcycle", "lightcycle", "nobody/unregistered", None]
+    for i in range(delivery_count):
+        item = s.create_item("work %d" % i, "a description", shortcode="GRID")
+        repo = repos[i % len(repos)]
+        if repo:
+            s.add_artifact(item, "repo", repo)
+        step = create_owned_step(s, "write-code", role="agent", item=item)
+        s.add_artifact(step, "guidance-delivered", "a", internal=True)
+        if i % 3 == 0:
+            s.add_artifact(step, "guidance-cited", "a", internal=True)
+    files = {"a.md": _entry(facets=["python"])}
+    git = FakeGit(ref="origin/main", ref_files={"origin/main": dict(files)},
+                  added={"a.md": "2020-01-01T00:00:00+00:00"})
+    use = ReportGuidanceUseCase(
+        s, FakeFs(dirs={ROOT: []}), git, FakeGitHub(), _cfg(),
+        FakeWorkflowSource(), FakeWorkflowBundle())
+    counter = QueryCounter(s._conn)
+    report = use.execute(0.0)
+    assert report.spawns == delivery_count
+    assert report.projects
+    return counter.count
+
+
+class TestGuidanceReportQueryCount(unittest.TestCase):
+    def test_a_guidance_report_issues_the_same_number_of_queries_at_10_and_200_deliveries(self):
+        self.assertEqual(_guidance_report_query_count(10), _guidance_report_query_count(200))

@@ -70,11 +70,14 @@ class ReportGuidanceUseCase:
         self._workflow_source = workflow_source
         self._workflow_bundle = workflow_bundle
 
-    def _project(self, item):
+    def _records(self, atype):
+        return {owner: a.value for owner, a in self._store.artifacts_of_type(atype)}
+
+    def _project(self, catalog, item):
         if item is None or not item.repo:
             return None
         try:
-            return ProjectRegistry(self._store).find(item.repo)
+            return catalog.find(item.repo)
         except (ProjectNotRegisteredError, ProjectResolutionError):
             return None
 
@@ -85,32 +88,35 @@ class ReportGuidanceUseCase:
         opportunity = {e.id: 0 for e in entries}
         spawns = 0
         work = {}
-        for step in self._store.all_steps_including_done():
-            records = {a.type: a.value for a in self._store.item_artifacts(step.id)
-                       if a.type in ("guidance-delivered", "guidance-cited")}
+        steps = self._store.all_steps_including_done()
+        items = {i.id: i for i in self._store.all_items_including_done()}
+        catalog = ProjectRegistry(self._store).catalog()
+        delivered = self._records("guidance-delivered")
+        cited = self._records("guidance-cited")
+        for step in steps:
             created = step.created_at
-            for entry_id in _ids(records.get("guidance-delivered")):
+            for entry_id in _ids(delivered.get(step.id)):
                 if entry_id not in known:
                     continue
                 all_deliveries[entry_id] = all_deliveries.get(entry_id, 0) + 1
                 if created and (entry_id not in last or created > last[entry_id]):
                     last[entry_id] = created
-            for entry_id in _ids(records.get("guidance-cited")):
+            for entry_id in _ids(cited.get(step.id)):
                 if entry_id in known:
                     all_citations[entry_id] = all_citations.get(entry_id, 0) + 1
             if since is not None and (not created or created[:10] < since):
                 continue
-            for entry_id in _ids(records.get("guidance-delivered")):
+            for entry_id in _ids(delivered.get(step.id)):
                 if entry_id in known:
                     deliveries[entry_id] = deliveries.get(entry_id, 0) + 1
-            for entry_id in _ids(records.get("guidance-cited")):
+            for entry_id in _ids(cited.get(step.id)):
                 if entry_id in known:
                     citations[entry_id] = citations.get(entry_id, 0) + 1
-            if "guidance-delivered" not in records:
+            if step.id not in delivered:
                 continue
             spawns += 1
-            item = self._store.get_item(step.item)
-            project = self._project(item)
+            item = items.get(step.item)
+            project = self._project(catalog, item)
             facets = project.facets if project else ()
             repo = project.identity if project else (item.repo if item is not None else None) or None
             label = item.project if item is not None else None
