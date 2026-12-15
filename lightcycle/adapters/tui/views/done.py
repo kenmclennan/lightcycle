@@ -1,5 +1,6 @@
 from dataclasses import replace
 
+from rich.cells import cell_len
 from rich.text import Text
 from textual import events
 from textual.app import ComposeResult
@@ -129,6 +130,7 @@ class DoneView(Vertical):
         self._today = None
         self._render_state = TableRenderState()
         self._backlog_needs_rebuild = False
+        self._built_for = None
 
     def compose(self) -> ComposeResult:
         yield FilterBlock(
@@ -182,7 +184,9 @@ class DoneView(Vertical):
         self._toggle_state(total, len(rows), _scope(project_filter, category), text_filter, day_filter)
 
     def refresh_column_width(self) -> None:
-        self._rebuild_table(self._rows)
+        table = self.query_one(DoneTable)
+        if self._build_key(table, self._rows) != self._built_for or self._backlog_needs_rebuild:
+            self._rebuild_table(self._rows)
         self._render_filter_bar(self._project_filter, self._day_filter, len(self._rows), self._category)
         self._toggle_state(
             self._total, len(self._rows), _scope(self._project_filter, self._category),
@@ -218,6 +222,21 @@ class DoneView(Vertical):
         indent = DONE_CONTINUATION_INDENT
         return compute_layout(row_budget, ["cursor"], atomic_values, indent)
 
+    def _build_key(self, table, rows):
+        layout = self._layout(table, rows)
+        return (tuple(rows), layout, render_screen_row_budget(table, layout, len(DONE_COLUMNS)))
+
+    def _row_height(self, cells, layout, row_budget):
+        if layout.stacked:
+            lines = cells[0].plain.split("\n")
+            if all(cell_len(line) <= row_budget for line in lines):
+                return len(lines)
+            return None
+        title = cells[3]
+        if "\n" not in title and cell_len(title) <= layout.flexible_width:
+            return 1
+        return None
+
     def _rebuild_table(self, rows) -> None:
         table = self.query_one(DoneTable)
         layout = self._layout(table, rows)
@@ -229,6 +248,7 @@ class DoneView(Vertical):
             floor_widget.update(
                 Text(floor_message(layout, table, len(DONE_COLUMNS)), style=COLOURS["dim"])
             )
+            self._built_for = None
             return
         self._backlog_needs_rebuild = False
         selected_id = self._selected_row_id(table)
@@ -261,10 +281,11 @@ class DoneView(Vertical):
             cells = _done_row_cells(row, layout, row_budget, cursor=is_cursor)
             if layout.stacked:
                 stacked_rows[row.id] = (row, None)
-            table.add_row(*cells, height=None, key=row.id)
+            table.add_row(*cells, height=self._row_height(cells, layout, row_budget), key=row.id)
         table._stacked_rows = stacked_rows
         if rows:
             table.move_cursor(row=new_index)
+        self._built_for = (tuple(rows), layout, row_budget)
 
     def _update_cells(self, rows) -> None:
         table = self.query_one(DoneTable)
@@ -280,6 +301,7 @@ class DoneView(Vertical):
                 if key == "cursor":
                     continue
                 _update_cell_if_changed(table, row.id, key, value)
+        self._built_for = (tuple(rows), layout, row_budget)
 
     def _toggle_state(self, total, filtered_count, project_filter, text_filter, day_filter) -> None:
         overall_empty = total == 0
