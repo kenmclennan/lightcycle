@@ -36,10 +36,9 @@ class StepsAggregate:
         out = {t: [] for t in ids}
         if not ids:
             return out
-        placeholders = ", ".join("?" * len(ids))
-        for node_id, label in self._conn.execute(
-            "SELECT node_id, label FROM labels WHERE node_id IN (%s)" % placeholders, ids
-        ).fetchall():
+        for node_id, label in self._fetch_in(
+            "SELECT node_id, label FROM labels WHERE node_id IN (%s)", ids
+        ):
             out[node_id].append(label)
         return out
 
@@ -411,12 +410,9 @@ class StepsAggregate:
         out = {t: [] for t in ids}
         if not ids:
             return out
-        placeholders = ", ".join("?" * len(ids))
-        for node_id, state, ts in self._conn.execute(
-            "SELECT node_id, state, ts FROM history WHERE node_id IN (%s) ORDER BY seq ASC"
-            % placeholders,
-            ids,
-        ).fetchall():
+        for node_id, state, ts in self._fetch_in(
+            "SELECT node_id, state, ts FROM history WHERE node_id IN (%s) ORDER BY seq ASC", ids
+        ):
             out[node_id].append((state, ts))
         return out
 
