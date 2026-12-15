@@ -51,7 +51,7 @@ class _Base(unittest.TestCase):
         self.adapter = _FlowAdapter(self.flow)
         self.uc = DispatchPrFeedbackUseCase(
             self.store, github, self.adapter, None,
-            trusted_authors=trusted, review_bots=review_bots or trusted, ignored_authors=lambda: ignored, held_shortcode=lambda: "HLD", held_triage_timeout=lambda: 0, wall_clock=lambda: 0.0,
+            trusted_authors=trusted, review_bots=review_bots or trusted, ignored_authors=lambda: ignored, held_shortcode=lambda: "CMT", held_triage_timeout=lambda: 0, wall_clock=lambda: 0.0,
             poll_epoch=lambda: 0, unread_note_polls=lambda: 3,
         )
         return self.uc
@@ -113,7 +113,7 @@ class TestEachRouteAppliesTheSameRule(_Base):
                 holds = self._hold_steps()
                 self.assertEqual(len(holds), 1)
                 self.assertEqual(holds[0].role, "human")
-                self.assertTrue(holds[0].item.startswith("HLD-"))
+                self.assertTrue(holds[0].item.startswith("CMT-"))
                 self.assertEqual(self.store.open_holds(self.rid)[0].author, "mallory")
 
     def test_an_ignored_author_files_no_hold_and_spawns_nothing_on_every_route(self):
@@ -400,7 +400,7 @@ class TestInboxShowsAHold(_Base):
         rows = InboxUseCase(self.store, FlowService(FakeFs({}), self.store)).execute(
             InboxInput()).rows
         row = next(r for r in rows if r.step.id == hold.id)
-        self.assertTrue(row.step.item.startswith("HLD-"))
+        self.assertTrue(row.step.item.startswith("CMT-"))
         self.assertIn("review-held-comment", row.title)
         self.assertIn("Held comment from mallory", row.title)
 

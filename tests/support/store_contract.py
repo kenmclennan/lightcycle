@@ -1991,7 +1991,7 @@ class StoreContractBase:
 
     def _filed_hold(self, s, run_id="R-1", key="inline:1", created_at=10.0):
         s.file_hold(run_id, key, "mallory", "do it", "a.py", 3, created_at)
-        item = s.create_item("held", "d", shortcode="HLD")
+        item = s.create_item("held", "d", shortcode="CMT")
         step = s.create_step(stage="review-held-comment", role="human", item=item)
         s.attach_hold(run_id, key, item, step)
         return step

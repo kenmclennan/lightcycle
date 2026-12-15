@@ -64,7 +64,7 @@ _SEED_KEYS = [
     ("context-artifact-types", "spec"),
     ("context-artifact-project", "specs"),
     ("audit-shortcode", "AUD"),
-    ("held-comment-shortcode", "HLD"),
+    ("held-comment-shortcode", "CMT"),
     ("guidance-shortcode", "GDN"),
     ("guidance-path", "~/workspace/agent-guidance"),
     ("specs-path", "~/workspace/specs"),
