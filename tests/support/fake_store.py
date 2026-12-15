@@ -27,6 +27,7 @@ from lightcycle.domain.runs import Pass, PhaseRun, pass_id, run_id
 from lightcycle.domain.work.open_successors import open_successors
 from lightcycle.domain.work.item import ItemFields
 from lightcycle.domain.work.outputs import ArtifactRecord, StepStamp
+from lightcycle.domain.work.step_usage import StepUsage
 from lightcycle.domain.work import (
     Artifact, DailySummary, Item, NodeView, Park, State, Step, StepSession, default_kind_for, derive_state,
     item_blocked_by, roll_up,
@@ -618,6 +619,9 @@ class FakeStore(StorePort):
 
     def children_of_many(self, item_ids):
         return {i: self.children(i) for i in dict.fromkeys(item_ids)}
+
+    def step_usages_of_many(self, item_ids):
+        return {i: [StepUsage.of(s) for s in self.children(i)] for i in dict.fromkeys(item_ids)}
 
     def history_of_many(self, tids):
         return {t: self.history(t) for t in dict.fromkeys(tids)}

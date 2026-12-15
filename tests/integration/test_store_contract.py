@@ -36,6 +36,20 @@ class TestSqliteStoreContract(StoreContractBase, unittest.TestCase):
     def make_store(self, now=None):
         return make_sqlite_store(now=now)
 
+    def test_step_usages_of_many_issues_no_dependency_query(self):
+        from tests.support.query_counter import QueryCounter
+        s = self.make_store()
+        item = s.create_item("a", "d", shortcode="LC")
+        first = s.create_step(stage="build", role="agent", item=item)
+        second = s.create_step(stage="review", role="agent", item=item)
+        s.dep_add(second, first)
+        statements = []
+        counter = QueryCounter(s._conn)
+        s._conn.set_trace_callback(lambda stmt: (statements.append(stmt), counter._on_query(stmt)))
+        s.step_usages_of_many([item])
+        self.assertEqual(counter.count, 1)
+        self.assertFalse([q for q in statements if "deps" in q])
+
     def make_store_with_context_artifact_types(self, types):
         return make_sqlite_store(extra_config={"context-artifact-types": " ".join(types)})
 

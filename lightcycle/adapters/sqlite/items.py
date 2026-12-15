@@ -1,9 +1,11 @@
 from lightcycle.domain.feedback import RETRO_ORIGIN_LABEL, RETROED_LABEL
 from lightcycle.domain.health.integrity_node import IntegrityArtifact, IntegrityNode
+from lightcycle.domain.money import Cost
 from lightcycle.domain.runs import Pass
 from lightcycle.domain.work import Artifact, NodeView, default_kind_for, derive_state
 from lightcycle.domain.work.item import ItemFields
 from lightcycle.domain.work.outputs import StepStamp
+from lightcycle.domain.work.step_usage import StepUsage
 from lightcycle.ports.store import ItemText, NodeNotFoundError, StoreError
 from lightcycle.adapters.sqlite.shared import _ITEM_COLUMNS, _STEP_COLUMNS
 
@@ -328,6 +330,25 @@ class ItemsAggregate:
             placeholders = ", ".join("?" * len(chunk))
             for step in self._select_steps("item IN (%s)" % placeholders, chunk):
                 out[step.item].append(step)
+        return out
+
+    def step_usages_of_many(self, item_ids):
+        ids = list(dict.fromkeys(item_ids))
+        out = {i: [] for i in ids}
+        for row in self._fetch_in(
+            "SELECT id, item, stage, role, active_seconds, usage_input_tokens, "
+            "usage_output_tokens, usage_cache_read_tokens, usage_cache_creation_tokens, "
+            "usage_cost_usd, usage_cost_basis, usage_thinking_tokens, usage_api_calls, "
+            "turn_count FROM steps WHERE item IN (%s)",
+            ids,
+        ):
+            out[row[1]].append(StepUsage(
+                id=row[0], item=row[1], stage=row[2], role=row[3], active_seconds=row[4],
+                usage_input_tokens=row[5], usage_output_tokens=row[6],
+                usage_cache_read_tokens=row[7], usage_cache_creation_tokens=row[8],
+                usage_cost_usd=Cost.from_usd(row[9]), usage_cost_basis=row[10],
+                usage_thinking_tokens=row[11], usage_api_calls=row[12], turn_count=row[13],
+            ))
         return out
 
     def nodes_closed_since(self, since_date):

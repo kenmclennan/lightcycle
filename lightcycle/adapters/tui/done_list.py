@@ -37,7 +37,7 @@ def build_done_rows(store, human_node_rows, now, cache):
     children_by_item = {}
     history_by_step = {}
     if stale_ids:
-        children_by_item = store.children_of_many(stale_ids)
+        children_by_item = store.step_usages_of_many(stale_ids)
         history_by_step = store.history_of_many(
             [s.id for steps in children_by_item.values() for s in steps]
         )

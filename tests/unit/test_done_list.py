@@ -55,6 +55,70 @@ class TestBuildDoneRowsCost(unittest.TestCase):
         self.assertEqual(rows[0].cost, COST_NOT_RECORDED)
 
 
+class TestRowTextsEqualFullRead(unittest.TestCase):
+    def _assert_equal_to_full_read(self, store):
+        from lightcycle.adapters.tui.hub import _item_cost_text, _item_wall_active
+        from lightcycle.render import format_wall_and_active
+
+        rows = _done_rows(store)
+        self.assertTrue(rows)
+        for row in rows:
+            item = next(r.step for r in DoneUseCase(store).execute(DoneInput()).rows if r.step.id == row.id)
+            children = store.children(row.id)
+            self.assertEqual(row.cost, _item_cost_text(children))
+            wall = _item_wall_active(store.history, item, children, _NOW)
+            self.assertEqual(row.time, format_wall_and_active(*wall) if wall is not None else "")
+        return rows
+
+    def test_row_texts_equal_the_full_read_path(self):
+        store = FakeStore()
+        priced_item = store.create_item("priced", "d")
+        priced = store.create_step(stage="build", role="agent", item=priced_item)
+        unpriced = store.create_step(stage="review", role="agent", item=priced_item)
+        human = store.create_step(stage="human", role="human", item=priced_item)
+        store.claim_ready("agent")
+        store.claim_ready("agent")
+        store.accrue_active_seconds([priced], 540)
+        seed_usage(store, priced, 100, 10, 0, 0, 3.75, "list", None)
+        seed_usage(store, unpriced, 10, 1, 0, 0, 0.0, "unpriced", None)
+        for sid in (priced, unpriced, human):
+            store.complete_node(sid, "done")
+        store.complete_node(priced_item, "merged")
+
+        unrecorded_item = store.create_item("unrecorded", "d")
+        unrecorded = store.create_step(stage="build", role="agent", item=unrecorded_item)
+        store.claim_ready("agent")
+        seed_attribution(store, unrecorded, 50, {})
+        store.complete_node(unrecorded, "done")
+        store.complete_node(unrecorded_item, "merged")
+
+        human_item = store.create_item("human only", "d")
+        human_only = store.create_step(stage="human", role="human", item=human_item)
+        store.complete_node(human_only, "done")
+        store.complete_node(human_item, "merged")
+
+        empty_item = store.create_item("empty", "d")
+        store.complete_node(empty_item, "merged")
+
+        rows = self._assert_equal_to_full_read(store)
+        self.assertEqual({r.id: r for r in rows}[priced_item].cost, "$3.75 (1 unpriced)")
+
+    def test_sqlite_row_texts_equal_the_full_read_path(self):
+        from tests.support.sqlite_store_factory import make_sqlite_store
+
+        store = make_sqlite_store()
+        item = store.create_item("priced", "d", shortcode="LC")
+        step = store.create_step(stage="build", role="agent", item=item)
+        store.claim_ready("agent")
+        store.accrue_active_seconds([step], 540)
+        seed_usage(store, step, 100, 10, 0, 0, 3.75, "list", None)
+        store.complete_node(step, "done")
+        store.complete_node(item, "merged")
+
+        rows = self._assert_equal_to_full_read(store)
+        self.assertEqual(rows[0].cost, "$3.75")
+
+
 class TestBuildDoneRowsCache(unittest.TestCase):
     def _closed_store(self):
         store = FakeStore()
@@ -127,7 +191,7 @@ class TestBuildDoneRowsBulkReads(unittest.TestCase):
         self.assertTrue(expected[0].time)
         cache = {}
         resp = DoneUseCase(store).execute(DoneInput())
-        original_many = store.children_of_many
+        original_many = store.step_usages_of_many
         original_history_many = store.history_of_many
         calls = {"many": [], "history_many": 0}
 
@@ -139,7 +203,8 @@ class TestBuildDoneRowsBulkReads(unittest.TestCase):
             calls["history_many"] += 1
             return original_history_many(ids)
 
-        store.children_of_many = many
+        store.step_usages_of_many = many
+        store.children_of_many = lambda ids: self.fail("children_of_many must not be called")
         store.history_of_many = history_many
 
         cold = build_done_rows(store, resp.rows, _NOW, cache)
@@ -218,13 +283,13 @@ class TestDoneLoad(unittest.TestCase):
         cache = {}
         DoneLoad(store).execute(self._request(cache))
         calls = {"children": 0}
-        original = store.children_of_many
+        original = store.step_usages_of_many
 
         def counted(ids):
             calls["children"] += 1
             return original(ids)
 
-        store.children_of_many = counted
+        store.step_usages_of_many = counted
 
         DoneLoad(store).execute(self._request(cache))
 
