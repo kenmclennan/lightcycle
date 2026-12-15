@@ -53,7 +53,7 @@ class RepinInFlightItemsUseCase:
     def _owner_changes(self, item_id, flow):
         changes = []
         for s in self._store.children(item_id):
-            if s.type != "step" or s.state in (State.DONE, State.RUNNING):
+            if s.type != "step" or s.state in (State.DONE, State.RUNNING) or s.park:
                 continue
             owner = flow.step_def(s.stage).owner if s.stage else None
             if owner is not None and owner != s.role:
@@ -61,12 +61,7 @@ class RepinInFlightItemsUseCase:
         return changes
 
     def _reown(self, step, owner):
-        if step.park:
-            if step.role:
-                self._store.label_remove(step.id, "for:%s" % step.role)
-            self._store.label_add(step.id, "for:%s" % owner)
-        else:
-            RouteStepService(self._store).route(step.id, owner)
+        RouteStepService(self._store).route(step.id, owner)
         return "%s  %-7s  %s\n" % (
             time.strftime("%H:%M:%S", time.localtime()), "repin",
             "%s step %s (%s) owner %s -> %s" % (step.item, step.id, step.stage, step.role, owner))

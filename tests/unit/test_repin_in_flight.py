@@ -285,14 +285,16 @@ class TestRepinReowns(unittest.TestCase):
         after = self.store.get_node(step)
         self.assertEqual((after.role, after.state, after.park), (before.role, before.state, before.park))
 
-    def test_parked_agent_step_keeps_its_park_when_its_owner_changes(self):
-        step = self._step("review", "agent", "waiting")
+    def test_parked_step_keeps_its_owner_and_is_not_claimable_after_a_repin(self):
+        step = self._step("review", "human", "waiting")
         self._park(step, reason="stuck", needs="a fix")
         before = self.store.get_node(step)
         self._run()
         after = self.store.get_node(step)
-        self.assertEqual(after.role, "engine")
+        self.assertEqual(after.role, "human")
         self.assertEqual((after.state, after.park), (before.state, before.park))
+        self.assertIsNone(self.store.claim_ready("agent"))
+        self.assertIsNone(self.store.claim_ready("engine", "runner"))
 
     def test_failing_route_on_the_second_step_leaves_the_pin_and_first_step_unchanged(self):
         first = self._step("review", "agent")
