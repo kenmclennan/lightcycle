@@ -1,6 +1,8 @@
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
+from lightcycle.domain.flow.hooks import HOOK_MIN_ARITY
+
 
 _SECTIONS = ("nodes", "edges", "hooks", "signals", "display", "pass-end", "disposition")
 
@@ -149,6 +151,11 @@ def parse_graph(text):
             if len(parts) > 3 and parts[3] == "primary":
                 primary[frm] = outcome
         elif section == "hooks":
+            if len(parts) == 1 and parts[0] in HOOK_MIN_ARITY:
+                raise ValueError(
+                    "line %d: hooks: '%s' is alone on its line, needs %d token(s) after it"
+                    % (line_no, parts[0], HOOK_MIN_ARITY[parts[0]])
+                )
             hooks.setdefault(parts[0], []).append(parts[1:])
             hook_lines.append((line_no, parts[0]))
         elif section == "signals":

@@ -362,3 +362,18 @@ class TestWorkflowGraphParsing(unittest.TestCase):
         self.assertIn("line 4", str(ctx.exception))
         self.assertIn("disposition", str(ctx.exception))
         self.assertNotIsInstance(ctx.exception, IndexError)
+
+
+class TestBareHookLine(unittest.TestCase):
+    def test_a_known_hook_alone_on_its_line_is_refused_naming_line_and_hook(self):
+        text = "entry: build\n\nhooks:\n  pr_merge\n"
+        with self.assertRaises(ValueError) as ctx:
+            parse_graph(text)
+        self.assertEqual(
+            str(ctx.exception),
+            "line 4: hooks: 'pr_merge' is alone on its line, needs 2 token(s) after it",
+        )
+
+    def test_an_unknown_hook_alone_on_its_line_still_parses(self):
+        graph = parse_graph("entry: build\n\nhooks:\n  not_a_hook\n")
+        self.assertEqual(graph.hook_lines, ((4, "not_a_hook"),))
