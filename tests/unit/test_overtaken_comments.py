@@ -48,6 +48,10 @@ def _feedback(store, item, keys, pr=None):
     return step
 
 
+def _waiting(store, step, keys):
+    store.add_artifact(step, "waiting-comments", "\n".join(keys), internal=True)
+
+
 def _close(store, item, worktrees=None):
     CloseItemUseCase(store, worktrees or NoopWorktrees()).execute(
         CloseItemInput(item=item, reason="closed", disposition="completed"))
@@ -109,6 +113,59 @@ class TestOvertakenComments(unittest.TestCase):
             "- mention:12 %s#issuecomment-12 (step %s)" % (_OTHER_PR, second),
         ):
             self.assertIn(line, filed.description.splitlines())
+
+    def test_a_waiting_comment_is_named(self):
+        store = FakeStore()
+        item = _item(store)
+        step = _feedback(store, item, ["inline:1"], _PR)
+        _waiting(store, step, ["mention:2"])
+
+        _close(store, item)
+
+        (notice,) = _notices(store)
+        lines = store.get_item(notice.item).description.splitlines()
+        self.assertEqual(lines[0], "Comments: inline:1 mention:2 (%s)" % item)
+        self.assertIn("- inline:1 %s#discussion_r1 (step %s)" % (_PR, step), lines)
+        self.assertIn(
+            "- mention:2 %s#issuecomment-2 (step %s, arrived while it was open)" % (_PR, step),
+            lines)
+
+    def test_a_key_in_both_lists_is_listed_once(self):
+        store = FakeStore()
+        item = _item(store)
+        step = _feedback(store, item, ["inline:1"], _PR)
+        _waiting(store, step, ["inline:1"])
+
+        _close(store, item)
+
+        (notice,) = _notices(store)
+        lines = store.get_item(notice.item).description.splitlines()
+        self.assertEqual([l for l in lines if l.startswith("- inline:1")],
+                         ["- inline:1 %s#discussion_r1 (step %s)" % (_PR, step)])
+
+    def test_a_step_with_only_waiting_comments_is_reported(self):
+        store = FakeStore()
+        item = _item(store)
+        step = _feedback(store, item, [], _PR)
+        _waiting(store, step, ["mention:2"])
+
+        _close(store, item)
+
+        self.assertEqual(len(_notices(store)), 1)
+
+    def test_a_waiting_comment_with_no_recorded_pr_has_no_link(self):
+        store = FakeStore()
+        item = _item(store)
+        _plant_run(store, item, _PR)
+        step = _feedback(store, item, [])
+        _waiting(store, step, ["mention:2"])
+
+        _close(store, item)
+
+        (notice,) = _notices(store)
+        self.assertIn(
+            "- mention:2 (step %s, arrived while it was open)" % step,
+            store.get_item(notice.item).description.splitlines())
 
     def test_a_step_with_no_recorded_pr_lists_the_items_prs(self):
         store = FakeStore()

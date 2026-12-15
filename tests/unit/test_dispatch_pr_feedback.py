@@ -262,6 +262,9 @@ class TestMonitorPrsFeedback(unittest.TestCase):
         self.assertEqual(recorded, [url])
         self.assertIn("feedback-pr", BOOKKEEPING_TYPES)
 
+    def test_waiting_comments_is_bookkeeping(self):
+        self.assertIn("waiting-comments", BOOKKEEPING_TYPES)
+
     def test_inline_comment_without_mention_token_still_spawns(self):
         url = "https://github.com/x/y/pull/30-inline"
         gh = FakeGitHub(

@@ -201,6 +201,17 @@ class DispatchPrFeedbackUseCase:
             last = epoch
         self._streaks[step.id] = (reason, first, last)
 
+    def _record_waiting(self, open_step, outstanding):
+        incoming = [h.key for h in outstanding.admitted + outstanding.approved]
+        current = []
+        for artifact in self._store.item_artifacts(open_step.id):
+            if artifact.type == "waiting-comments":
+                current = artifact.value.split()
+        union = current + [key for key in dict.fromkeys(incoming) if key not in current]
+        if len(union) > len(current):
+            self._store.replace_artifact(
+                open_step.id, "waiting-comments", "\n".join(union), internal=True)
+
     def _open_feedback_step(self, step, flow, feedback_step, run, outstanding):
         with self._store.transaction():
             role = flow.step_def(feedback_step).owner
@@ -311,6 +322,7 @@ class DispatchPrFeedbackUseCase:
                         self._open_feedback_step(step, flow, feedback_step, run, outstanding)
                         reworked.append(step.item)
                     else:
+                        self._record_waiting(open_step, outstanding)
                         reason = (
                             "%s feedback is waiting on %s - %s %s is still open for this item"
                             % (PR_FEEDBACK_PREFIX, pr_value, feedback_step, open_step.id))
