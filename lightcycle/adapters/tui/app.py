@@ -90,12 +90,13 @@ from lightcycle.application.work import (
     StatusUseCase,
 )
 from lightcycle.application.work.priority_rows import select_priority_rows
+from lightcycle.domain.work import DayFilter, DayTree
 from lightcycle.adapters.tui.views.tables import STACKED_COLUMN_KEY, FilterLineRest, FilterBlock, _update_cell_if_changed, PagingTable, CursorGlyphTable, _repaint_stacked_cursor
 from lightcycle.adapters.tui.views.backlog import BACKLOG_COLUMNS, BACKLOG_CONTINUATION_INDENT, BacklogTable, _backlog_stacked_first_line, _backlog_title_prose, _backlog_title_cell, _backlog_row_cells, _backlog_stacked_cell_builder, BacklogFilterInput, BacklogView
 from lightcycle.adapters.tui.views.done import DONE_COLUMNS, DONE_CONTINUATION_INDENT, DoneTable, _done_stacked_first_line, _done_row_cells, _done_stacked_cell_builder, DoneFilterInput, DoneView
 from lightcycle.adapters.tui.views.report import ReportView
 from lightcycle.adapters.tui.stderr_guard import stderr_off_the_screen
-from lightcycle.adapters.tui.modals import PICKER_CANCELLED, POOL_PROMPT_CANCELLED, POOL_PROMPT_STOP, POOL_PROMPT_DRAIN, POOL_PROMPT_QUIT_LEAVE, POOL_PROMPT_QUIT_STOP, POOL_PROMPT_MIN_WIDTH, PICKER_MIN_WIDTH, PICKER_BORDER_WIDTH, PICKER_PADDING_WIDTH, PICKER_CURSOR_PREFIX_WIDTH, PICKER_COLUMN_GAP, ProjectFilterPicker, PoolPromptScreen, pool_prompt_body, PickerOption
+from lightcycle.adapters.tui.modals import PICKER_CANCELLED, POOL_PROMPT_CANCELLED, POOL_PROMPT_STOP, POOL_PROMPT_DRAIN, POOL_PROMPT_QUIT_LEAVE, POOL_PROMPT_QUIT_STOP, POOL_PROMPT_MIN_WIDTH, PICKER_MIN_WIDTH, PICKER_BORDER_WIDTH, PICKER_PADDING_WIDTH, PICKER_CURSOR_PREFIX_WIDTH, PICKER_COLUMN_GAP, ProjectFilterPicker, DayFilterPicker, PoolPromptScreen, pool_prompt_body, PickerOption
 
 __all__ = [
     "STACKED_COLUMN_KEY",
@@ -137,6 +138,7 @@ __all__ = [
     "PICKER_CURSOR_PREFIX_WIDTH",
     "PICKER_COLUMN_GAP",
     "ProjectFilterPicker",
+    "DayFilterPicker",
     "PoolPromptScreen",
     "pool_prompt_body",
     "PickerOption",
@@ -593,9 +595,9 @@ class LightcycleApp(App):
             lambda: self._container.doctor_for_current_thread().execute(DoctorInput())
         )
         self._report_compute = report_compute or (
-            lambda day: self._container.report_for_current_thread().execute(ReportInput(day))
+            lambda day_filter: self._container.report_for_current_thread().execute(ReportInput(day_filter))
         )
-        self._report_inflight_day = None
+        self._report_inflight_filter = None
         self._doctor_areas = ()
         self._doctor_report = None
         self._doctor_summary = ""
@@ -642,7 +644,7 @@ class LightcycleApp(App):
         self._doctor_check_timer = None
         self._done_cost_time_cache = {}
         self._report_cache = {}
-        self._report_day = None
+        self._report_day_filter = None
         self._picker_open = False
 
     def _fatal_error(self):
@@ -988,7 +990,7 @@ class LightcycleApp(App):
             return
         done_uc = DoneUseCase(self._container.store)
         done_resp = done_uc.execute(DoneInput(
-            project=self._done_project_filter, text=self._done_text_filter, day=self._done_day_filter,
+            project=self._done_project_filter, text=self._done_text_filter, day_filter=self._done_day_filter,
             category=self._done_category,
         ))
         done_counts = done_uc.counts(self._done_category)
@@ -999,61 +1001,63 @@ class LightcycleApp(App):
         )
         self.query_one(DoneView).apply_rows(
             done_rows, self._done_total, self._done_project_filter, self._done_text_filter,
-            self._done_day_filter, self._done_category,
+            self._done_day_filter, self._done_category, self._now().date(),
         )
 
-    def _selected_report_day(self):
-        return self._report_day or self._now().date()
+    def _selected_report_filter(self):
+        return self._report_day_filter or DayFilter.day(self._now().date())
 
     def _poll_report_view(self) -> None:
-        if self._view == "report" and self._selected_report_day() == self._now().date():
+        if self._view == "report" and self._selected_report_filter().contains(self._now().date()):
             self._refresh_report_view()
 
     def _refresh_report_view(self) -> None:
         if self._view != "report":
             return
-        day = self._selected_report_day()
+        day_filter = self._selected_report_filter()
+        today = self._now().date()
         view = self.query_one(ReportView)
-        cached = self._report_cache.get(day)
+        cached = self._report_cache.get(day_filter)
         if cached is not None:
-            pending = view.apply_report(cached)
+            pending = view.apply_report(cached, today)
             if pending is not None:
                 self.run_worker(pending, group="report-render", exit_on_error=False)
-            if day != self._now().date():
+            if not day_filter.contains(today):
                 return
-        elif view.shown_day != day:
-            view.show_loading(day)
-        self._start_report_compute(day)
+        elif view.shown_filter != day_filter:
+            view.show_loading(day_filter, today)
+        self._start_report_compute(day_filter)
 
-    def _start_report_compute(self, day) -> None:
-        if self._report_inflight_day == day:
+    def _start_report_compute(self, day_filter) -> None:
+        if self._report_inflight_filter == day_filter:
             return
-        self._report_inflight_day = day
+        self._report_inflight_filter = day_filter
         self.run_worker(
-            lambda: self._report_worker(day), thread=True,
+            lambda: self._report_worker(day_filter), thread=True,
             group="report", exclusive=True, exit_on_error=False,
         )
 
-    def _report_worker(self, day) -> None:
+    def _report_worker(self, day_filter) -> None:
         response = None
         try:
-            response = self._report_compute(day)
+            response = self._report_compute(day_filter)
         finally:
-            self.call_from_thread(self._apply_report_result, day, response)
+            self.call_from_thread(self._apply_report_result, day_filter, response)
 
-    def _apply_report_result(self, day, response):
-        if self._report_inflight_day == day:
-            self._report_inflight_day = None
+    def _apply_report_result(self, day_filter, response):
+        if self._report_inflight_filter == day_filter:
+            self._report_inflight_filter = None
+        today = self._now().date()
         if response is None:
-            if self._view == "report" and self._selected_report_day() == day:
+            if self._view == "report" and self._selected_report_filter() == day_filter:
                 view = self.query_one(ReportView)
-                if view.shown_day != day:
-                    view.show_loading(day, "Report unavailable - retrying on the next refresh")
+                if view.shown_filter != day_filter:
+                    view.show_loading(day_filter, today, "Report unavailable - retrying on the next refresh")
             return
-        self._report_cache[day] = response
-        if self._view != "report" or self._selected_report_day() != day:
+        self._report_cache[day_filter] = response
+        if self._view != "report" or self._selected_report_filter() != day_filter:
             return
-        return self.query_one(ReportView).apply_report(response)
+        return self.query_one(ReportView).apply_report(response, today)
 
     def _apply_view_visibility(self) -> None:
         on_priority = self._view == "priority"
@@ -1284,20 +1288,24 @@ class LightcycleApp(App):
         if self._view not in ("done", "report") or self._picker_open:
             return
         done_uc = DoneUseCase(self._container.store)
+        today = self._now().date()
         if self._view == "done":
-            day_counts = done_uc.day_counts(self._done_project_filter, self._done_category)
-            options = [(None, "All", sum(dc.count for dc in day_counts))] + [
-                (dc.day, dc.day.isoformat(), dc.count) for dc in day_counts
-            ]
+            counts = {dc.day: dc.count for dc in done_uc.day_counts(
+                self._done_project_filter, self._done_category)}
+            nodes = DayTree.build(counts, today, "All", False)
+            selection = self._done_day_filter
+            all_value = None
             dismiss = self._on_done_day_picker_dismiss
         else:
-            today = self._now().date()
             counts = {dc.day: dc.count for dc in done_uc.day_counts()}
-            days = sorted({today} | set(counts), reverse=True)
-            options = [(d, d.isoformat(), counts.get(d, 0)) for d in days]
+            nodes = DayTree.build(counts, today, "All time", True)
+            selection = self._selected_report_filter()
+            all_value = DayFilter.all_time()
             dismiss = self._on_report_day_picker_dismiss
+        cursor = DayTree.cursor_for(nodes, selection, today)
         self._picker_open = True
-        self.push_screen(ProjectFilterPicker(options, heading="Filter by day"), dismiss)
+        self.push_screen(
+            DayFilterPicker(nodes, all_value, cursor, DayTree.initial_open(nodes, today)), dismiss)
 
     def _on_done_day_picker_dismiss(self, result) -> None:
         self._picker_open = False
@@ -1311,14 +1319,15 @@ class LightcycleApp(App):
         self._picker_open = False
         if result is PICKER_CANCELLED:
             return
-        self._report_day = result
+        self._report_day_filter = result
         self._refresh_report_view()
         self.set_focus(self.query_one("#report-body"))
 
     def action_open_done_for_report_day(self) -> None:
         if self._view != "report":
             return
-        self._done_day_filter = self._report_day or self._now().date()
+        selected = self._selected_report_filter()
+        self._done_day_filter = None if selected.kind == "all" else selected
         self._cycle_view_to("done")
 
     def action_open_doctor(self) -> None:

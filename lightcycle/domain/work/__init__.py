@@ -1,6 +1,7 @@
 from lightcycle.domain.work.active_time import item_active_seconds
 from lightcycle.domain.work.artifact import Artifact, default_kind_for, type_label
 from lightcycle.domain.work.daily_summary import DailySummary
+from lightcycle.domain.work.day_filter import DayFilter, DayNode, DayTree
 from lightcycle.domain.work.cost import (
     ItemCost,
     StageSubtotal,
@@ -56,6 +57,7 @@ from lightcycle.domain.work.worker_permissions import (
 __all__ = [
     "item_active_seconds",
     "DailySummary",
+    "DayFilter", "DayNode", "DayTree",
     "Artifact", "default_kind_for", "type_label", "Lane", "State", "lane_for", "roll_up",
     "ItemCost", "StageSubtotal", "StepCost", "ToolUsageRow", "cache_hit_rate",
     "item_cost", "step_cost",

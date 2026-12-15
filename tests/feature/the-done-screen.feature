@@ -151,20 +151,34 @@ Feature: The done screen
     When d is pressed
     Then the picker's header reads "Filter by day"
     And the picker shows "All" with the total item count
-    And the picker shows each distinct day with its own item count, most recent first
+    And the picker shows "January 2026" and its current week open, with each distinct day under it and its own item count, most recent first
 
   Scenario: Selecting a day and pressing Enter filters the done tab to it immediately and closes the picker
     Given the done tab is shown with closed items on two distinct days
     When d is pressed
     And Down is pressed
+    And Down is pressed
+    And Down is pressed
     And Enter is pressed
     Then the picker is closed
     And the done tab is filtered to the most recently closed item
+
+  Scenario: Right and left open and close a week in the done day picker
+    Given the done tab is shown with closed items on two distinct days
+    When d is pressed
+    And Down is pressed
+    And Down is pressed
+    And Left is pressed
+    Then the picker does not list "2026-01-02 Fri"
+    When Right is pressed
+    Then the picker lists "2026-01-02 Fri"
 
   Scenario: The DAY filter-bar row shows the active day, or "All" when nothing is picked
     Given the done tab is shown with closed items on two distinct days
     Then the done day filter row shows "All"
     When d is pressed
+    And Down is pressed
+    And Down is pressed
     And Down is pressed
     And Enter is pressed
     Then the done day filter row shows the picked day
@@ -177,6 +191,8 @@ Feature: The done screen
     And Down is pressed
     And Enter is pressed
     And d is pressed
+    And Down is pressed
+    And Down is pressed
     And Down is pressed
     And Enter is pressed
     Then only the done row matching the picked project and day is shown

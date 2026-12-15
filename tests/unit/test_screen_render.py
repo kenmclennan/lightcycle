@@ -629,12 +629,13 @@ def test_a_slow_historical_report_compute_is_painted_once_pause_returns(monkeypa
     import time
 
     from lightcycle.application.work.report import ReportUseCase
+    from lightcycle.domain.work import DayFilter
     from tests.support.screen_render import NOW, _report_historical_day
 
     real_execute = ReportUseCase.execute
 
     def slow_for_past_days(self, report_input, *args, **kwargs):
-        if report_input.day != NOW.date():
+        if report_input.day_filter != DayFilter.day(NOW.date()):
             time.sleep(1.0)
         return real_execute(self, report_input, *args, **kwargs)
 

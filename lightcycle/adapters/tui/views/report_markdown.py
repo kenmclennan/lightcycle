@@ -9,8 +9,8 @@ def _plural(count, singular, plural):
     return "%d %s" % (count, singular if count == 1 else plural)
 
 
-def _title(day):
-    return "# %s %d %s %d" % (day.strftime("%A"), day.day, day.strftime("%B"), day.year)
+def _title(day_filter):
+    return "# %s" % day_filter.title()
 
 
 def _top_line(response):
@@ -55,7 +55,7 @@ def _project_section(project):
 
 
 def report_markdown(response):
-    blocks = [_title(response.day), _top_line(response)]
+    blocks = [_title(response.day_filter), _top_line(response)]
     for project in response.projects:
         blocks.extend(_project_section(project))
     if response.summary_unmatched:

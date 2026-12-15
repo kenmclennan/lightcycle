@@ -8,7 +8,7 @@ from lightcycle.application.work.item_filter import project_matches, text_matche
 from lightcycle.application.work.item_partition import is_closed_item
 from lightcycle.application.work.project_counts import ProjectCount, project_counts
 from lightcycle.application.work.project_of import project_of, repo_of
-from lightcycle.domain.work import node_id_key, parse_timestamp
+from lightcycle.domain.work import DayFilter, node_id_key, parse_timestamp
 
 _MIN_TIMESTAMP = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
 
@@ -21,7 +21,7 @@ CATEGORY_AUTOMATION = "automation"
 class DoneInput:
     project: Optional[str] = None
     text: Optional[str] = None
-    day: Optional[datetime.date] = None
+    day_filter: Optional[DayFilter] = None
     category: str = CATEGORY_NO_AUTOMATION
 
 
@@ -54,11 +54,11 @@ def _category_matches(is_automation, category):
     return not is_automation
 
 
-def _day_matches(item, day):
-    if day is None:
+def _day_matches(item, day_filter):
+    if day_filter is None:
         return True
     parsed = parse_timestamp(item.closed_at)
-    return parsed is not None and parsed.date() == day
+    return parsed is not None and day_filter.contains(parsed.date())
 
 
 class DoneUseCase:
@@ -70,7 +70,7 @@ class DoneUseCase:
         items = self._items_in(input.category)
         items = [t for t in items if project_matches(t, input.project)]
         items = [t for t in items if text_matches(t, input.text)]
-        items = [t for t in items if _day_matches(t, input.day)]
+        items = [t for t in items if _day_matches(t, input.day_filter)]
         items.sort(
             key=lambda t: (parse_timestamp(t.closed_at) or _MIN_TIMESTAMP, node_id_key(t.id)),
             reverse=True,

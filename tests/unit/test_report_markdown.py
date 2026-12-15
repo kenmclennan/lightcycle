@@ -1,3 +1,4 @@
+from lightcycle.domain.work import DayFilter
 import datetime
 import types
 import unittest
@@ -21,7 +22,7 @@ def _project(name, *, completed=1, abandoned=0, usd=1.0, delivered=(), fixed=(),
 
 def _response(**overrides):
     fields = dict(
-        day=datetime.date(2026, 10, 24), completed=0, abandoned=0, spend=_cost(0),
+        day_filter=DayFilter.day(datetime.date(2026, 10, 24)), completed=0, abandoned=0, spend=_cost(0),
         automation_count=0, automation_spend=_cost(0), cache_hit_rate=None,
         backlog_start=0, backlog_close=0, backlog_delta=0,
         summary=None, projects=(), summary_unmatched=None,

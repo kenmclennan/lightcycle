@@ -21,7 +21,7 @@ from lightcycle.domain.schedule.state import (
     parse_day_state,
 )
 from lightcycle.domain.work.project_identity import ProjectIdentity
-from lightcycle.domain.work import State, node_id_key, parse_timestamp
+from lightcycle.domain.work import DayFilter, State, node_id_key, parse_timestamp
 from lightcycle.ports.git import GitReadError
 from lightcycle.ports.workflow_source import WorkflowSourceError
 
@@ -30,7 +30,7 @@ _MIN_TIMESTAMP = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
 
 
 def _describe_day(store, day):
-    rows = DoneUseCase(store).execute(DoneInput(day=day)).rows
+    rows = DoneUseCase(store).execute(DoneInput(day_filter=DayFilter.day(day))).rows
     ordered = sorted(rows, key=lambda r: parse_timestamp(r.step.closed_at) or _MIN_TIMESTAMP)
     return "\n".join("%s - %s" % (r.step.id, r.step.title) for r in ordered)
 

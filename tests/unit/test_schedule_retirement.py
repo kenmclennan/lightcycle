@@ -1,3 +1,4 @@
+from lightcycle.domain.work import DayFilter
 import datetime
 import os
 import tempfile
@@ -259,7 +260,7 @@ class TestScheduleCompletionSummary(unittest.TestCase):
     def test_the_report_returns_the_recorded_text(self):
         s = FakeStore()
         self._complete(s, "day: 2026-10-14 count: 4", "done", "A good day.")
-        report = ReportUseCase(s).execute(ReportInput(day=DAY))
+        report = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(DAY)))
         self.assertEqual(report.summary, "A good day.")
 
     def test_abandoned_writes_nothing(self):

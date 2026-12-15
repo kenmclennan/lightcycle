@@ -1,3 +1,4 @@
+from lightcycle.domain.work import DayFilter
 from tests.support.store_seed import seed_day_summary_claim, seed_usage
 import dataclasses
 import datetime
@@ -32,7 +33,7 @@ class TestReportUseCase(unittest.TestCase):
         _closed_item(s, disposition="completed", closed_at="2026-01-01T10:00:00+00:00")
         _closed_item(s, disposition="abandoned", closed_at="2026-01-01T11:00:00+00:00")
 
-        resp = ReportUseCase(s).execute(ReportInput(day=datetime.date(2026, 1, 1)))
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(datetime.date(2026, 1, 1))))
 
         self.assertEqual(resp.completed, 1)
         self.assertEqual(resp.abandoned, 1)
@@ -42,7 +43,7 @@ class TestReportUseCase(unittest.TestCase):
         _closed_item(s, disposition="abandoned", closed_at="2026-01-01T10:00:00+00:00")
         _closed_item(s, disposition="aborted", closed_at="2026-01-01T11:00:00+00:00")
 
-        resp = ReportUseCase(s).execute(ReportInput(day=datetime.date(2026, 1, 1)))
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(datetime.date(2026, 1, 1))))
 
         self.assertEqual(resp.abandoned, 2)
 
@@ -60,7 +61,7 @@ class TestReportUseCase(unittest.TestCase):
             s, disposition="completed", closed_at="2026-01-01T10:00:00+00:00", id="LC-2",
         )
 
-        resp = ReportUseCase(s).execute(ReportInput(day=datetime.date(2026, 1, 1)))
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(datetime.date(2026, 1, 1))))
 
         self.assertEqual(resp.automation_count, 2)
         self.assertEqual(resp.completed, 1)
@@ -72,7 +73,7 @@ class TestReportUseCase(unittest.TestCase):
             id="SUM-1", label=SUMMARY_ORIGIN_LABEL, step="daily-summary",
         )
 
-        resp = ReportUseCase(s).execute(ReportInput(day=datetime.date(2026, 1, 1)))
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(datetime.date(2026, 1, 1))))
 
         self.assertEqual(resp.completed, 0)
         self.assertEqual(resp.automation_count, 1)
@@ -80,7 +81,7 @@ class TestReportUseCase(unittest.TestCase):
     def test_a_day_with_zero_closed_items_returns_a_valid_all_zero_response(self):
         s = FakeStore()
 
-        resp = ReportUseCase(s).execute(ReportInput(day=datetime.date(2026, 1, 1)))
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(datetime.date(2026, 1, 1))))
 
         self.assertEqual(resp.completed, 0)
         self.assertEqual(resp.abandoned, 0)
@@ -100,7 +101,7 @@ class TestReportUseCase(unittest.TestCase):
         s.complete_node(item, "merged", disposition="completed")
         s._records[item]["closed_at"] = "2026-01-01T10:00:00+00:00"
 
-        resp = ReportUseCase(s).execute(ReportInput(day=datetime.date(2026, 1, 1)))
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(datetime.date(2026, 1, 1))))
 
         expected = item_cost(s.children(item))
         self.assertEqual(resp.spend.cost_usd, expected.cost_usd)
@@ -124,13 +125,13 @@ class TestReportUseCaseCacheHitRate(unittest.TestCase):
         self._closed_with_tokens(s, "LC-1", cache_read=90, input_tokens=10)
         self._closed_with_tokens(s, "SUM-1", cache_read=0, input_tokens=100, label=SUMMARY_ORIGIN_LABEL)
 
-        resp = ReportUseCase(s).execute(ReportInput(day=datetime.date(2026, 1, 1)))
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(datetime.date(2026, 1, 1))))
 
         self.assertAlmostEqual(resp.cache_hit_rate, 90 / 200)
         self.assertAlmostEqual(resp.spend.cache_hit_rate, 0.9)
 
     def test_a_day_with_no_tokens_has_no_rate(self):
-        resp = ReportUseCase(FakeStore()).execute(ReportInput(day=datetime.date(2026, 1, 1)))
+        resp = ReportUseCase(FakeStore()).execute(ReportInput(day_filter=DayFilter.day(datetime.date(2026, 1, 1))))
 
         self.assertIsNone(resp.cache_hit_rate)
 
@@ -142,7 +143,7 @@ class TestReportUseCaseBacklog(unittest.TestCase):
         s._records[item]["created_at"] = "2026-01-05T08:00:00"
         s.create_step(stage="build", role="agent", item=item)
 
-        start, _close = _backlog_start_and_close(s, datetime.date(2026, 1, 5))
+        start, _close = _backlog_start_and_close(s, DayFilter.day(datetime.date(2026, 1, 5)))
 
         self.assertEqual(start, 0)
 
@@ -151,7 +152,7 @@ class TestReportUseCaseBacklog(unittest.TestCase):
         item = s.create_item("item", "a description")
         s._records[item]["created_at"] = "2026-01-04T08:00:00"
 
-        start, _close = _backlog_start_and_close(s, datetime.date(2026, 1, 5))
+        start, _close = _backlog_start_and_close(s, DayFilter.day(datetime.date(2026, 1, 5)))
 
         self.assertEqual(start, 1)
 
@@ -162,7 +163,7 @@ class TestReportUseCaseBacklog(unittest.TestCase):
         s.complete_node(item, "merged", disposition="completed")
         s._records[item]["closed_at"] = _local_midnight_iso(datetime.date(2026, 1, 5))
 
-        start, _close = _backlog_start_and_close(s, datetime.date(2026, 1, 5))
+        start, _close = _backlog_start_and_close(s, DayFilter.day(datetime.date(2026, 1, 5)))
 
         self.assertEqual(start, 0)
 
@@ -175,7 +176,7 @@ class TestReportUseCaseBacklog(unittest.TestCase):
         also_entered = s.create_item("also entered", "a description")
         s._records[also_entered]["created_at"] = "2026-01-05T09:00:00"
 
-        resp = ReportUseCase(s).execute(ReportInput(day=datetime.date(2026, 1, 5)))
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(datetime.date(2026, 1, 5))))
 
         self.assertEqual(resp.backlog_start, 1)
         self.assertEqual(resp.backlog_close, 3)
@@ -188,7 +189,7 @@ class TestReportUseCaseBacklog(unittest.TestCase):
         s.create_step(stage="build", role="agent", item=leaver)
         s._records[s.children(leaver)[0].id]["created_at"] = "2026-01-05T08:00:00"
 
-        resp = ReportUseCase(s).execute(ReportInput(day=datetime.date(2026, 1, 5)))
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(datetime.date(2026, 1, 5))))
 
         self.assertEqual(resp.backlog_start, 1)
         self.assertEqual(resp.backlog_close, 0)
@@ -205,7 +206,7 @@ class TestReportUseCaseBacklog(unittest.TestCase):
         s.reopen(item)
         day = datetime.date(2026, 1, 5)
 
-        resp = ReportUseCase(s).execute(ReportInput(day=day))
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(day)))
         listed = BacklogUseCase(s, None).execute(BacklogInput()).rows
 
         self.assertEqual(len(listed), 1)
@@ -221,14 +222,14 @@ class TestReportUseCaseSummary(unittest.TestCase):
             seed_day_summary_claim(s, day, step_id="step-1", spawn_count=0)
         s.finish_day_summary(day, summary="what shipped", summarized_count=0, clear_dirty=True)
 
-        resp = ReportUseCase(s).execute(ReportInput(day=day))
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(day)))
 
         self.assertEqual(resp.summary, "what shipped")
 
     def test_a_day_with_no_row_returns_none(self):
         s = FakeStore()
 
-        resp = ReportUseCase(s).execute(ReportInput(day=datetime.date(2026, 1, 1)))
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(datetime.date(2026, 1, 1))))
 
         self.assertIsNone(resp.summary)
 
@@ -237,7 +238,7 @@ class TestReportUseCaseSummary(unittest.TestCase):
         day = datetime.date(2026, 1, 1)
         s.mark_day_summary_dirty(day)
 
-        resp = ReportUseCase(s).execute(ReportInput(day=day))
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(day)))
 
         self.assertIsNone(resp.summary)
 
@@ -258,7 +259,7 @@ class TestReportUseCaseReads(unittest.TestCase):
 
         s.all_steps_including_done = counted
 
-        ReportUseCase(s).execute(ReportInput(day=self.DAY))
+        ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(self.DAY)))
 
         self.assertEqual(calls["n"], 1)
 
@@ -307,7 +308,7 @@ class TestReportProjectSections(unittest.TestCase):
         return s
 
     def test_sections_are_ordered_by_closed_count_then_label_and_exclude_automation(self):
-        resp = ReportUseCase(self._store()).execute(ReportInput(day=DAY))
+        resp = ReportUseCase(self._store()).execute(ReportInput(day_filter=DayFilter.day(DAY)))
 
         self.assertEqual([p.project for p in resp.projects], ["lightcycle", None, "yori"])
         self.assertEqual(resp.automation_count, 1)
@@ -319,12 +320,12 @@ class TestReportProjectSections(unittest.TestCase):
         _project_item(s, "kenmclennan/alpha")
         _project_item(s, None)
 
-        resp = ReportUseCase(s).execute(ReportInput(day=DAY))
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(DAY)))
 
         self.assertEqual([p.project for p in resp.projects], [None, "alpha", "yori"])
 
     def test_sections_sum_to_the_day_totals(self):
-        resp = ReportUseCase(self._store()).execute(ReportInput(day=DAY))
+        resp = ReportUseCase(self._store()).execute(ReportInput(day_filter=DayFilter.day(DAY)))
         sections = resp.projects
 
         self.assertEqual(sum(p.completed for p in sections), resp.completed)
@@ -345,7 +346,7 @@ class TestReportProjectSections(unittest.TestCase):
         text = "Delivered\n- One [%s]\n- Two [%s]\n- Stray [ZZ-1]\n\nFixed\n- Three [%s]" % (a, b, a)
         _store_summary(s, DAY, text)
 
-        resp = ReportUseCase(s).execute(ReportInput(day=DAY))
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(DAY)))
         by_project = {p.project: p for p in resp.projects}
 
         self.assertEqual(by_project["lightcycle"].delivered, ("- One [%s]" % a,))
@@ -360,7 +361,7 @@ class TestReportProjectSections(unittest.TestCase):
         text = "A themed prose summary of the day with no ids."
         _store_summary(s, DAY, text)
 
-        resp = ReportUseCase(s).execute(ReportInput(day=DAY))
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(DAY)))
 
         self.assertEqual(resp.summary_unmatched, text)
         self.assertEqual(resp.projects[0].delivered, ())
@@ -369,6 +370,93 @@ class TestReportProjectSections(unittest.TestCase):
         s = FakeStore()
         _project_item(s, "kenmclennan/lightcycle")
 
-        resp = ReportUseCase(s).execute(ReportInput(day=DAY))
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(DAY)))
 
         self.assertIsNone(resp.summary_unmatched)
+
+
+class TestReportRange(unittest.TestCase):
+    WEEK = DayFilter.week_of(datetime.date(2026, 1, 7))
+
+    def test_a_week_range_counts_every_closed_item_in_it(self):
+        s = FakeStore()
+        for closed_at in (
+            "2026-01-04T23:59:00+00:00", "2026-01-05T00:00:00+00:00",
+            "2026-01-08T10:00:00+00:00", "2026-01-11T23:59:00+00:00", "2026-01-12T00:00:00+00:00",
+        ):
+            _closed_item(s, disposition="completed", closed_at=closed_at)
+        _closed_item(s, disposition="abandoned", closed_at="2026-01-09T10:00:00+00:00")
+
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=self.WEEK))
+
+        self.assertEqual((resp.completed, resp.abandoned), (3, 1))
+        self.assertEqual(resp.day_filter, self.WEEK)
+        self.assertEqual(sum(p.completed + p.abandoned for p in resp.projects), 4)
+
+    def test_a_month_range_excludes_the_neighbouring_months(self):
+        s = FakeStore()
+        _closed_item(s, disposition="completed", closed_at="2025-12-31T23:00:00+00:00")
+        _closed_item(s, disposition="completed", closed_at="2026-01-01T00:00:00+00:00")
+        _closed_item(s, disposition="completed", closed_at="2026-01-31T23:00:00+00:00")
+        _closed_item(s, disposition="completed", closed_at="2026-02-01T00:00:00+00:00")
+
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.month_of(datetime.date(2026, 1, 15))))
+
+        self.assertEqual(resp.completed, 2)
+
+    def test_a_range_backlog_runs_from_its_first_midnight_to_after_its_last_day(self):
+        s = FakeStore()
+        before = s.create_item("before", "a description")
+        s._records[before]["created_at"] = "2026-01-01T08:00:00"
+        inside = s.create_item("inside", "a description")
+        s._records[inside]["created_at"] = "2026-01-07T08:00:00"
+        after = s.create_item("after", "a description")
+        s._records[after]["created_at"] = "2026-01-20T08:00:00"
+
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=self.WEEK))
+
+        self.assertEqual((resp.backlog_start, resp.backlog_close), (1, 2))
+
+    def test_all_time_backlog_starts_at_zero(self):
+        s = FakeStore()
+        first = s.create_item("first", "a description")
+        s._records[first]["created_at"] = "2026-01-01T08:00:00"
+        second = s.create_item("second", "a description")
+        s._records[second]["created_at"] = "2026-01-03T08:00:00"
+
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.all_time()))
+
+        self.assertEqual(resp.backlog_start, 0)
+        self.assertEqual(resp.backlog_close, 2)
+
+    def test_all_time_counts_every_closed_item(self):
+        s = FakeStore()
+        _closed_item(s, disposition="completed", closed_at="2025-03-01T10:00:00+00:00")
+        _closed_item(s, disposition="completed", closed_at="2026-01-08T10:00:00+00:00")
+
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.all_time()))
+
+        self.assertEqual(resp.completed, 2)
+
+    def test_a_multi_day_range_has_no_summary_and_no_bullets(self):
+        s = FakeStore()
+        day = datetime.date(2026, 1, 8)
+        _project_item(s, "org/proj", closed_at="2026-01-08T10:00:00+00:00")
+        _store_summary(s, day, "## Delivered\n- shipped a thing")
+
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=self.WEEK))
+
+        self.assertIsNone(resp.summary)
+        self.assertIsNone(resp.summary_unmatched)
+        self.assertEqual(resp.completed, 1)
+        self.assertEqual([p.delivered for p in resp.projects], [()])
+
+    def test_a_single_day_range_keeps_the_stored_summary(self):
+        s = FakeStore()
+        day = datetime.date(2026, 1, 8)
+        _project_item(s, "org/proj", closed_at="2026-01-08T10:00:00+00:00")
+        _store_summary(s, day, "## Delivered\n- shipped a thing")
+
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(day)))
+
+        self.assertEqual(resp.summary, "## Delivered\n- shipped a thing")

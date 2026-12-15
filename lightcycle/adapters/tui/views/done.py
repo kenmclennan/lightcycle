@@ -126,6 +126,7 @@ class DoneView(Vertical):
         self._category = CATEGORY_NO_AUTOMATION
         self._text_filter = None
         self._day_filter = None
+        self._today = None
         self._render_state = TableRenderState()
         self._backlog_needs_rebuild = False
 
@@ -147,9 +148,10 @@ class DoneView(Vertical):
         table.show_header = False
 
     def apply_rows(
-        self, rows, total, project_filter, text_filter, day_filter, category=CATEGORY_NO_AUTOMATION,
+        self, rows, total, project_filter, text_filter, day_filter, category=CATEGORY_NO_AUTOMATION, today=None,
     ) -> None:
         shape = (tuple(r.id for r in rows), total, project_filter, category, text_filter, day_filter)
+        self._today = today
         self._render_filter_bar(project_filter, day_filter, len(rows), category)
         table = self.query_one(DoneTable)
         layout = self._layout(table, rows)
@@ -179,7 +181,7 @@ class DoneView(Vertical):
         self.query_one("#done-filter-block", FilterBlock).reflow(
             [
                 ("PROJECT", project_filter or CATEGORY_LABELS[category]),
-                ("DAY", day_filter.isoformat() if day_filter else "All"),
+                ("DAY", day_filter.label(self._today) if day_filter else "All"),
             ],
             "%d items" % count,
         )
@@ -296,7 +298,7 @@ class DoneView(Vertical):
                 hints.append("backspace to clear the search")
             if day_filter:
                 message.append(" on ", style=COLOURS["dim"])
-                message.append(day_filter.isoformat(), style=COLOURS["text"])
+                message.append(day_filter.label(self._today), style=COLOURS["text"])
                 hints.append("d to check All days")
             message.append(".", style=COLOURS["dim"])
             message_widget.update(message)

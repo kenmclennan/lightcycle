@@ -501,7 +501,7 @@ class TuiSession:
 
 
 def _report_over(store):
-    return lambda day: ReportUseCase(store).execute(ReportInput(day))
+    return lambda day_filter: ReportUseCase(store).execute(ReportInput(day_filter))
 
 
 def launch(container, now=None, upgrade_check=None, size=None, settle=True, doctor_check=None,
