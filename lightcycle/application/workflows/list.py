@@ -2,6 +2,7 @@ from dataclasses import dataclass, field
 from typing import List
 
 from lightcycle.application.workflows.pinned import pinned_shas
+from lightcycle.domain.workflows.front_matter_keys import SUMMARY
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,7 @@ class ListWorkflowSourcesUseCase:
             return []
         root = self._source.pinned_bundle(origin, current)
         return [
-            (wf, self._workflow_bundle.workflow_meta(wf, root).get("summary", ""))
+            (wf, self._workflow_bundle.workflow_meta(wf, root).get(SUMMARY, ""))
             for wf in sorted(self._source.workflow_names(origin, current))
         ]
 

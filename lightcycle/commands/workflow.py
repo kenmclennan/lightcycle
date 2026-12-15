@@ -21,6 +21,7 @@ from lightcycle.application.workflows.check_dir import (
 )
 from lightcycle.domain.contracts import FlowContracts
 from lightcycle.domain.workflows.identity import format_pin
+from lightcycle.domain.workflows.front_matter_keys import SUMMARY, WHEN_TO_USE
 from lightcycle.domain.workflows.includes import IncludeError
 from lightcycle.domain.workflows.identity import parse_pin
 from lightcycle.application.workflows.init_origin import InitWorkflowOriginUseCase
@@ -253,6 +254,7 @@ def _workflow_check(selector, as_json, flow=None, reported=None):
     disposition_value_problems = an["disposition_value_problems"]
     unknown_hooks = an["unknown_hooks"]
     unknown_headings = an["unknown_headings"]
+    unknown_front_matter_keys = an["unknown_front_matter_keys"]
 
     hooks = resp.hooks
     if as_json:
@@ -285,6 +287,7 @@ def _workflow_check(selector, as_json, flow=None, reported=None):
                     "feedback_route_problems": feedback_route_problems,
                     "unknown_hooks": unknown_hooks,
                     "unknown_headings": unknown_headings,
+                    "unknown_front_matter_keys": unknown_front_matter_keys,
                     "presents_problems": presents_problems,
                     "detail_problems": detail_problems,
                     "principal_output_problems": principal_output_problems,
@@ -374,6 +377,9 @@ def _workflow_check(selector, as_json, flow=None, reported=None):
     for line, text in unknown_headings:
         sys.stderr.write(
             FlowContracts.unknown_heading_message(workflow_name, line, text) + "\n")
+    for line, key in unknown_front_matter_keys:
+        sys.stderr.write(
+            FlowContracts.unknown_front_matter_key_message(workflow_name, line, key) + "\n")
     for stage, outcome, message in feedback_route_problems:
         sys.stderr.write("step '%s': pr_feedback_route '%s': %s\n" % (stage, outcome, message))
     for stage, message in presents_problems + detail_problems + disposition_problems:
@@ -403,10 +409,10 @@ def _workflow_describe(selector, as_mermaid=False):
             print(line)
         return 0
     print(selector)
-    if meta.get("summary"):
-        print("  summary      %s" % meta["summary"])
-    if meta.get("when-to-use"):
-        print("  when to use  %s" % meta["when-to-use"])
+    if meta.get(SUMMARY):
+        print("  summary      %s" % meta[SUMMARY])
+    if meta.get(WHEN_TO_USE):
+        print("  when to use  %s" % meta[WHEN_TO_USE])
     print("  entry        %s" % graph.entry)
     phases = sorted({p for p in graph.phases.values()})
     if phases:

@@ -6,6 +6,7 @@ from typing import Dict, List, Optional, Tuple
 from lightcycle.application.services.engine_fragments import with_engine_fragments
 from lightcycle.domain.flow import Flow
 from lightcycle.domain.flow.graph import parse_graph
+from lightcycle.domain.workflows.front_matter_keys import SCHEDULE
 from lightcycle.domain.schedule.guards import is_script_guard, script_guard_path
 from lightcycle.domain.schedule.state import SCHEDULE_STATE_ARTIFACT
 from lightcycle.domain.workflows.includes import IncludeError
@@ -79,7 +80,7 @@ class WorkflowScripts:
         return metas
 
     def _guards(self, directory, name):
-        block = self._bundle.workflow_meta(name, directory).get("schedule")
+        block = self._bundle.workflow_meta(name, directory).get(SCHEDULE)
         if isinstance(block, dict) and is_script_guard(str(block.get("guard", ""))):
             return [script_guard_path(str(block["guard"]))]
         return []

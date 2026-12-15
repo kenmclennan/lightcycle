@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 
 from lightcycle.domain.flow.hooks import HOOK_MIN_ARITY
+from lightcycle.domain.workflows.front_matter_keys import WORKFLOW_KEYS
 
 
 _SECTIONS = ("nodes", "edges", "hooks", "signals", "display", "pass-end", "disposition")
@@ -38,6 +39,7 @@ class WorkflowGraph:
     disposition: dict = field(default_factory=dict)
     hook_lines: tuple = ()
     heading_lines: tuple = ()
+    front_matter_key_lines: tuple = ()
 
     def __post_init__(self):
         object.__setattr__(self, "nodes", MappingProxyType(dict(self.nodes)))
@@ -104,6 +106,7 @@ def parse_graph(text):
     disposition = {}
     hook_lines = []
     heading_lines = []
+    front_matter_key_lines = []
     section = None
     lines = text.splitlines()
     in_front = bool(lines) and lines[0].strip() == "---" and any(
@@ -116,6 +119,10 @@ def parse_graph(text):
         if in_front:
             if line_no > 1 and line.strip() == "---":
                 in_front = False
+            elif line_no > 1 and line[0] not in " \t#-":
+                fm_key = line.split(":", 1)[0].strip()
+                if ":" not in line or fm_key not in WORKFLOW_KEYS:
+                    front_matter_key_lines.append((line_no, fm_key))
         elif line[0] not in " \t":
             if line.startswith(("```", "~~~")):
                 in_fence = not in_fence
@@ -213,4 +220,5 @@ def parse_graph(text):
         workspaces=workspaces, phases=phases, primary=primary, display=display,
         pass_ends=frozenset(pass_ends), disposition=disposition,
         hook_lines=tuple(hook_lines), heading_lines=tuple(heading_lines),
+        front_matter_key_lines=tuple(front_matter_key_lines),
     )

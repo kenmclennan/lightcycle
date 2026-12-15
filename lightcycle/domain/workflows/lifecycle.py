@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from typing import Dict, Tuple
 
 from lightcycle.domain.schedule.cron import parse_cron
+from lightcycle.domain.workflows.front_matter_keys import CONFIG, CONFIG_EXAMPLE, LIFECYCLE
 
 HOOKS = ("install", "upgrade", "maintain")
 SCRIPTS_PREFIX = "scripts/"
@@ -35,8 +36,8 @@ class WorkflowLifecycle:
 
 
 def parse_lifecycle(meta):
-    block = meta.get("lifecycle")
-    if block is None and "config" not in meta and "config-example" not in meta:
+    block = meta.get(LIFECYCLE)
+    if block is None and CONFIG not in meta and CONFIG_EXAMPLE not in meta:
         return None
     if block is None:
         block = {}
@@ -45,7 +46,7 @@ def parse_lifecycle(meta):
     unknown = sorted(set(block) - set(_LIFECYCLE_FIELDS))
     if unknown:
         raise ValueError("lifecycle: has unknown key(s) %s" % ", ".join(unknown))
-    declared = meta.get("config", {})
+    declared = meta.get(CONFIG, {})
     if not isinstance(declared, dict):
         raise ValueError("config: must be a block of <key>: required|optional lines")
     config = []
@@ -54,7 +55,7 @@ def parse_lifecycle(meta):
             raise ValueError(
                 "config: key %r must be %s or %s (got %r)" % (key, _REQUIRED, _OPTIONAL, value))
         config.append((key, value == _REQUIRED))
-    examples = meta.get("config-example", {})
+    examples = meta.get(CONFIG_EXAMPLE, {})
     if not isinstance(examples, dict):
         raise ValueError("config-example: must be a block of <key>: <value> lines")
     return WorkflowLifecycle(

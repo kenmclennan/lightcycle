@@ -152,6 +152,12 @@ _UNKNOWN_HEADING_WORKFLOWS = {"build": (
     "hook:\n  pr_merge  code  done\n")}
 _UNKNOWN_HEADING_MESSAGE = "workflows/build.md line 9: unknown section heading 'hook:'"
 
+_UNKNOWN_KEY_WORKFLOWS = {"build": (
+    "---\nschedul: x\n---\n"
+    "entry: code\n\nedges:\n  code  done\n\ndisposition:\n  done completed\n")}
+_UNKNOWN_KEY_MESSAGE = (
+    "workflows/build.md line 2: unknown front-matter key 'schedul' (did you mean 'schedule:'?)")
+
 _NO_DISPOSITION_STEPS = {"gate": _step_text({"model": "x", "step": "gate"})}
 _NO_DISPOSITION_WORKFLOWS = {"build": "entry: gate\n\nhooks:\n  pr_close  gate  abandoned\n"}
 _NO_DISPOSITION_MESSAGE = "pr_close outcome 'abandoned' closes the item but declares no disposition"
@@ -251,6 +257,17 @@ class TestAdd(unittest.TestCase):
         with self.assertRaises(WorkflowSourceError) as caught:
             _add(source).execute(url="u", ref="main", name=None)
         self.assertIn(_UNKNOWN_HEADING_MESSAGE, str(caught.exception))
+        self.assertEqual(source.list_origins(), [])
+        self.assertEqual(source.materialized, {})
+
+    def test_add_refuses_an_unknown_front_matter_key_and_registers_nothing(self):
+        source = FakeSource()
+        source.add_remote(
+            "u", 'name = "acme"\ncontract = 1\n', "sha1",
+            steps=_UNKNOWN_HOOK_STEPS, workflows=_UNKNOWN_KEY_WORKFLOWS)
+        with self.assertRaises(WorkflowSourceError) as caught:
+            _add(source).execute(url="u", ref="main", name=None)
+        self.assertIn(_UNKNOWN_KEY_MESSAGE, str(caught.exception))
         self.assertEqual(source.list_origins(), [])
         self.assertEqual(source.materialized, {})
 
@@ -502,6 +519,20 @@ class TestUpgrade(unittest.TestCase):
         with self.assertRaises(WorkflowSourceError) as caught:
             UpgradeWorkflowSourceUseCase(source, FakeStore(), cfg, FsAdapter(cfg), lifecycle_for(source)).execute("acme")
         self.assertIn(_UNKNOWN_HEADING_MESSAGE, str(caught.exception))
+        self.assertEqual(source.read_registry("acme").current, "sha1")
+        self.assertFalse(source.has_version("acme", "sha2"))
+
+    def test_upgrade_refuses_an_unknown_front_matter_key_and_keeps_the_current_sha(self):
+        source = FakeSource()
+        source.add_remote("u", 'name = "acme"\ncontract = 1\n', "sha1")
+        _add(source).execute(url="u", ref="main", name=None)
+        source.add_remote(
+            "u", 'name = "acme"\ncontract = 1\n', "sha2",
+            steps=_UNKNOWN_HOOK_STEPS, workflows=_UNKNOWN_KEY_WORKFLOWS)
+        cfg = FakeConfig()
+        with self.assertRaises(WorkflowSourceError) as caught:
+            UpgradeWorkflowSourceUseCase(source, FakeStore(), cfg, FsAdapter(cfg), lifecycle_for(source)).execute("acme")
+        self.assertIn(_UNKNOWN_KEY_MESSAGE, str(caught.exception))
         self.assertEqual(source.read_registry("acme").current, "sha1")
         self.assertFalse(source.has_version("acme", "sha2"))
 

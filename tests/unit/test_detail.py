@@ -238,7 +238,7 @@ def _config_bundle(step_front, workflows):
 def _config_workflow(declare):
     block = "config:\n  limit: optional\n" if declare else ""
     return (
-        "---\nentry: build\n%s---\n\nedges:\n  build  done\n\n"
+        "---\n%s---\n\nentry: build\n\nedges:\n  build  done\n\n"
         "disposition:\n  done completed\n" % block)
 
 
