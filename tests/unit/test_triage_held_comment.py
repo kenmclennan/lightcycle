@@ -46,7 +46,7 @@ class _Rig(unittest.TestCase):
 
     def _steps(self, stage):
         return [
-            n for n in self.store.all_nodes_including_done()
+            n for n in (self.store.all_steps_including_done() + self.store.all_items_including_done())
             if n.type == "step" and n.stage == stage
         ]
 

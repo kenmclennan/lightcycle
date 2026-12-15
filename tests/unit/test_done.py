@@ -384,15 +384,15 @@ class TestDoneCounts(unittest.TestCase):
         DoneUseCase(s).counts()
         self.assertEqual(calls["n"], 0)
 
-    def test_closed_items_does_not_call_all_nodes_including_done(self):
+    def test_closed_items_does_not_call_all_steps_including_done(self):
         s = FakeStore()
         item = s.create_item("item", "a description")
         s.complete_node(item, "merged")
 
         def raises():
-            raise AssertionError("all_nodes_including_done should not be called")
+            raise AssertionError("all_steps_including_done should not be called")
 
-        s.all_nodes_including_done = raises
+        s.all_steps_including_done = raises
         DoneUseCase(s).execute(DoneInput())
 
     def test_closed_items_does_not_call_all_nodes(self):

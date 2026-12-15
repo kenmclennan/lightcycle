@@ -312,14 +312,14 @@ class TestBacklogUseCaseMemoization(unittest.TestCase):
         s.all_nodes = raises
         BacklogUseCase(s, None).execute(BacklogInput())
 
-    def test_backlogged_items_does_not_call_all_nodes_including_done(self):
+    def test_backlogged_items_does_not_call_all_steps_including_done(self):
         s = FakeStore()
         s.create_item("a", "a description")
 
         def raises():
-            raise AssertionError("all_nodes_including_done should not be called")
+            raise AssertionError("all_steps_including_done should not be called")
 
-        s.all_nodes_including_done = raises
+        s.all_steps_including_done = raises
         BacklogUseCase(s, None).execute(BacklogInput())
 
 

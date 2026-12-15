@@ -351,9 +351,6 @@ class FakeStore(StorePort):
     def all_nodes(self):
         return self.all_steps() + self.all_items()
 
-    def all_nodes_including_done(self):
-        return self.all_steps_including_done() + self.all_items_including_done()
-
     def integrity_nodes(self):
         return [
             IntegrityNode(

@@ -463,7 +463,7 @@ class TestTargetlessTerminalEdgeSimulatesCleanly(SimulateTestCase):
         resp, store = self._run_direct(_TARGETLESS_TERMINAL_WORKFLOW_TEXT, _STEPS)
         self.assertTrue(resp.ok, resp.violations)
         review_ci_steps = [
-            n for n in store.all_nodes_including_done()
+            n for n in (store.all_steps_including_done() + store.all_items_including_done())
             if n.type == "step" and n.stage == "review-ci"
         ]
         self.assertTrue(review_ci_steps)
@@ -487,7 +487,7 @@ class TestMixedStageTargetlessEdgeIsExercised(SimulateTestCase):
         resp, store = self._run_direct(_MIXED_TERMINAL_WORKFLOW_TEXT, _STEPS)
         self.assertTrue(resp.ok, resp.violations)
         write_code_steps = [
-            n for n in store.all_nodes_including_done()
+            n for n in (store.all_steps_including_done() + store.all_items_including_done())
             if n.type == "step" and n.stage == "write-code"
         ]
         self.assertTrue(any(s.outcome == "clean" for s in write_code_steps))
@@ -642,7 +642,7 @@ class TestOwnedEdgeBearingCapEscalationTargetSimulatesCleanly(SimulateTestCase):
         )
         self.assertTrue(resp.ok, resp.violations)
         review_conflict_steps = [
-            n for n in store.all_nodes_including_done()
+            n for n in (store.all_steps_including_done() + store.all_items_including_done())
             if n.type == "step" and n.stage == "review-conflict"
         ]
         self.assertTrue(review_conflict_steps)
