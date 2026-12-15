@@ -1,4 +1,5 @@
 import ast
+import os
 import pathlib
 import tempfile
 import unittest
@@ -426,6 +427,10 @@ class TestModuleLevelFunctions(unittest.TestCase):
             )
             self.assertEqual(scan_module_level_functions(root), {})
 
+    @unittest.skipIf(
+        "MUTANT_UNDER_TEST" in os.environ,
+        "mutmut rewrites every domain function into module-level trampolines",
+    )
     def test_baseline_has_not_grown(self):
         before = parse_counts(self.BASELINE.read_text())
         after = scan_module_level_functions(LIGHTCYCLE)
