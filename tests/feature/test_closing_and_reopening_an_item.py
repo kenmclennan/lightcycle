@@ -37,7 +37,7 @@ def _new_item(ctx, workflow=None, title="some item"):
 
 def _step_node(ctx, step_name):
     return next(
-        n for n in ctx["h"].store.all_nodes_including_done()
+        n for n in (ctx["h"].store.all_steps_including_done() + ctx["h"].store.all_items_including_done())
         if n.type == "step" and n.item == ctx["item"] and n.stage == step_name
     )
 

@@ -103,15 +103,6 @@ class ItemsAggregate:
     def all_nodes(self):
         return self.all_steps() + self.all_items()
 
-    def all_nodes_including_done(self):
-        if self._tx_depth or self._conn.in_transaction:
-            return self.all_steps_including_done() + self.all_items_including_done()
-        self._conn.execute("BEGIN")
-        try:
-            return self.all_steps_including_done() + self.all_items_including_done()
-        finally:
-            self._conn.rollback()
-
     def integrity_nodes(self):
         blockers = {}
         for node_id, in self._conn.execute(

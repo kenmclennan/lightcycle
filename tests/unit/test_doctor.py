@@ -1574,20 +1574,3 @@ class TestDoctorPoolPhases(unittest.TestCase):
         self.assertEqual(
             [p.message for p in problems],
             ["list_prs acme/widget has failed for 2m (3 polls): exit 1: boom"])
-
-
-class TestDoctorLoadsNoClosedHistory(unittest.TestCase):
-    def test_doctor_loads_no_closed_history_for_the_open_checks(self):
-        store = FakeStore()
-        item = store.create_item("item", "d")
-        store.create_step(stage="s", item=item, role="agent")
-
-        def raises():
-            raise AssertionError("all_nodes_including_done should not be called")
-
-        store.all_nodes_including_done = raises
-        source = FakeWorkflowSource()
-        source.add_bundle("acme", "sha1", 1, current=True)
-        report = _uc(store, source, _cfg(**_ALL_KEYS), FakeWorkflowBundle()).execute(DoctorInput())
-
-        assert "store" in report.problems

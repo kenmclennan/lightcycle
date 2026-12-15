@@ -1633,7 +1633,7 @@ class StoreContractBase:
         self.assertIn(open_tid, ids)
         self.assertNotIn(closed_tid, ids)
 
-    def test_all_nodes_including_done_includes_closed_nodes(self):
+    def test_including_done_reads_include_closed_nodes(self):
         s = self.make_store()
         open_tid = self._step(s, "open step")
         closed_tid = self._step(s, "closed step")
@@ -1641,7 +1641,7 @@ class StoreContractBase:
         ids = [t.id for t in s.all_nodes()]
         self.assertIn(open_tid, ids)
         self.assertNotIn(closed_tid, ids)
-        all_ids = [t.id for t in s.all_nodes_including_done()]
+        all_ids = [t.id for t in (s.all_steps_including_done() + s.all_items_including_done())]
         self.assertIn(open_tid, all_ids)
         self.assertIn(closed_tid, all_ids)
 
@@ -1667,14 +1667,14 @@ class StoreContractBase:
         def key(p):
             return (p.node_id or "", p.message)
 
-        expected = sorted(fsck(s.all_nodes_including_done()), key=key)
+        expected = sorted(fsck((s.all_steps_including_done() + s.all_items_including_done())), key=key)
         actual = sorted(fsck(s.integrity_nodes()), key=key)
 
         self.assertTrue(expected)
         self.assertEqual(actual, expected)
         self.assertEqual(
             sorted(n.id for n in s.integrity_nodes()),
-            sorted(n.id for n in s.all_nodes_including_done()))
+            sorted(n.id for n in (s.all_steps_including_done() + s.all_items_including_done())))
 
     def test_reopening_an_item_clears_its_close_fields_and_keeps_history(self):
         s = self.make_store()

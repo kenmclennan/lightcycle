@@ -59,7 +59,7 @@ class _Rig:
                 if n.type == "step" and n.stage == "handle-feedback"]
 
     def hold_steps(self):
-        return [n for n in self.store.all_nodes_including_done()
+        return [n for n in (self.store.all_steps_including_done() + self.store.all_items_including_done())
                 if n.type == "step" and n.stage == "review-held-comment"]
 
     def cutoff_artifacts(self):

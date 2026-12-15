@@ -428,7 +428,7 @@ class TestMonitorPrsFeedback(unittest.TestCase):
 
         self.assertEqual(result.reworked, [])
         self.assertEqual(
-            [n.id for n in store.all_nodes_including_done()
+            [n.id for n in (store.all_steps_including_done() + store.all_items_including_done())
              if n.type == "step" and n.stage == "handle-feedback"],
             [feedback.id])
 
