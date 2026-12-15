@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List
 
 from lightcycle.application.flow.engine_steps import LIFECYCLE_ORIGIN_LABEL
+from lightcycle.application.flow.flow_check import CompositionLines, FlowCheckInput, FlowCheckUseCase
 from lightcycle.application.work.close_item import TEARDOWN_REFUSED_ARTIFACT
 from lightcycle.application.pool.schedule_resolution import ScheduleResolver
 from lightcycle.application.services.flow import FlowService
@@ -100,7 +101,7 @@ class DoctorUseCase:
         nodes = self._store.all_nodes()
         snapshot = self._guidance_snapshot()
         pins, contracts = self._bundle_problems(nodes)
-        lifecycle_contract, lifecycle_config = self._lifecycle_problems()
+        lifecycle_contract, lifecycle_config, composition = self._lifecycle_problems()
         contracts = (
             contracts + self._requirement_problems() + self._suggestion_problems()
             + lifecycle_contract)
@@ -113,7 +114,7 @@ class DoctorUseCase:
             "store": fsck(self._store.integrity_nodes()) + self._fork_problems(nodes),
             "pins": pins,
             "contract": contracts,
-            "workflows": origin_problems + self._hook_failure_problems(),
+            "workflows": origin_problems + composition + self._hook_failure_problems(),
             "config": (
                 self._config_problems() + self._retired_job_problems()
                 + self._schedule_problems() + self._callout_problems() + self._callout_preflight_problems() + self._reload_problems() + lifecycle_config),
@@ -250,7 +251,7 @@ class DoctorUseCase:
         return pins, contracts
 
     def _lifecycle_problems(self):
-        contract, config = [], []
+        contract, config, composition = [], [], []
         blocks = {}
         scripts = WorkflowScripts(self._workflow_bundle, self._fs, self._config)
         for origin in self._workflow_source.list_origins():
@@ -268,6 +269,7 @@ class DoctorUseCase:
                     contract.append(Problem("contract", "%s/%s: %s" % (origin, name, message)))
                 for message in scripts.problems(directory, name):
                     contract.append(Problem("contract", "%s/%s: %s" % (origin, name, message)))
+                composition.extend(self._composition_problems(origin, name, registry.current))
                 declared, _ = directory_lifecycle(self._workflow_bundle, directory, name)
                 if declared is None:
                     continue
@@ -282,7 +284,26 @@ class DoctorUseCase:
                 config.append(Problem(
                     "config",
                     "workflows %s all map to the config block %r" % (", ".join(owners), block)))
-        return contract, config
+        return contract, config, composition
+
+    def _composition_problems(self, origin, name, sha):
+        try:
+            analysis = FlowCheckUseCase(self._flow).execute(
+                FlowCheckInput(workflow=format_pin(origin, name, sha))).analysis
+        except ValueError:
+            return []
+        if analysis["ok"]:
+            return []
+        lines = CompositionLines(analysis, name)
+        return [
+            Problem(
+                "workflows",
+                "%s/%s: %s" % (origin, name, line),
+                kind="bundle-composition",
+                fix="change workflow %s in the %s bundle so this line no longer applies, "
+                    "then run lc workflow check %s/%s" % (name, origin, origin, name))
+            for line in lines.missing_lines() + lines.rule_lines()
+        ]
 
     def _requirement_problems(self):
         problems = []

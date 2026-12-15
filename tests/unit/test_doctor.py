@@ -1,5 +1,6 @@
 from tests.support.fake_github_budget import FakeGithubBudget
 import os
+import shutil
 import tempfile
 import unittest
 from dataclasses import replace
@@ -1149,6 +1150,95 @@ class TestDoctorFacets(unittest.TestCase):
         self.assertEqual(len(self._problems(store, fs, git)), 1)
 
 
+
+
+_LIBRARY = Path(__file__).resolve().parents[1] / "support" / "library"
+
+
+class _DirectorySource(FakeWorkflowSource):
+    def __init__(self, directory, names):
+        super().__init__()
+        self._directory = directory
+        self._names = names
+        self.add_bundle("acme", "sha1", 1, current=True)
+        self.register_origin("acme", current="sha1")
+
+    def pinned_bundle(self, origin, sha):
+        return self._directory
+
+    def read_manifest(self, bundle):
+        return self.manifests[("acme", "sha1")]
+
+    def workflow_names(self, origin, sha):
+        return list(self._names)
+
+
+def _directory_bundle(root, names, dropped=()):
+    shutil.copytree(_LIBRARY / "steps", os.path.join(root, "steps"))
+    for entry in os.scandir(os.path.join(root, "steps")):
+        head = Path(entry.path).read_text()
+        head = head.split("---")[1] if head.startswith("---") else ""
+        Path(entry.path).write_text("---%s---\nDo the step.\n" % head)
+    os.makedirs(os.path.join(root, "workflows"))
+    text = (_LIBRARY / "workflows" / "spec-driven.md").read_text()
+    for name in names:
+        body = text
+        if name in dropped:
+            body = body.replace("  abandoned  abandoned\n", "")
+        Path(root, "workflows", name + ".md").write_text(body)
+    Path(root, "source.toml").write_text('name = "t"\ncontract = 1\n')
+    return root
+
+
+def _composition_report(names, dropped=(), bundle=None):
+    from lightcycle.adapters.workflow_bundle import WorkflowBundleAdapter
+    root = tempfile.mkdtemp()
+    _directory_bundle(root, names, dropped)
+    source = _DirectorySource(root, names)
+    uc = _uc(FakeStore(), source, _cfg(**_ALL_KEYS), bundle or WorkflowBundleAdapter())
+    report = uc.execute(DoctorInput())
+    shutil.rmtree(root, ignore_errors=True)
+    return report
+
+
+def _composition_findings(names, dropped=(), bundle=None):
+    report = _composition_report(names, dropped, bundle)
+    return [p for p in report.problems["workflows"] if p.kind == "bundle-composition"]
+
+
+class TestDoctorBundleComposition(unittest.TestCase):
+    def test_bundle_with_no_disposition_for_a_closing_outcome_reports_each_problem(self):
+        found = _composition_findings(["spec-driven"], dropped=["spec-driven"])
+        self.assertEqual(len(found), 2)
+        for problem in found:
+            self.assertEqual(problem.category, "workflows")
+            self.assertTrue(problem.message.startswith("acme/spec-driven: step '"), problem.message)
+            self.assertIn("declares no disposition", problem.message)
+            self.assertIn("lc workflow check acme/spec-driven", problem.fix)
+        self.assertEqual(len({p.message for p in found}), 2)
+
+    def test_a_clean_bundle_reports_no_composition_finding(self):
+        self.assertEqual(_composition_findings(["spec-driven"]), [])
+
+    def test_an_unloadable_workflow_adds_no_composition_finding(self):
+        class Broken(FakeWorkflowBundle):
+            def workflow_text(self, name, root):
+                raise ValueError("cannot parse")
+
+            def workflow_meta(self, name, root):
+                return {}
+
+        self.assertEqual(_composition_findings(["spec-driven"], dropped=["spec-driven"], bundle=Broken()), [])
+
+    def test_findings_name_only_the_failing_workflow_of_two(self):
+        found = _composition_findings(["clean-one", "broken-one"], dropped=["broken-one"])
+        self.assertEqual(len(found), 2)
+        for problem in found:
+            self.assertTrue(problem.message.startswith("acme/broken-one: "), problem.message)
+
+    def test_doctor_is_unhealthy_with_a_composition_finding(self):
+        report = _composition_report(["spec-driven"], dropped=["spec-driven"])
+        self.assertFalse(report.healthy())
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,7 +10,6 @@ from lightcycle.render import (
 
 from lightcycle.application.errors import UseCaseError
 from lightcycle.application.workflows.add import AddWorkflowSourceUseCase
-from lightcycle.application.workflows.bundle_check import undeclared_target_message
 from lightcycle.application.workflows.script_tooling import WorkflowScripts
 from lightcycle.application.workflows.set_writable import SetOriginWritableUseCase
 from lightcycle.application.workflows.check_dir import (
@@ -19,7 +18,6 @@ from lightcycle.application.workflows.check_dir import (
     CheckWorkflowDirUseCase,
     DirWorkflowSource,
 )
-from lightcycle.domain.contracts import FlowContracts
 from lightcycle.domain.workflows.identity import format_pin
 from lightcycle.domain.workflows.front_matter_keys import SUMMARY, WHEN_TO_USE
 from lightcycle.domain.workflows.includes import IncludeError
@@ -35,6 +33,7 @@ from lightcycle.application.workflows.repin_in_flight import RepinInFlightItemsU
 from lightcycle.application.workflows.upgrade import UpgradeWorkflowSourcesUseCase
 from lightcycle.application.flow import (
     FlowCheckInput,
+    CompositionLines,
     FlowCheckUseCase,
 )
 from lightcycle.container import (
@@ -324,78 +323,17 @@ def _workflow_check(selector, as_json, flow=None, reported=None):
         print("on_* hooks:")
         for hook, hook_steps in hooks.items():
             print("  %s -> %s" % (hook, ", ".join(hook_steps)))
-    for s, miss in sorted(missing.items()):
-        sys.stderr.write(
-            "composition: step '%s' needs %s, not guaranteed upstream\n" % (s, ", ".join(miss))
-        )
+    pinned = parse_pin(selected)
+    workflow_name = pinned[1] if pinned else selected
+    lines = CompositionLines(an, workflow_name)
+    for line in lines.missing_lines():
+        sys.stderr.write(line + "\n")
     for s in unreachable:
         sys.stderr.write("warning: step '%s' is unreachable from any entry\n" % s)
     if reported is not None:
         return 0 if ok else 1
-    if phase_gaps:
-        sys.stderr.write("phase: stages missing a phase: %s\n" % ", ".join(phase_gaps))
-    if unknown_phases:
-        sys.stderr.write(
-            "phase: phase declared for a non-owned stage (only owned stages carry a phase; "
-            "fileless terminals do not): %s\n" % ", ".join(unknown_phases)
-        )
-    for phase, workspaces in sorted(phase_conflicts.items()):
-        sys.stderr.write("phase: phase '%s' spans workspaces: %s\n" % (phase, ", ".join(workspaces)))
-    for hook, gate, gate_phase, target, target_phase in hook_phase_mismatches:
-        sys.stderr.write(
-            "phase: %s on '%s' (phase '%s') targets '%s' in a different phase ('%s')\n"
-            % (hook, gate, gate_phase, target, target_phase)
-        )
-    for hook, gate, target in unresolved_hook_targets:
-        sys.stderr.write(
-            "%s on '%s' targets '%s', which resolves to nothing\n" % (hook, gate, target)
-        )
-    for frm, outcome, target in undeclared_edge_targets:
-        sys.stderr.write(undeclared_target_message(frm, outcome, target) + "\n")
-    if unknown_display:
-        sys.stderr.write(
-            "display phrase declared for a stage this bundle does not reference: %s\n"
-            % ", ".join(unknown_display)
-        )
-    if unknown_pass_ends:
-        sys.stderr.write(
-            "pass-end: declared for a stage this bundle does not reference: %s\n"
-            % ", ".join(unknown_pass_ends)
-        )
-    if unreachable_pass_ends:
-        sys.stderr.write(
-            "pass-end: names an outcome the stage cannot emit (no such edge): %s\n"
-            % ", ".join(unreachable_pass_ends)
-        )
-    for hook, gate, got, want in malformed_hook_occurrences:
-        sys.stderr.write(
-            "step '%s': %s has %d token(s), needs at least %d\n" % (gate, hook, got, want)
-        )
-    pinned = parse_pin(selected)
-    workflow_name = pinned[1] if pinned else selected
-    for line, hook in unknown_hooks:
-        sys.stderr.write(
-            FlowContracts.unknown_hook_message(workflow_name, line, hook) + "\n")
-    for line, text in unknown_headings:
-        sys.stderr.write(
-            FlowContracts.unknown_heading_message(workflow_name, line, text) + "\n")
-    for line, key in unknown_front_matter_keys:
-        sys.stderr.write(
-            FlowContracts.unknown_front_matter_key_message(workflow_name, line, key) + "\n")
-    for line, text in colonless_keys:
-        sys.stderr.write(
-            FlowContracts.colonless_key_message(workflow_name, line, text) + "\n")
-    for stage, outcome, message in feedback_route_problems:
-        sys.stderr.write("step '%s': pr_feedback_route '%s': %s\n" % (stage, outcome, message))
-    for stage, message in presents_problems + detail_problems + disposition_problems:
-        sys.stderr.write("step '%s': %s\n" % (stage, message))
-    for name, message in principal_output_problems:
-        if message.startswith("phase "):
-            sys.stderr.write("%s\n" % message)
-        else:
-            sys.stderr.write("step '%s': %s\n" % (name, message))
-    for outcome, message in disposition_value_problems:
-        sys.stderr.write("outcome '%s': %s\n" % (outcome, message))
+    for line in lines.rule_lines():
+        sys.stderr.write(line + "\n")
     return 0 if ok else 1
 
 
