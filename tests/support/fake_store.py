@@ -28,6 +28,7 @@ from lightcycle.domain.work.open_successors import open_successors
 from lightcycle.domain.work.item import ItemFields
 from lightcycle.domain.work.outputs import ArtifactRecord, StepStamp
 from lightcycle.domain.work.step_usage import StepUsage
+from lightcycle.domain.work.step_when import StepWhen
 from lightcycle.domain.work import (
     Artifact, DailySummary, Item, NodeView, Park, State, Step, StepSession, default_kind_for, derive_state,
     item_blocked_by, roll_up,
@@ -378,6 +379,10 @@ class FakeStore(StorePort):
     def all_steps_including_done(self):
         return [self._to_step(b) for b in self._records.values()
                 if b.get("type") == "step"]
+
+    def step_whens(self):
+        return [StepWhen(s.id, s.item, s.stage, s.created_at)
+                for s in self.all_steps_including_done()]
 
     def item_texts(self):
         return [

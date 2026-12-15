@@ -273,6 +273,23 @@ class StoreContractBase:
         self.assertEqual(got[item_empty], [])
         self.assertEqual(got["NOPE-1"], [])
 
+    def test_step_whens_matches_all_steps_including_done(self):
+        s = self.make_store()
+        item_a = s.create_item("a", "d", shortcode="LC")
+        item_b = s.create_item("b", "d", shortcode="LC")
+        s.create_step(stage="build", role="agent", item=item_a)
+        s.create_step(stage="review", role="agent", item=item_b)
+        s.create_step(stage="human-review", role="human", item=item_a)
+        s.claim_ready("agent")
+        steps = s.all_steps_including_done()
+        whens = s.step_whens()
+        self.assertTrue(whens)
+        self.assertEqual([w.id for w in whens], [t.id for t in steps])
+        for when, step in zip(whens, steps):
+            self.assertEqual(
+                (when.id, when.item, when.stage, when.created_at),
+                (step.id, step.item, step.stage, step.created_at))
+
     def test_step_usages_of_many_of_an_empty_list_is_empty(self):
         self.assertEqual(self.make_store().step_usages_of_many([]), {})
 

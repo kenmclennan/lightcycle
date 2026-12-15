@@ -1,10 +1,17 @@
 from lightcycle.domain.work.outputs import ArtifactRecord
 from lightcycle.domain.work import Artifact, State, StepSession, drop_condition_lines, merge_condition_note
+from lightcycle.domain.work.step_when import StepWhen
 from lightcycle.ports.store import NodeNotFoundError
 from lightcycle.adapters.sqlite.shared import _PARK_COLUMNS, _RAW_STORAGE_STATE
 
 
 class StepsAggregate:
+    def step_whens(self):
+        return [
+            StepWhen(*row) for row in self._conn.execute(
+                "SELECT id, item, stage, created_at FROM steps").fetchall()
+        ]
+
     def all_steps_including_done(self):
         return self._select_steps("")
 

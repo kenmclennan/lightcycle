@@ -129,8 +129,9 @@ class TestCounts(unittest.TestCase):
 
 
 class _UnreadableApprovals(FakeGit):
-    def last_change_at(self, root, ref, path):
-        return None if path == "c.md" else super().last_change_at(root, ref, path)
+    def path_dates(self, root, ref, paths):
+        got = super().path_dates(root, ref, paths)
+        return {p: (a, None if p == "c.md" else lc) for p, (a, lc) in got.items()}
 
 
 class TestApproval(unittest.TestCase):
@@ -593,3 +594,75 @@ class TestCmdGuidanceOverflows(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _mixed_fixture():
+    store, fs, gh, use = _setup(
+        {
+            "a.md": _entry(facets=["kotlin"]),
+            "b.md": _entry(steps=["write-code"]),
+            "c.md": _entry(steps=["lightcycle/review-code"]),
+            "d.md": _entry(projects=["x/y"]),
+            "e.md": _entry(),
+        },
+        approvals={"a.md": ("abc1234", "2026-10-02T10:00:00+01:00", "feat: a (#4)"), "e.md": ()})
+    store.add_project("x/y", local_path="/x", facets=["kotlin"])
+    pinned = _item(store, "x/y")
+    plain = _item(store, "other/repo", workflow=None)
+    bare = _item(store, None, workflow=None)
+    _step(store, pinned, "a\nb", cited="a", created_at="2026-10-05T09:00:00+00:00")
+    _step(store, pinned, "a\nc", created_at="2026-10-06T09:00:00+00:00", stage="review-code")
+    _step(store, plain, "b\nd", cited="b", created_at="2026-09-01T09:00:00+00:00")
+    _step(store, plain, "e", created_at="2026-10-07T09:00:00+00:00", stage="review-code")
+    _step(store, bare, "a\nd", created_at="2026-10-08T09:00:00+00:00")
+    _step(store, bare, None, created_at="2026-10-08T09:00:00+00:00")
+    return use
+
+
+class TestMatchingGroups(unittest.TestCase):
+    def test_report_json_is_pinned_for_a_mixed_fixture(self):
+        report = _mixed_fixture().execute(1792000000, since="2026-10-01")
+        self.assertEqual(json.dumps(report.as_dict(), sort_keys=True, default=str), PINNED)
+
+    def test_matching_runs_once_per_entry_and_distinct_step_context(self):
+        calls = []
+        from lightcycle.application.inspect import report_guidance as rg
+        real = rg.matches
+
+        def counting(*args):
+            calls.append(args)
+            return real(*args)
+
+        def run(n, stages):
+            store, fs, gh, use = _setup({"a.md": _entry(), "b.md": _entry(steps=["x"])})
+            item = store.create_item("t", "d")
+            for i in range(n):
+                _step(store, item, "a", stage=stages[i % len(stages)],
+                      created_at="2026-10-05T09:00:00+00:00")
+            calls.clear()
+            with mock.patch.object(rg, "matches", counting):
+                report = use.execute(time.time())
+            return len(calls), _rows(report)
+
+        small, _ = run(10, ["build"])
+        large, _ = run(200, ["build"])
+        self.assertEqual((small, large), (2, 2))
+        split, rows = run(10, ["build", "x"])
+        self.assertEqual(split, 4)
+        self.assertEqual(rows["a"].opportunity, 10)
+        self.assertEqual(rows["b"].opportunity, 5)
+
+    def test_usage_does_not_build_full_steps(self):
+        store, fs, gh, use = _setup({"a.md": _entry()})
+        item = store.create_item("t", "d")
+        _step(store, item, "a", created_at="2026-10-05T09:00:00+00:00")
+
+        def boom():
+            raise AssertionError("built full steps")
+
+        whens = store.step_whens()
+        store.step_whens = lambda: whens
+        store.all_steps_including_done = boom
+        self.assertEqual(_rows(use.execute(time.time()))["a"].deliveries, 1)
+
+PINNED = '{"entries": [{"approval": {"date": "2026-10-02T10:00:00+01:00", "pr": "4", "sha": "abc1234", "state": "known", "subject": "feat: a (#4)", "verified": "ken"}, "citations": 1, "deliveries": 3, "flags": [], "id": "a", "last_delivered": "2026-10-08T09:00:00+00:00", "notes": [], "opportunity": 2, "status": "stable"}, {"approval": {"date": "", "pr": "", "sha": "", "state": "none", "subject": "", "verified": "ken"}, "citations": 0, "deliveries": 1, "flags": [], "id": "b", "last_delivered": "2026-10-05T09:00:00+00:00", "notes": [], "opportunity": 2, "status": "stable"}, {"approval": {"date": "", "pr": "", "sha": "", "state": "none", "subject": "", "verified": "ken"}, "citations": 0, "deliveries": 1, "flags": [], "id": "c", "last_delivered": "2026-10-06T09:00:00+00:00", "notes": ["too few deliveries to judge (1 of 60 needed)"], "opportunity": 1, "status": "stable"}, {"approval": {"date": "", "pr": "", "sha": "", "state": "none", "subject": "", "verified": "ken"}, "citations": 0, "deliveries": 1, "flags": [], "id": "d", "last_delivered": "2026-10-08T09:00:00+00:00", "notes": ["too few deliveries to judge (2 of 60 needed)"], "opportunity": 2, "status": "stable"}, {"approval": {"date": "", "pr": "", "sha": "", "state": "none", "subject": "", "verified": "ken"}, "citations": 0, "deliveries": 1, "flags": [], "id": "e", "last_delivered": "2026-10-07T09:00:00+00:00", "notes": ["too few deliveries to judge (1 of 60 needed)"], "opportunity": 4, "status": "stable"}], "notes": [], "overflows": [], "window": {"since": "2026-10-01"}, "work": {"projects": [{"facets": ["kotlin"], "project": "x/y", "registered": true, "spawns": 2, "steps": [{"count": 1, "origin": "lightcycle", "stage": "review-code"}, {"count": 1, "origin": "lightcycle", "stage": "write-code"}]}, {"facets": [], "project": null, "registered": false, "spawns": 1, "steps": [{"count": 1, "origin": null, "stage": "write-code"}]}, {"facets": [], "project": "other/repo", "registered": false, "spawns": 1, "steps": [{"count": 1, "origin": null, "stage": "review-code"}]}], "spawns": 4}}'

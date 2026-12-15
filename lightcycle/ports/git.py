@@ -140,11 +140,7 @@ class GitPort(ABC):
         pass
 
     @abstractmethod
-    def added_at(self, root, ref, path):
-        pass
-
-    @abstractmethod
-    def last_change_at(self, root, ref, path):
+    def path_dates(self, root, ref, paths):
         pass
 
     @abstractmethod
