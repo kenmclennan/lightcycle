@@ -460,3 +460,43 @@ class TestReportRange(unittest.TestCase):
         resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(day)))
 
         self.assertEqual(resp.summary, "## Delivered\n- shipped a thing")
+
+
+class TestReportDayCounts(unittest.TestCase):
+    DAY = datetime.date(2026, 1, 1)
+
+    def _store(self):
+        s = FakeStore()
+        item = s.create_item("closed", "d")
+        s.complete_node(item, "merged", disposition="completed")
+        s._records[item]["closed_at"] = "2026-01-01T10:00:00+00:00"
+        return s
+
+    def test_report_returns_no_day_counts_unless_asked(self):
+        resp = ReportUseCase(self._store()).execute(ReportInput(day_filter=DayFilter.day(self.DAY)))
+
+        self.assertIsNone(resp.signature)
+        self.assertIsNone(resp.day_counts)
+
+    def test_report_returns_day_counts_and_the_signature_when_asked(self):
+        from lightcycle.application.work.done import DoneUseCase
+
+        s = self._store()
+
+        resp = ReportUseCase(s).execute(ReportInput(day_filter=DayFilter.day(self.DAY), want_day_counts=True))
+
+        self.assertEqual(resp.day_counts, tuple(DoneUseCase(s).day_counts()))
+        self.assertEqual(resp.signature, s.closed_items_signature())
+
+    def test_report_skips_day_counts_when_the_held_signature_matches(self):
+        s = self._store()
+        held = s.closed_items_signature()
+
+        same = ReportUseCase(s).execute(
+            ReportInput(day_filter=DayFilter.day(self.DAY), want_day_counts=True, held_signature=held))
+        other = ReportUseCase(s).execute(
+            ReportInput(day_filter=DayFilter.day(self.DAY), want_day_counts=True, held_signature=("x",)))
+
+        self.assertIsNone(same.day_counts)
+        self.assertEqual(same.signature, held)
+        self.assertIsNotNone(other.day_counts)

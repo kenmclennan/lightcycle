@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
 
 from lightcycle.application.work.automation import automation_item_ids
+from lightcycle.application.work.done import DayCount, DoneUseCase
 from lightcycle.application.work.item_partition import is_backlogged_item, is_closed_item
 from lightcycle.application.work.project_of import project_of
 from lightcycle.domain.work import DayFilter, ItemCost, ProjectIdentity, item_cost, parse_timestamp
@@ -12,6 +13,8 @@ from lightcycle.domain.work.summary_split import split_summary
 @dataclass(frozen=True)
 class ReportInput:
     day_filter: DayFilter
+    want_day_counts: bool = False
+    held_signature: Optional[tuple] = None
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,8 @@ class ReportResponse:
     summary: Optional[str]
     projects: Tuple[ProjectReport, ...]
     summary_unmatched: Optional[str]
+    signature: Optional[tuple] = None
+    day_counts: Optional[Tuple[DayCount, ...]] = None
 
 
 def _earliest_step_created_by_item(steps):
@@ -130,6 +135,9 @@ class ReportUseCase:
         self._store = store
 
     def execute(self, input: ReportInput) -> ReportResponse:
+        signature = None
+        if input.want_day_counts:
+            signature = self._store.closed_items_signature()
         all_items = self._store.all_items_including_done()
         closed_in_range = [i for i in all_items if is_closed_item(i) and _closed_on(i, input.day_filter)]
         automation_ids = automation_item_ids(self._store, closed_in_range)
@@ -157,6 +165,9 @@ class ReportUseCase:
         else:
             sections, unmatched = {}, None
         projects = _project_reports(self._store, items, sections, steps_by_item)
+        day_counts = None
+        if input.want_day_counts and signature != input.held_signature:
+            day_counts = tuple(DoneUseCase(self._store).day_counts())
         return ReportResponse(
             day_filter=input.day_filter, completed=completed, abandoned=abandoned, spend=spend,
             automation_count=len(automation_items), automation_spend=automation_spend,
@@ -164,4 +175,5 @@ class ReportUseCase:
             backlog_start=backlog_start, backlog_close=backlog_close,
             backlog_delta=backlog_close - backlog_start,
             summary=summary, projects=projects, summary_unmatched=unmatched,
+            signature=signature, day_counts=day_counts,
         )
