@@ -11,6 +11,7 @@ from lightcycle.adapters.tui.design_system import (
     CURSOR_GLYPH,
 )
 from lightcycle.adapters.tui.filter_row import FILTER_ROW_GAP, flow_filter_row, segment_width
+from lightcycle.adapters.tui.rewrap_table import RewrapAwareTable
 
 STACKED_COLUMN_KEY = "row"
 
@@ -79,7 +80,7 @@ def _update_cell_if_changed(table, row_key, column_key, value) -> None:
     table.update_cell(row_key, column_key, value)
 
 
-class PagingTable(DataTable):
+class PagingTable(RewrapAwareTable):
     _BASE_BINDINGS = [b for b in DataTable.BINDINGS if b.key != "right"]
 
     BINDINGS = _BASE_BINDINGS + [
