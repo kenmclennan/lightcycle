@@ -49,7 +49,6 @@ from lightcycle.adapters.spawner import SpawnerAdapter
 from lightcycle.adapters.spin import SpinAdapter
 from lightcycle.adapters.simulate import ScriptedGitHub
 from lightcycle.adapters.report_runner import ReportRunner
-from lightcycle.adapters.tui.done_list import DoneLoad
 from lightcycle.adapters.sqlite_store import SqliteStore
 from lightcycle.adapters.upgrade import UpgradeAdapter
 from lightcycle.adapters.worker_log import WorkerLogAdapter
@@ -239,6 +238,8 @@ class Container:
 
     def done_for_current_thread(self):
         if self._done_runner is None:
+            from lightcycle.adapters.tui.done_list import DoneLoad
+
             self._done_runner = ReportRunner(lambda: SqliteStore(self.config), DoneLoad)
         return self._done_runner
 
