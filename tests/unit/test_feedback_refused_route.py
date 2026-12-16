@@ -14,7 +14,6 @@ from tests.unit.test_feedback_routed_close import (
     GRAPH, flow_service, outcome_notes, steps_at, world,
 )
 
-OVER_CAP = " ".join(["word"] * 60)
 OK_NOTE = "fix the thing"
 
 
@@ -67,15 +66,16 @@ class _Base(unittest.TestCase):
 
 
 class TestRefusedRouteLatch(_Base):
-    def _refuse_over_cap(self):
-        rc, _out, _err = _call(cli.cmd_done, self.fb, "rework", "--note", OVER_CAP)
+    def _refuse_field(self):
+        rc, _out, _err = _call(
+            cli.cmd_done, self.fb, "rework", "--disposition", "completed", "--note", OK_NOTE)
         self.assertEqual(rc, 2)
 
-    def test_refused_over_cap_rework_then_done_is_refused(self):
+    def test_refused_field_rework_then_done_is_refused(self):
         self.assert_both_unchanged()
         self.assertIsNone(self.latch.outcome_of(self.fb))
 
-        self._refuse_over_cap()
+        self._refuse_field()
 
         self.assertEqual(self.latch.outcome_of(self.fb), "rework")
         rc, _out, err = _call(cli.cmd_done, self.fb, "done", "--note", OK_NOTE)
@@ -85,7 +85,7 @@ class TestRefusedRouteLatch(_Base):
         self.assert_both_unchanged()
 
     def test_valid_rework_after_a_refusal_succeeds_and_clears_the_record(self):
-        self._refuse_over_cap()
+        self._refuse_field()
         self.assertEqual(self.latch.outcome_of(self.fb), "rework")
 
         rc, _out, err = _call(cli.cmd_done, self.fb, "rework", "--note", OK_NOTE)
@@ -98,7 +98,7 @@ class TestRefusedRouteLatch(_Base):
         self.assertIsNone(self.latch.outcome_of(self.fb))
 
     def test_park_is_allowed_after_a_refusal(self):
-        self._refuse_over_cap()
+        self._refuse_field()
 
         ParkStepUseCase(self.store).execute(
             ParkInput(step=self.fb, observation="note too long", decision="human decides"))
@@ -117,7 +117,7 @@ class TestRefusedRouteLatch(_Base):
         self.assert_both_unchanged()
 
     def test_a_standing_record_still_refuses_done_once_the_gate_is_done(self):
-        self._refuse_over_cap()
+        self._refuse_field()
         self.store.complete_step_atomic(self.gate, "merged", None, None)
 
         rc, _out, err = _call(cli.cmd_done, self.fb, "done", "--note", OK_NOTE)
@@ -185,7 +185,8 @@ class TestUndeclaredStageRecordsNothing(_Base):
     graph = GRAPH.replace("  pr_feedback_route  fb  rework  changes\n", "")
 
     def test_stage_without_a_declaration_records_nothing(self):
-        rc, _out, _err = _call(cli.cmd_done, self.fb, "rework", "--note", OVER_CAP)
+        rc, _out, _err = _call(
+            cli.cmd_done, self.fb, "rework", "--disposition", "completed", "--note", OK_NOTE)
 
         self.assertEqual(rc, 2)
         self.assertIsNone(self.latch.outcome_of(self.fb))

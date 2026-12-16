@@ -1,5 +1,6 @@
 import unittest
 
+from lightcycle.cli_commands import COMMANDS, build_parser
 from tests.support.harness import DEFAULT_WORKFLOW, Harness
 from tests.support.step_factory import create_owned_step
 
@@ -21,15 +22,11 @@ class TestDoneOnAStep(unittest.TestCase):
         self.h = Harness(["coder", "reviewer"])
         self.item, self.step = _activated(self.h)
 
-    def test_over_long_note_is_refused_and_the_step_is_left_open(self):
+    def test_a_long_note_closes_the_step_and_is_stored(self):
         rc, out, err = self.h.run("done", self.step, "done", "--note", LONG)
-        self.assertEqual(rc, 2)
-        self.assertTrue(err.startswith("refused:"))
-        self.assertIn("--note, rule 3", err)
-        self.assertEqual(out, "")
-        step = self.h.store.get_step(self.step)
-        self.assertNotEqual(step.state, "done")
-        self.assertNotIn("word0", step.notes or "")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.h.store.get_step(self.step).state, "done")
+        self.assertEqual(self.h.store.get_step(self.step).report, LONG)
 
     def test_the_same_command_with_a_short_note_succeeds_and_stores_it(self):
         rc, out, err = self.h.run("done", self.step, "done", "--note", SHORT)
@@ -43,11 +40,10 @@ class TestDoneOnAStep(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertTrue(out.strip())
 
-    def test_multiple_note_words_are_counted_as_one_joined_text(self):
-        words = LONG.split()
-        rc, out, err = self.h.run("done", self.step, "done", "--note", *words)
-        self.assertEqual(rc, 2)
-        self.assertIn("rule 3", err)
+    def test_multiple_note_words_are_stored_as_one_joined_text(self):
+        rc, out, err = self.h.run("done", self.step, "done", "--note", *LONG.split())
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.h.store.get_step(self.step).report, LONG)
 
 
 class TestDoneOnAnItem(unittest.TestCase):
@@ -55,14 +51,13 @@ class TestDoneOnAnItem(unittest.TestCase):
         self.h = Harness(["coder", "reviewer"])
         self.item = self.h.store.create_item("an item", "a description")
 
-    def test_over_long_note_leaves_the_item_open(self):
+    def test_a_long_note_closes_the_item_and_is_stored(self):
         rc, out, err = self.h.run(
             "done", self.item, "done", "--note", LONG, "--disposition", "completed"
         )
-        self.assertEqual(rc, 2)
-        self.assertIn("--note, rule 3", err)
-        self.assertEqual(out, "")
-        self.assertNotEqual(self.h.store.get_node(self.item).state, "done")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.h.store.get_node(self.item).state, "done")
+        self.assertEqual(self.h.store.get_node(self.item).note, LONG)
 
     def test_short_note_closes_the_item_and_is_stored(self):
         rc, out, err = self.h.run(
@@ -71,39 +66,37 @@ class TestDoneOnAnItem(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertEqual(self.h.store.get_node(self.item).note, SHORT)
 
-    def test_cap_refusal_comes_before_the_undeclared_outcome_refusal(self):
+    def test_a_long_note_with_an_undeclared_outcome_reports_the_outcome_refusal(self):
         rc, out, err = self.h.run("done", self.item, "no-such-outcome", "--note", LONG)
-        self.assertEqual(rc, 2)
-        self.assertTrue(err.startswith("refused:"))
-        self.assertNotIn("not bundle-declared", err)
+        self.assertNotEqual(rc, 0)
+        self.assertIn("not bundle-declared", err)
+        self.assertNotEqual(self.h.store.get_node(self.item).state, "done")
 
 
-class TestCloseRefusesAnOverLongNote(unittest.TestCase):
+class TestCloseStoresItsNote(unittest.TestCase):
     def setUp(self):
         self.h = Harness(["coder", "reviewer"])
         self.item = self.h.store.create_item("an item", "a description")
 
-    def test_item_stays_open(self):
+    def test_a_long_note_closes_the_item_and_is_stored(self):
         rc, out, err = self.h.run("close", self.item, "--note", LONG)
-        self.assertEqual(rc, 2)
-        self.assertIn("--note, rule 3", err)
-        self.assertEqual(out, "")
-        self.assertNotEqual(self.h.store.get_node(self.item).state, "done")
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self.h.store.get_node(self.item).state, "done")
+        self.assertEqual(self.h.store.get_node(self.item).note, LONG)
 
     def test_short_note_closes_and_is_stored(self):
         rc, out, err = self.h.run("close", self.item, "--note", SHORT)
         self.assertEqual(rc, 0, err)
         self.assertEqual(self.h.store.get_node(self.item).note, SHORT)
 
-    def test_a_step_given_to_close_reports_that_refusal_not_a_cap(self):
+    def test_a_step_given_to_close_is_refused(self):
         step = create_owned_step(self.h.store, "build: x", stage="build", role="agent")
         rc, out, err = self.h.run("close", step, "--note", LONG)
         self.assertEqual(rc, 2)
         self.assertIn("lc done", err)
-        self.assertNotIn("refused:", err)
 
 
-class TestNewStepRefusesAnOverLongNote(unittest.TestCase):
+class TestNewStepStoresItsNote(unittest.TestCase):
     def setUp(self):
         self.h = Harness(["coder", "reviewer"])
         self.item, self.entry_step = _activated(self.h)
@@ -111,15 +104,15 @@ class TestNewStepRefusesAnOverLongNote(unittest.TestCase):
     def _step_count(self):
         return len(self.h.store.all_nodes())
 
-    def test_no_step_is_created(self):
+    def test_a_long_note_creates_the_step_carrying_it(self):
+        self.h.store.complete_node(self.entry_step, "done")
         before = self._step_count()
         rc, out, err = self.h.run(
             "new", "step", "", "--step", "build", "--parent", self.item, "--note", LONG
         )
-        self.assertEqual(rc, 2)
-        self.assertIn("--note, rule 3", err)
-        self.assertEqual(out, "")
-        self.assertEqual(self._step_count(), before)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self._step_count(), before + 1)
+        self.assertIn(LONG, self.h.store.get_step(out.strip()).notes)
 
     def test_short_note_creates_the_step(self):
         self.h.store.complete_node(self.entry_step, "done")
@@ -130,16 +123,15 @@ class TestNewStepRefusesAnOverLongNote(unittest.TestCase):
         self.assertEqual(rc, 0, err)
         self.assertEqual(self._step_count(), before + 1)
 
-    def test_missing_parent_reports_that_refusal_not_a_cap(self):
+    def test_missing_parent_is_refused(self):
         rc, out, err = self.h.run(
             "new", "step", "", "--step", "build", "--note", LONG
         )
         self.assertEqual(rc, 2)
         self.assertIn("--parent", err)
-        self.assertNotIn("refused:", err)
 
 
-class TestSetWaitingRefusesOverLongParkFields(unittest.TestCase):
+class TestSetWaitingStoresParkFields(unittest.TestCase):
     def setUp(self):
         self.h = Harness(["coder", "reviewer"])
         _, self.step = _activated(self.h)
@@ -147,36 +139,29 @@ class TestSetWaitingRefusesOverLongParkFields(unittest.TestCase):
     def _park(self):
         return self.h.store.get_step(self.step).park
 
-    def test_one_long_field_is_refused_naming_only_that_field(self):
+    def test_one_long_field_is_stored(self):
         rc, out, err = self.h.run(
             "set", self.step, "--state", "waiting", "--needs", LONG, "--reason", "short one"
         )
-        self.assertEqual(rc, 2)
-        self.assertIn("--needs, rule 3", err)
-        self.assertNotIn("--reason", err)
-        self.assertNotIn("--tried", err)
-        self.assertEqual(out, "")
-        self.assertFalse(self._park())
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self._park().needs, LONG)
 
-    def test_two_long_fields_are_refused_in_one_message_naming_both(self):
+    def test_two_long_fields_are_stored(self):
         rc, out, err = self.h.run(
             "set", self.step, "--state", "waiting", "--needs", LONG, "--reason", LONG,
             "--tried", "short one",
         )
-        self.assertEqual(rc, 2)
-        self.assertEqual(err.count("refused:"), 1)
-        self.assertIn("--needs, rule 3", err)
-        self.assertIn("--reason, rule 3", err)
-        self.assertNotIn("--tried, rule", err)
-        self.assertFalse(self._park())
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self._park().needs, LONG)
+        self.assertEqual(self._park().reason, LONG)
 
-    def test_a_long_tried_is_refused(self):
+    def test_a_long_tried_is_stored(self):
         rc, out, err = self.h.run(
             "set", self.step, "--state", "waiting", "--needs", "decide X",
             "--reason", "needed a decision", "--tried", LONG,
         )
-        self.assertEqual(rc, 2)
-        self.assertIn("--tried, rule 3", err)
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(self._park().tried, LONG)
 
     def test_three_clean_fields_are_written(self):
         rc, out, err = self.h.run(
@@ -187,21 +172,22 @@ class TestSetWaitingRefusesOverLongParkFields(unittest.TestCase):
         self.assertEqual(self._park().needs, "decide X")
         self.assertEqual(self._park().tried, "two options")
 
-    def test_missing_reason_reports_that_refusal_not_a_cap(self):
+    def test_missing_reason_is_refused(self):
         rc, out, err = self.h.run(
             "set", self.step, "--state", "waiting", "--needs", LONG
         )
-        self.assertEqual(rc, 2)
+        self.assertNotEqual(rc, 0)
         self.assertIn("--reason", err)
-        self.assertNotIn("refused:", err)
+        self.assertFalse(self._park())
 
-    def test_free_form_notes_are_never_refused(self):
+    def test_free_form_notes_are_stored(self):
         rc, out, err = self.h.run("set", self.step, "--notes", LONG)
         self.assertEqual(rc, 0, err)
+        self.assertIn(LONG, self.h.store.get_step(self.step).notes)
 
 
 class TestUnknownIdReportsThatRefusal(unittest.TestCase):
-    def test_every_verb_reports_unknown_id_and_no_cap(self):
+    def test_every_verb_reports_unknown_id(self):
         h = Harness(["coder", "reviewer"])
         for verb, args in (
             ("done", ("done", "--note", LONG)),
@@ -211,7 +197,14 @@ class TestUnknownIdReportsThatRefusal(unittest.TestCase):
             rc, out, err = h.run(verb, "NOPE-1", *args)
             self.assertNotEqual(rc, 0, verb)
             self.assertIn("unknown node", err, verb)
-            self.assertNotIn("refused:", err, verb)
+
+
+class TestHelp(unittest.TestCase):
+    def test_done_and_set_help_state_no_limits(self):
+        for verb, option in (("done", "--note"), ("set", "--needs")):
+            text = "".join(build_parser(COMMANDS[verb]).format_help().split())
+            self.assertIn(option, text)
+            self.assertNotIn("plain-language", text)
 
 
 if __name__ == "__main__":
