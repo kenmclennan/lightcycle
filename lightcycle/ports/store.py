@@ -561,6 +561,10 @@ class StorePort(ABC):
         pass
 
     @abstractmethod
+    def discard_attempt(self, item):
+        pass
+
+    @abstractmethod
     def add_project(self, identity, *, shortcode=None, local_path=None, remote=None, facets=None):
         pass
 

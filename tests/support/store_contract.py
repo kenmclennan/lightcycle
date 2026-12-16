@@ -806,6 +806,48 @@ class StoreContractBase:
         s.delete(gone)
         self.assertIsNone(held_comment(s, run, "k1"))
 
+    def test_delete_removes_the_steps_frozen_inputs(self):
+        s = self.make_store()
+        item = s.create_item("owner", "d", shortcode="GRID")
+        step = s.create_step(stage="build", role="agent", item=item)
+        s.save_step_inputs(step, "now", "{}")
+        s.delete(step)
+        self.assertIsNone(s.step_inputs(step))
+
+    def test_discard_attempt_removes_one_items_records_and_leaves_anothers(self):
+        from lightcycle.domain.feedback import ReviewEscape
+
+        s = self.make_store()
+        items = [s.create_item(name, "d", shortcode="GRID") for name in ("gone", "kept")]
+        seeded = {}
+        for item in items:
+            pid = s.open_pass(item)
+            run = s.open_run(item, pid, "code")
+            s.label_add(pid, "retroed")
+            s.file_hold(run, "k1", "a", "body", None, None, 1.0)
+            s.update_state(item, "queued")
+            s.record_escape(ReviewEscape(
+                "%s-trigger" % item, item, run, "%s-verdict" % item, "ci", "2026-01-01T00:00:00",
+                None, "ci", "", ""))
+            seeded[item] = (pid, run)
+        gone, kept = items
+
+        s.discard_attempt(gone)
+
+        pid, run = seeded[gone]
+        self.assertEqual(s.passes_of(gone), [])
+        self.assertEqual(s.runs_of(gone), [])
+        self.assertEqual(s.history(gone), [])
+        self.assertEqual(s.labels_of(pid), [])
+        self.assertIsNone(held_comment(s, run, "k1"))
+        pid, run = seeded[kept]
+        self.assertEqual([p.id for p in s.passes_of(kept)], [pid])
+        self.assertEqual([r.id for r in s.runs_of(kept)], [run])
+        self.assertTrue(s.history(kept))
+        self.assertEqual(s.labels_of(pid), ["retroed"])
+        self.assertIsNotNone(held_comment(s, run, "k1"))
+        self.assertEqual([e.item for e in s.escapes_since("2025-01-01")], [kept])
+
     def test_delete_removes_resolves_resolved_by_and_filed_from_artifacts_naming_the_node_and_no_other(self):
         s = self.make_store()
         gone = s.create_item("gone", "d", shortcode="GRID")

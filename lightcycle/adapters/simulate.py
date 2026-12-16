@@ -294,6 +294,9 @@ class ScriptedGitHub(GitHubEventsPort):
     def update_branch(self, pr, expected_head_sha):
         return ReadFailure(-1, "branch updates are not simulated")
 
+    def close_pr(self, pr, comment):
+        return ReadFailure(-1, "closing a pr is not simulated")
+
 
 class NullWorkers(WorkersPort):
     def _refuse(self, name):

@@ -427,10 +427,12 @@ def cmd_attach(argv):
             return 1
         return 0
     try:
+        acting = _acting_step_id()
         LinkArtifactUseCase(container().store, _flow()).execute(
             LinkArtifactInput(
                 item=a.id, atype=a.type, value=value or "", label=a.label, replace=a.replace,
-                internal=a.internal, kind=a.kind, step=_acting_step_id(),
+                internal=a.internal, kind=a.kind, step=acting,
+                producer=acting or container().config.script_step(),
             )
         )
     except UseCaseError as e:

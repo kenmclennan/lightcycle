@@ -74,6 +74,7 @@ from lightcycle.commands.flow import cmd_reopen as cmd_reopen
 from lightcycle.commands.flow import cmd_halt as cmd_halt
 from lightcycle.commands.flow import cmd_hold as cmd_hold
 from lightcycle.commands.flow import cmd_release as cmd_release
+from lightcycle.commands.reset import cmd_reset as cmd_reset
 from lightcycle.commands.pool import cmd_ps as cmd_ps
 from lightcycle.commands.pool import cmd_sweep as cmd_sweep
 from lightcycle.commands.pool import cmd_schedule as cmd_schedule
@@ -185,6 +186,9 @@ COMMAND_GROUPS = [
          "rolls up fresh from its children again - filing a step (or `lc set <item> --state "
          "active`) is a separate, second action to actually resume it; refuses a step "
          "(`--state ready` instead), a non-item node, or an item that isn't closed"),
+        ("reset", "<item>", "discard an activated item's work and return it to the backlog: stops its "
+         "workers, closes its open PRs, deletes its branches, worktrees, steps and runs; keeps its "
+         "description and hand-attached artifacts; refuses a step, a closed or a never-activated item"),
     ]),
     ("Agent verbs (workers call these)", [
         ("claim", "<role>", "atomically claim the next ready step for a role"),

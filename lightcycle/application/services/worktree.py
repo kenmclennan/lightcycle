@@ -1,4 +1,6 @@
 import sys
+from dataclasses import dataclass
+from typing import Optional, Tuple
 
 from lightcycle.application.errors import UseCaseError
 from lightcycle.application.setup.project_registry import ProjectRegistry
@@ -7,6 +9,22 @@ from lightcycle.domain.runs import RunState, pass_number
 from lightcycle.domain.workspace import Branch, Worktree
 from lightcycle.ports.git import GitReadError
 from lightcycle.ports.store import ProjectResolutionError
+
+
+@dataclass(frozen=True)
+class DiscardPlan:
+    run_id: str
+    target: str
+    path: str
+    branch: str
+
+
+@dataclass(frozen=True)
+class DiscardResult:
+    worktree: Optional[str] = None
+    branch: Optional[str] = None
+    remote_branch: Optional[str] = None
+    failures: Tuple[Tuple[str, str, str], ...] = ()
 
 
 class WorktreeService:
@@ -126,6 +144,52 @@ class WorktreeService:
                     % (run.branch, outcome.detail),
                     file=sys.stderr,
                 )
+
+    def discard_plan(self, run):
+        self._flow.require_graph(self._store.get_node(run.item))
+        return DiscardPlan(
+            run.id,
+            self._target_for_phase(run.item, run.phase),
+            self.path_for_run(run),
+            run.branch,
+        )
+
+    def discard(self, plan):
+        target, path, branch = plan.target, plan.path, plan.branch
+        if not self._git.is_git_repo(target):
+            detail = "branch %s: '%s' is not a git repo" % (branch, target)
+            return DiscardResult(failures=(("discard-run", plan.run_id, detail),))
+        failures = []
+
+        def attempt(action, subject, operation):
+            try:
+                return operation()
+            except GitReadError as e:
+                failures.append((action, subject, str(e)))
+                return None
+
+        had_worktree = attempt(
+            "read-worktree", path, lambda: self._git.worktree_registered(target, path))
+        had_branch = attempt(
+            "read-branch", branch, lambda: self._git.branch_exists(target, branch))
+        before = len(failures)
+        attempt("remove-worktree", path, lambda: self._git.remove_worktree(target, path))
+        removed = had_worktree and len(failures) == before
+        before = len(failures)
+        attempt("delete-branch", branch, lambda: self._git.delete_branch(target, branch))
+        deleted = had_branch and len(failures) == before
+        before = len(failures)
+        outcome = attempt(
+            "delete-remote-branch", branch,
+            lambda: self._git.delete_remote_branch(target, branch))
+        if outcome is not None and not outcome.ok:
+            failures.append(("delete-remote-branch", branch, outcome.detail))
+        return DiscardResult(
+            worktree=path if removed else None,
+            branch=branch if deleted else None,
+            remote_branch=branch if len(failures) == before else None,
+            failures=tuple(failures),
+        )
 
     def release_interrupted(self, run):
         if run is None or run.state == RunState.OPEN or run.branch is None:

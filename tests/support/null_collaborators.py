@@ -20,6 +20,9 @@ class NoopWorktrees:
 
 
 class NoFlow:
+    def require_graph(self, node):
+        return None
+
     def workspace_for_node(self, node):
         return None
 

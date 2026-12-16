@@ -257,6 +257,17 @@ class FakeGitHub(GitHubEventsPort):
             return frozenset(self._required_by_base[base_key]) or None
         return None
 
+    def close_pr(self, pr, comment):
+        self._record("close_pr", pr, comment)
+        if "close_pr" in self._failing_calls or pr in self._failing_prs:
+            return ReadFailure(1, "boom")
+        if pr in self._merged:
+            return "MERGED"
+        if pr in self._closed:
+            return "CLOSED"
+        self._closed.add(pr)
+        return "OPEN"
+
     def update_branch(self, pr, expected_head_sha):
         self.update_calls.append((pr, expected_head_sha))
         if "update_branch" in self._failing_calls:

@@ -15,6 +15,7 @@ from lightcycle.domain.feedback.review_yield import (
 from lightcycle.domain.guidance.guidance import parse_citation
 from lightcycle.domain.runs import RUN_FIELDS
 from lightcycle.domain.work import State
+from lightcycle.domain.work.item_attach import ITEM_ATTACH, ItemAttach
 from lightcycle.domain.work.review_verdict import REVIEW_VERDICT
 from lightcycle.domain.workspace.isolation import has_worktrees_component
 from lightcycle.ports.store import NodeNotFoundError, ProjectResolutionError
@@ -33,6 +34,7 @@ class LinkArtifactInput:
     kind: Optional[str] = None
     internal: bool = False
     step: Optional[str] = None
+    producer: Optional[str] = None
 
 
 class LinkArtifactUseCase:
@@ -81,6 +83,14 @@ class LinkArtifactUseCase:
                 "'%s' is a step - repo belongs to its item '%s'"
                 % (input.item, self._store.get_node(input.item).item)
             )
+        with self._store.transaction():
+            self._write(input)
+            if node_type == "item" and input.atype != "repo":
+                self._record_producer(input)
+        if input.atype == "repo":
+            self._derive_project_if_unset(input.item, input.value)
+
+    def _write(self, input):
         if input.replace:
             self._store.replace_artifact(
                 input.item, input.atype, input.value, input.label,
@@ -92,8 +102,13 @@ class LinkArtifactUseCase:
                 input.item, input.atype, input.value, input.label,
                 internal=input.internal, kind=input.kind,
             )
-        if input.atype == "repo":
-            self._derive_project_if_unset(input.item, input.value)
+
+    def _record_producer(self, input):
+        producer = self._step_of_item(input.producer, input.item)
+        if producer is None:
+            return
+        attached = ItemAttach.of(input.atype, input.label, input.value)
+        self._store.add_artifact(producer.id, ITEM_ATTACH, attached.record(), internal=True)
 
     def _record_citation(self, input):
         step_id = input.item
@@ -274,13 +289,16 @@ class LinkArtifactUseCase:
             self._store.set_pr(run.id, value)
 
     def _acting_step(self, input):
-        if not input.step:
+        return self._step_of_item(input.step, input.item)
+
+    def _step_of_item(self, step_id, item):
+        if not step_id:
             return None
         try:
-            step = self._store.get_node(input.step)
+            step = self._store.get_node(step_id)
         except KeyError:
             return None
-        if step.type != "step" or step.item != input.item:
+        if step.type != "step" or step.item != item:
             return None
         return step
 

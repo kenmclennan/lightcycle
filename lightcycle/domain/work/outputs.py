@@ -6,6 +6,7 @@ from lightcycle.domain.work.artifact import Artifact
 from lightcycle.domain.work.callout_runs import CALLOUT_RUNS
 from lightcycle.domain.work.behind_marker import BEHIND_NOT_UPDATED
 from lightcycle.domain.work.gate_hold import GATE_HOLD
+from lightcycle.domain.work.item_attach import ITEM_ATTACH
 from lightcycle.domain.work.refused_route import REFUSED_ROUTE
 from lightcycle.domain.work.review_verdict import REVIEW_VERDICT
 
@@ -13,7 +14,7 @@ BOOKKEEPING_TYPES = frozenset({
     "session-id", "trusted-authors", "pr-head-sha", "ci-judged-sha", "admitted-comments",
     "feedback-pr", "waiting-comments",
     BEHIND_NOT_UPDATED, GATE_HOLD, REFUSED_ROUTE, CALLOUT_RUNS, "schedule-state", "resolves", "resolved-by", "log",
-    REVIEW_VERDICT,
+    REVIEW_VERDICT, ITEM_ATTACH,
 })
 
 
