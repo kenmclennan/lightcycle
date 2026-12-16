@@ -1,7 +1,7 @@
 import sys
 
 from lightcycle.cli_commands import COMMANDS, build_parser
-from lightcycle.commands.shared import named, refuse_over_cap, render_field_refusal
+from lightcycle.commands.shared import named, render_field_refusal
 
 from lightcycle.application.feedback import (
     ReflectInput,
@@ -111,9 +111,6 @@ def cmd_new(argv):
                 "--parent <item> is required for 'lc new step'; it names the owning item\n"
             )
             return 2
-        rc = refuse_over_cap([("--note", " ".join(a.note) if a.note else None)])
-        if rc is not None:
-            return rc
         try:
             resp = CreateStepUseCase(
                 container().store, _flow(), container().config, container().workers
@@ -297,11 +294,6 @@ def cmd_set(argv):
                     % (field, _WAITING_FIELD_HINTS[field])
                 )
                 return 2
-            rc = refuse_over_cap(
-                [("--needs", a.needs), ("--reason", a.reason), ("--tried", a.tried)]
-            )
-            if rc is not None:
-                return rc
             BlockStepUseCase(container().store).execute(
                 BlockInput(step=a.id, needs=a.needs, reason=a.reason, tried=a.tried)
             )

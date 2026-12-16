@@ -1,16 +1,5 @@
-import sys
-
 from lightcycle.application.pool import PoolDrainStatusUseCase
 from lightcycle.commands.context import container
-from lightcycle.domain.work import render_cap_refusal
-
-
-def refuse_over_cap(fields):
-    refusal = render_cap_refusal(fields)
-    if not refusal:
-        return None
-    sys.stderr.write("%s\n" % refusal)
-    return 2
 
 
 def named(node_type):

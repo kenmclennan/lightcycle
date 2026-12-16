@@ -298,6 +298,13 @@ class TestCmdHalt(unittest.TestCase):
         self.assertEqual(self.workers.killed, [])
         self.assertEqual(self.store.get_node(step).state, "running")
 
+    def test_a_long_note_is_stored_on_the_halted_step(self):
+        item, step = _held_item(self.store, "sp1", 101, self.workers, with_run=False)
+        note = " ".join(["word"] * 200)
+        rc, out, err = call(cli.cmd_halt, step, "--note", note)
+        self.assertEqual(rc, 0, err)
+        self.assertIn(note, self.store.get_node(step).park.reason)
+
     def test_halts_and_prints_the_resume_command(self):
         item, step = _held_item(self.store, "sp1", 101, self.workers, with_run=False)
         rc, out, err = call(cli.cmd_halt, item, "--note", "stop", "now")

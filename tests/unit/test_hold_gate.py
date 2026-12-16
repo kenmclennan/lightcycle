@@ -46,6 +46,14 @@ class TestHoldAndRelease(unittest.TestCase):
         self.assertEqual((after.state, after.outcome, after.park), (before.state, before.outcome, before.park))
         self.assertNotEqual(self.store.get_node(self.item).state, "done")
 
+    def test_a_long_note_is_stored_on_the_held_gate(self):
+        note = " ".join(["word"] * 200)
+
+        rc, _, err = self._hold(self.gate, "--note", note)
+
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(GateHold(self.store).note_of(self.gate), note)
+
     def test_holds_by_item_id(self):
         rc, _, _ = self._hold(self.item, "--note", "why")
 

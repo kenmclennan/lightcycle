@@ -122,13 +122,16 @@ class TestCmdDoneRoutedFeedbackClose(unittest.TestCase):
         self.assertEqual(outcome_notes(self.store, self.fb), [])
         self.assertEqual(outcome_notes(self.store, self.gate), [])
 
-    def test_a_routed_close_with_a_note_over_the_caps_leaves_both_steps_unchanged(self):
+    def test_a_routed_close_with_a_long_note_closes_both_steps(self):
         self._assert_both_unchanged()
 
         rc, out, err = _call(cli.cmd_done, self.fb, "rework", "--note", " ".join(["word"] * 60))
 
-        self.assertEqual(rc, 2)
-        self._assert_both_unchanged()
+        self.assertEqual(rc, 0, err)
+        own = self.store.get_node(self.fb)
+        self.assertEqual((own.state, own.outcome), (State.DONE, "rework"))
+        gate = self.store.get_node(self.gate)
+        self.assertEqual((gate.state, gate.outcome), (State.DONE, "changes"))
 
     def test_a_routed_close_on_a_held_gate_is_refused_and_leaves_both_steps_unchanged(self):
         GateHold(self.store).place(self.gate, "held for a decision")

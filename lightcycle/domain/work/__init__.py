@@ -35,10 +35,6 @@ from lightcycle.domain.work.node_queue import NodeQueue
 from lightcycle.domain.work.node_spec import NodeSpec
 from lightcycle.domain.work.node_view import NodeView
 from lightcycle.domain.work.note_condition import drop_condition_lines, merge_condition_note
-from lightcycle.domain.work.plain_language_caps import (
-    MAX_PARAGRAPHS, MAX_SENTENCES_PER_PARAGRAPH, MAX_SENTENCE_WORDS, MAX_WORDS, CapBreach,
-    cap_breaches, cap_rules_help, render_cap_refusal,
-)
 from lightcycle.domain.work.project_facets import format_facets, parse_facets, unformat_facets
 from lightcycle.domain.work.project_identity import ProjectIdentity
 from lightcycle.domain.work.projected_step import ProjectedStep
@@ -71,8 +67,6 @@ __all__ = [
     "Item", "LogKind", "LogLine", "NodeQueue", "NodeSpec", "NodeView", "Park",
     "SlowKind", "SlowStep", "StageBaseline", "slow_steps",
     "Step", "StepSession", "reason_text", "session_dicts", "session_separator", "compose_step_title", "format_step_id", "node_id_key",
-    "MAX_PARAGRAPHS", "MAX_SENTENCES_PER_PARAGRAPH", "MAX_SENTENCE_WORDS", "MAX_WORDS",
-    "CapBreach", "cap_breaches", "cap_rules_help", "render_cap_refusal",
     "merge_condition_note", "drop_condition_lines", "ProjectIdentity", "ProjectedStep",
     "format_facets", "parse_facets", "unformat_facets",
     "parse_timestamp",

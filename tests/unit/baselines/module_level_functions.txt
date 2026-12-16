@@ -129,7 +129,7 @@ lightcycle/commands/inspect.py: 10
 lightcycle/commands/intake.py: 14
 lightcycle/commands/pool.py: 4
 lightcycle/commands/setup.py: 11
-lightcycle/commands/shared.py: 4
+lightcycle/commands/shared.py: 3
 lightcycle/commands/workflow.py: 9
 lightcycle/config_callouts.py: 7
 lightcycle/config_edit.py: 12
@@ -201,7 +201,6 @@ lightcycle/domain/work/note_condition.py: 2
 lightcycle/domain/work/open_successors.py: 1
 lightcycle/domain/work/output_rows.py: 5
 lightcycle/domain/work/outputs.py: 3
-lightcycle/domain/work/plain_language_caps.py: 13
 lightcycle/domain/work/project_facets.py: 3
 lightcycle/domain/work/project_identity.py: 1
 lightcycle/domain/work/project_paths.py: 4

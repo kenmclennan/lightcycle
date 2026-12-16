@@ -44,7 +44,7 @@ from lightcycle.ports.workers import RegistryUnreadable
 
 
 from lightcycle.commands.context import container, flow as _flow, worktrees as _worktrees
-from lightcycle.commands.shared import refuse_over_cap, render_field_refusal
+from lightcycle.commands.shared import render_field_refusal
 
 
 def cmd_claim(argv):
@@ -134,10 +134,6 @@ def cmd_done(argv):
         _record_refused_route(a.id, a.outcome, route)
         sys.stderr.write("%s\n" % render_field_refusal(refusal))
         return 2
-    rc = refuse_over_cap([("--note", note)])
-    if rc is not None:
-        _record_refused_route(a.id, a.outcome, route)
-        return rc
     try:
         if node_type == "step":
             RefuseUnexplainedSendBackUseCase(container().store, _flow()).execute(
@@ -198,9 +194,6 @@ def cmd_close(argv):
         )
         return 2
     note = " ".join(a.note) if a.note else None
-    rc = refuse_over_cap([("--note", note)])
-    if rc is not None:
-        return rc
     try:
         RefuseHeldStepUseCase(container().store, container().workers).execute(a.id)
         CloseItemUseCase(container().store, _worktrees()).execute(
@@ -220,9 +213,6 @@ def cmd_halt(argv):
     if not note:
         sys.stderr.write("lc halt needs --note \"<reason>\"\n")
         return 2
-    rc = refuse_over_cap([("--note", note)])
-    if rc is not None:
-        return rc
     try:
         resp = HaltStepUseCase(
             container().store, container().workers, _worktrees()
@@ -243,9 +233,6 @@ def cmd_hold(argv):
     if not note:
         sys.stderr.write("lc hold needs --note \"<why>\"\n")
         return 2
-    rc = refuse_over_cap([("--note", note)])
-    if rc is not None:
-        return rc
     try:
         resp = HoldGateUseCase(container().store).execute(HoldGateInput(target=a.id, note=note))
     except UseCaseError as e:

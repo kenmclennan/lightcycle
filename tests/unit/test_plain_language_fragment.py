@@ -75,16 +75,39 @@ class TestPlainLanguageFragment(unittest.TestCase):
         numbers = re.findall(r"^\*\*(\d+)\. ", self.text, re.M)
         self.assertEqual(numbers, ["1", "2", "3", "4", "5", "6", "7"])
 
-    def test_ceilings_match_the_binding(self):
-        self.assertIn("3 paragraphs and 180 words", self.text)
-        self.assertIn("4 sentences per paragraph", self.text)
-        self.assertIn("30 words per sentence", self.text)
+    def test_rules_2_3_and_6_state_their_purpose(self):
+        lines = self.text.splitlines()
+        for rule in (
+            "**2. Length serves the reader.** Write what the reader needs to find, understand "
+            "and act on, and nothing more. Cut padding, repetition and restated input, but "
+            "never a fact the reader needs.",
+            "**3. Sentences.** One claim per sentence and familiar words. Split any sentence a "
+            "reader would have to read twice.",
+            "**6. Structure follows what the reader does with the text.** Prose for an argument; "
+            "a list when the reader scans parallel items, such as each sibling path with its "
+            "verdict. Never a structure that copies the data model instead of judging it: a "
+            "bare list of item ids, an ordered plan of items, a burndown, or counts standing "
+            "in for judgement.",
+        ):
+            self.assertIn(rule, lines)
 
     def test_item_reference_form_is_stated(self):
         self.assertIn("`Title (LC-123)`", self.text)
 
 
 class TestEnginePromptsResolve(unittest.TestCase):
+    def test_no_prompt_or_ontology_entry_mentions_a_cap(self):
+        paths = [os.path.join(ENGINE_PROMPTS, "..", "..", "docs", "ontology.md")]
+        for root, _dirs, files in os.walk(ENGINE_PROMPTS):
+            paths += [os.path.join(root, f) for f in files if f.endswith(".md")]
+        names = {os.path.basename(p) for p in paths}
+        self.assertTrue({"audit.md", "material-audit.md", "ontology.md"} <= names)
+        for path in paths:
+            with open(path) as f:
+                text = f.read()
+            self.assertNotIn("plain-language cap", text, path)
+            self.assertNotIn("after a refusal", text, path)
+
     def test_each_engine_prompt_has_one_include_line_and_resolves(self):
         adapter = WorkflowBundleAdapter()
         for role in ENGINE_STEPS:
