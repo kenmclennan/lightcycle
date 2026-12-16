@@ -632,7 +632,7 @@ class LightcycleApp(App):
         self._priority_empty = True
         self._priority_floor = False
         self._priority_stacked = False
-        self._priority_step_line_counts = {}
+        self._priority_line_counts = {}
         self._priority_needs_rebuild = False
         self._last_priority_rows = []
         self._active_row_ids = ()
@@ -853,7 +853,7 @@ class LightcycleApp(App):
             and not self._priority_needs_rebuild
             and layout.stacked == self._priority_stacked
             and {row.id for row in rows} == {key.value for key in table.rows}
-            and self._step_line_counts(rows, layout) == self._priority_step_line_counts
+            and self._row_line_counts(table, rows, layout) == self._priority_line_counts
         ):
             self._update_cells(table, rows)
         else:
@@ -1501,8 +1501,17 @@ class LightcycleApp(App):
         lines = wrap_continuation(row.step, layout.atomic_widths["step"])
         return lines + [row.run_line] if row.run_line else lines
 
-    def _step_line_counts(self, rows, layout):
-        return {row.id: len(self._step_lines(row, layout)) for row in rows}
+    def _row_line_counts(self, table, rows, layout):
+        row_budget = render_screen_row_budget(table, layout, len(DATA_COLUMNS))
+        return {
+            row.id: (len(self._step_lines(row, layout)), self._title_line_count(row, layout, row_budget))
+            for row in rows
+        }
+
+    def _title_line_count(self, row, layout, row_budget):
+        if layout.stacked:
+            return len(wrap_continuation(row.title, row_budget - PRIORITY_CONTINUATION_INDENT))
+        return len(Text.from_markup(row.title).wrap(self.console, layout.flexible_width))
 
     def _stacked_step_offset(self, layout):
         widths = layout.atomic_widths
@@ -1656,7 +1665,7 @@ class LightcycleApp(App):
         self._add_columns(table, layout, row_budget)
         self._priority_layout_cache = layout
         self._priority_row_budget_cache = row_budget
-        self._priority_step_line_counts = self._step_line_counts(rows, layout)
+        self._priority_line_counts = self._row_line_counts(table, rows, layout)
 
         new_index = 0
         if has_prior and rows:
@@ -1703,7 +1712,11 @@ class LightcycleApp(App):
                 Text(floor_message(layout, table, len(DATA_COLUMNS)), style=COLOURS["dim"])
             )
             return
-        if layout.stacked or layout.stacked != self._priority_stacked:
+        if (
+            layout.stacked
+            or layout.stacked != self._priority_stacked
+            or self._row_line_counts(table, self._last_priority_rows, layout) != self._priority_line_counts
+        ):
             self._rebuild_table(table, self._last_priority_rows)
             return
         widths = {
