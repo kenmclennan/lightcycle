@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from lightcycle.application.errors import UseCaseError
 from lightcycle.application.flow.feedback_route import FeedbackRoute
+from lightcycle.application.work.held_comment_rejection import HeldCommentRejection
 from lightcycle.application.work.live_worker import live_claimed_step
 from lightcycle.ports.git import GitReadError
 from lightcycle.ports.workers import RegistryUnreadable
@@ -22,11 +23,12 @@ class RemoveNodeResponse:
 
 
 class RemoveNodeUseCase:
-    def __init__(self, store, workers, worktrees, git):
+    def __init__(self, store, workers, worktrees, git, complete):
         self._store = store
         self._workers = workers
         self._worktrees = worktrees
         self._git = git
+        self._held_comments = HeldCommentRejection(store, complete)
 
     def _worktree_dirty(self, node_id):
         if not self._worktrees.has_worktree_history(node_id):
@@ -90,6 +92,9 @@ class RemoveNodeUseCase:
         steps_removed = 0
         removed_steps = []
         with self._store.transaction():
+            if node.type == "item":
+                self._held_comments.execute(
+                    self._store.runs_of(node.id), "the item was removed")
             for c in children:
                 if c.type == "step":
                     self._store.delete(c.id)

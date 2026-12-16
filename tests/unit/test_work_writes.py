@@ -1,6 +1,7 @@
 import json
 import unittest
-from tests.support.null_collaborators import NoFlow
+from lightcycle.application.flow.complete_step import CompleteStepUseCase
+from tests.support.null_collaborators import NoFlow, NoopWorktrees
 
 from lightcycle.application.errors import UseCaseError
 from lightcycle.application.work import (
@@ -24,6 +25,10 @@ from tests.support.fake_store import FakeStore
 from tests.support.step_factory import create_owned_step
 
 METAS = {"coder": {"model": "sonnet", "step": "build", "routes": {"done": "review"}}}
+
+
+def _complete(store):
+    return CompleteStepUseCase(store, NoFlow(), NoopWorktrees(), None)
 
 
 def _add_reflection(store, node_id, feedback):
@@ -932,7 +937,7 @@ class TestRemoveNode(unittest.TestCase):
         wt = FakeWorktreesForRemove()
         git = FakeGit()
         with self.assertRaises(UseCaseError) as ctx:
-            RemoveNodeUseCase(s, workers, wt, git).execute(RemoveNodeInput(id=item))
+            RemoveNodeUseCase(s, workers, wt, git, _complete(s)).execute(RemoveNodeInput(id=item))
         self.assertIn(step, str(ctx.exception))
         self.assertEqual(s.get_node(item).id, item)
 
@@ -944,7 +949,7 @@ class TestRemoveNode(unittest.TestCase):
         wt = FakeWorktreesForRemove()
         git = FakeGit()
         with self.assertRaises(UseCaseError) as ctx:
-            RemoveNodeUseCase(s, workers, wt, git).execute(RemoveNodeInput(id=item))
+            RemoveNodeUseCase(s, workers, wt, git, _complete(s)).execute(RemoveNodeInput(id=item))
         self.assertIn(item, str(ctx.exception))
         self.assertEqual(wt.removed, [])
         self.assertEqual(s.get_node(item).id, item)
@@ -958,7 +963,7 @@ class TestRemoveNode(unittest.TestCase):
         path = wt.worktree_path(item)
         git = FakeGit(registered={path}, dirty={path})
         with self.assertRaises(UseCaseError) as ctx:
-            RemoveNodeUseCase(s, workers, wt, git).execute(RemoveNodeInput(id=item))
+            RemoveNodeUseCase(s, workers, wt, git, _complete(s)).execute(RemoveNodeInput(id=item))
         self.assertIn(item, str(ctx.exception))
         self.assertEqual(wt.removed, [])
         self.assertEqual(s.get_node(item).id, item)
@@ -970,7 +975,7 @@ class TestRemoveNode(unittest.TestCase):
         wt = FakeWorktreesForRemove()
         git = FakeGit(raises={"worktree_registered"})
         with self.assertRaises(UseCaseError) as ctx:
-            RemoveNodeUseCase(s, workers, wt, git).execute(RemoveNodeInput(id=item))
+            RemoveNodeUseCase(s, workers, wt, git, _complete(s)).execute(RemoveNodeInput(id=item))
         self.assertIn(item, str(ctx.exception))
         self.assertEqual(wt.removed, [])
         self.assertEqual(s.get_node(item).id, item)
@@ -982,7 +987,7 @@ class TestRemoveNode(unittest.TestCase):
         wt = FakeWorktreesForRemove()
         git = FakeGit(registered={wt.worktree_path(item)}, raises={"has_uncommitted"})
         with self.assertRaises(UseCaseError) as ctx:
-            RemoveNodeUseCase(s, workers, wt, git).execute(RemoveNodeInput(id=item))
+            RemoveNodeUseCase(s, workers, wt, git, _complete(s)).execute(RemoveNodeInput(id=item))
         self.assertIn(item, str(ctx.exception))
         self.assertEqual(wt.removed, [])
         self.assertEqual(s.get_node(item).id, item)
@@ -993,7 +998,7 @@ class TestRemoveNode(unittest.TestCase):
         workers = FakeWorkersForRemove()
         wt = FakeWorktreesForRemove()
         git = FakeGit(raises={"worktree_registered"})
-        resp = RemoveNodeUseCase(s, workers, wt, git).execute(
+        resp = RemoveNodeUseCase(s, workers, wt, git, _complete(s)).execute(
             RemoveNodeInput(id=item, force=True)
         )
         self.assertTrue(resp.worktree_removed)
@@ -1014,7 +1019,7 @@ class TestRemoveNode(unittest.TestCase):
         wt = FakeWorktreesForRemove()
         git = FakeGit()
         with self.assertRaises(UseCaseError) as ctx:
-            RemoveNodeUseCase(s, workers, wt, git).execute(RemoveNodeInput(id=item))
+            RemoveNodeUseCase(s, workers, wt, git, _complete(s)).execute(RemoveNodeInput(id=item))
         self.assertIn(step, str(ctx.exception))
         self.assertEqual(s.get_node(item).id, item)
 
@@ -1026,7 +1031,7 @@ class TestRemoveNode(unittest.TestCase):
         workers = FakeWorkersForRemove()
         wt = FakeWorktreesForRemove()
         git = FakeGit()
-        RemoveNodeUseCase(s, workers, wt, git).execute(RemoveNodeInput(id=item))
+        RemoveNodeUseCase(s, workers, wt, git, _complete(s)).execute(RemoveNodeInput(id=item))
         with self.assertRaises(KeyError):
             s.get_node(item)
         with self.assertRaises(KeyError):
@@ -1040,7 +1045,8 @@ class TestRemoveNode(unittest.TestCase):
         s.set_watched_step(feedback, gate)
         with self.assertRaises(UseCaseError) as ctx:
             RemoveNodeUseCase(
-                s, FakeWorkersForRemove(), FakeWorktreesForRemove(), FakeGit()
+                s, FakeWorkersForRemove(), FakeWorktreesForRemove(), FakeGit(),
+                _complete(s)
             ).execute(RemoveNodeInput(id=gate, force=True))
         self.assertIn(feedback, str(ctx.exception))
         self.assertIn("close or remove", str(ctx.exception))
@@ -1055,7 +1061,8 @@ class TestRemoveNode(unittest.TestCase):
         s.set_watched_step(feedback, gate)
         s.update_state(feedback, "done")
         resp = RemoveNodeUseCase(
-            s, FakeWorkersForRemove(), FakeWorktreesForRemove(), FakeGit()
+            s, FakeWorkersForRemove(), FakeWorktreesForRemove(), FakeGit(),
+            _complete(s)
         ).execute(RemoveNodeInput(id=gate))
         self.assertEqual(resp.steps_removed, 0)
         with self.assertRaises(KeyError):
@@ -1068,7 +1075,7 @@ class TestRemoveNode(unittest.TestCase):
         workers = FakeWorkersForRemove()
         wt = FakeWorktreesForRemove()
         git = FakeGit()
-        resp = RemoveNodeUseCase(s, workers, wt, git).execute(RemoveNodeInput(id=item))
+        resp = RemoveNodeUseCase(s, workers, wt, git, _complete(s)).execute(RemoveNodeInput(id=item))
         self.assertEqual(resp.steps_removed, 1)
         self.assertTrue(resp.worktree_removed)
         self.assertEqual(wt.removed, [item])
@@ -1084,7 +1091,7 @@ class TestRemoveNode(unittest.TestCase):
         wt = FakeWorktreesForRemove()
         path = wt.worktree_path(item)
         git = FakeGit(registered={path}, dirty={path})
-        resp = RemoveNodeUseCase(s, workers, wt, git).execute(
+        resp = RemoveNodeUseCase(s, workers, wt, git, _complete(s)).execute(
             RemoveNodeInput(id=item, force=True)
         )
         self.assertTrue(resp.worktree_removed)
@@ -1104,7 +1111,7 @@ class TestRemoveNode(unittest.TestCase):
         wt = FakeWorktreesForRemove()
         git = FakeGit()
         with self.assertRaises(UseCaseError):
-            RemoveNodeUseCase(s, workers, wt, git).execute(
+            RemoveNodeUseCase(s, workers, wt, git, _complete(s)).execute(
                 RemoveNodeInput(id=item, force=True)
             )
 
@@ -1114,7 +1121,7 @@ class TestRemoveNode(unittest.TestCase):
         workers = FakeWorkersForRemove()
         wt = FakeWorktreesForRemove(has_repo=False)
         git = FakeGit(registered={wt.worktree_path(item)}, dirty={wt.worktree_path(item)})
-        resp = RemoveNodeUseCase(s, workers, wt, git).execute(RemoveNodeInput(id=item))
+        resp = RemoveNodeUseCase(s, workers, wt, git, _complete(s)).execute(RemoveNodeInput(id=item))
         self.assertTrue(resp.worktree_removed)
         self.assertEqual(wt.removed, [item])
 
@@ -1124,7 +1131,7 @@ class TestRemoveNode(unittest.TestCase):
         wt = FakeWorktreesForRemove()
         git = FakeGit()
         with self.assertRaises(UseCaseError):
-            RemoveNodeUseCase(s, workers, wt, git).execute(RemoveNodeInput(id="nope"))
+            RemoveNodeUseCase(s, workers, wt, git, _complete(s)).execute(RemoveNodeInput(id="nope"))
 
     def test_never_activated_item_is_not_treated_as_dirty(self):
         s = FakeStore()
@@ -1132,7 +1139,7 @@ class TestRemoveNode(unittest.TestCase):
         workers = FakeWorkersForRemove()
         wt = FakeWorktreesForRemove(has_worktree_history=False)
         git = RaisingGitForRemove()
-        resp = RemoveNodeUseCase(s, workers, wt, git).execute(RemoveNodeInput(id=item))
+        resp = RemoveNodeUseCase(s, workers, wt, git, _complete(s)).execute(RemoveNodeInput(id=item))
         self.assertTrue(resp.worktree_removed)
         with self.assertRaises(KeyError):
             s.get_node(item)
@@ -1154,7 +1161,7 @@ class TestRemoveNode(unittest.TestCase):
 
         s.delete = raising_delete
         with self.assertRaises(RuntimeError):
-            RemoveNodeUseCase(s, workers, wt, git).execute(RemoveNodeInput(id=item))
+            RemoveNodeUseCase(s, workers, wt, git, _complete(s)).execute(RemoveNodeInput(id=item))
 
         self.assertEqual(s.get_node(item).id, item)
         self.assertEqual(s.get_node(step).id, step)

@@ -140,7 +140,8 @@ class TestRemoveNodeFailedRelease(unittest.TestCase):
 
         with contextlib.redirect_stderr(err):
             resp = RemoveNodeUseCase(
-                store, FakeWorkersForRemove(), _FailingRemove(svc), git
+                store, FakeWorkersForRemove(), _FailingRemove(svc), git,
+                CompleteStepUseCase(store, None, svc, config=None)
             ).execute(RemoveNodeInput(id=item, force=True))
 
         self.assertFalse(resp.worktree_removed)

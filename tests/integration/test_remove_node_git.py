@@ -3,8 +3,10 @@ import unittest
 
 from lightcycle.adapters.gitio import GitAdapter
 from lightcycle.application.errors import UseCaseError
+from lightcycle.application.flow import CompleteStepUseCase
 from lightcycle.application.work import RemoveNodeInput, RemoveNodeUseCase
 from tests.support.fake_store import FakeStore
+from tests.support.null_collaborators import NoFlow, NoopWorktrees
 
 
 class FakeWorkers:
@@ -48,7 +50,8 @@ class TestRemoveNodeAgainstUnreadableWorktree(unittest.TestCase):
         wt = FakeWorktrees(not_a_repo)
 
         with self.assertRaises(UseCaseError) as ctx:
-            RemoveNodeUseCase(s, FakeWorkers(), wt, GitAdapter()).execute(
+            RemoveNodeUseCase(s, FakeWorkers(), wt, GitAdapter(),
+                              CompleteStepUseCase(s, NoFlow(), NoopWorktrees(), None)).execute(
                 RemoveNodeInput(id=item)
             )
 
