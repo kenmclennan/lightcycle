@@ -200,6 +200,8 @@ def check_bundle_references(bundle):
                 "pass-end names an outcome the stage cannot emit (no such edge): %s"
                 % ", ".join(contracts.unreachable_pass_ends())
             )
+        for stage, message in contracts.run_count_problems():
+            messages.append("run-count: '%s': %s" % (stage, message))
         try:
             lifecycle = parse_lifecycle(frontmatter.split_frontmatter(text)[0])
         except ValueError:

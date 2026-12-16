@@ -184,6 +184,61 @@ class TestDispositionChecks(unittest.TestCase):
             ["code-await-merge", "spec-await-merge"])
 
 
+class TestWorkflowCheckDirRunCount(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        cli.set_container(_Container())
+        self.root = _bundle(self.tmp)
+
+    def _declare(self, *lines):
+        path = os.path.join(self.root, "workflows", "spec-driven.md")
+        with open(path, "a") as f:
+            f.write("\nrun-count:\n%s" % "".join("  %s\n" % line for line in lines))
+
+    def _refused(self, *lines):
+        self._declare(*lines)
+        rc, _out, err = run_check("--dir", self.root, "spec-driven")
+        self.assertEqual(rc, 1)
+        return err
+
+    def test_accepts_a_valid_run_count_block(self):
+        self._declare("write-code  review-code rejected")
+
+        rc, _out, err = run_check("--dir", self.root, "spec-driven")
+
+        self.assertEqual(rc, 0, err)
+
+    def test_refuses_a_run_count_for_an_unknown_stage(self):
+        err = self._refused("nope  review-code rejected")
+
+        self.assertIn("run-count: 'nope': stage is not one this workflow runs", err)
+
+    def test_refuses_a_run_count_counting_an_unknown_stage(self):
+        err = self._refused("write-code  nope rejected")
+
+        self.assertIn("counted stage 'nope' is not one this workflow runs", err)
+
+    def test_refuses_a_run_count_outcome_the_counted_stage_does_not_declare(self):
+        err = self._refused("write-code  review-code bogus")
+
+        self.assertIn("counted stage 'review-code' declares no outcome 'bogus'", err)
+
+    def test_refuses_a_stage_declared_twice_in_run_count(self):
+        err = self._refused("write-code  review-code rejected", "write-code  watch-ci ci-failed")
+
+        self.assertIn("declares stage 'write-code' more than once", err)
+
+    def test_json_lists_the_run_count_problem(self):
+        self._declare("write-code  review-code bogus")
+
+        rc, out, _err = run_check("--dir", self.root, "spec-driven", "--json")
+
+        self.assertEqual(rc, 1)
+        self.assertEqual(
+            [stage for stage, _message in json.loads(out)["run_count_problems"]], ["write-code"])
+
+
 class TestWorkflowCheckDirUnknownHook(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

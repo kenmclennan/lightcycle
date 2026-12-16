@@ -10,6 +10,7 @@ from lightcycle.application.work.gate_hold import GateHold
 from lightcycle.application.work.priority_rows import select_priority_rows
 from lightcycle.application.work.project_of import project_of, short_project_label
 from lightcycle.domain.work import is_human_step, item_active_seconds, row_bucket
+from lightcycle.domain.work.run_count import RunCount
 from lightcycle.render import format_elapsed
 
 
@@ -27,6 +28,18 @@ class PriorityRow:
     step_colour: str
     cost: str
     time: str
+    run_line: str = ""
+
+
+class RunLine:
+    SUFFIXES = {1: "st", 2: "nd", 3: "rd"}
+
+    @classmethod
+    def of(cls, number):
+        if number < 2:
+            return ""
+        suffix = "th" if 11 <= number % 100 <= 13 else cls.SUFFIXES.get(number % 10, "th")
+        return "%d%s pass" % (number, suffix)
 
 
 def _project(store, node):
@@ -124,11 +137,13 @@ def _rolled_up_time_text(children):
     return format_elapsed(total) if total > 0 else ""
 
 
-def _row_for(store, row_builder, selected):
+def _row_for(store, row_builder, selected, runs_by_item):
     row = row_builder(store, selected.node, selected.flow)
     children = store.children(selected.owning_node.id)
+    runs = runs_by_item.get(selected.owning_node.id, [])
+    number = RunCount(selected.node, selected.flow, children, runs).number()
     return replace(
-        row, id=selected.owning_node.id, title=selected.owning_node.title,
+        row, run_line=RunLine.of(number), id=selected.owning_node.id, title=selected.owning_node.title,
         cost=_item_cost_text(children),
         time=_rolled_up_time_text(children),
     )
@@ -140,10 +155,12 @@ def build_priority_rows(store, lanes, flow_service, pool_running):
 
 
 def build_priority_rows_from_selection(store, selection):
+    selected = selection.attention + selection.active + selection.queued
+    runs = store.runs_of_many([s.owning_node.id for s in selected])
     return (
-        [_row_for(store, _attention_row, s) for s in selection.attention],
-        [_row_for(store, _active_row, s) for s in selection.active],
-        [_row_for(store, _queued_row, s) for s in selection.queued],
+        [_row_for(store, _attention_row, s, runs) for s in selection.attention],
+        [_row_for(store, _active_row, s, runs) for s in selection.active],
+        [_row_for(store, _queued_row, s, runs) for s in selection.queued],
     )
 
 

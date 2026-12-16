@@ -39,6 +39,7 @@ class StepDef:
     hooks: frozenset = frozenset()
     primary: Optional[str] = None
     display: Optional[str] = None
+    run_count: Optional[Tuple[str, str]] = None
     script: Optional[str] = None
     presents: Optional[str] = None
     principal_output: Optional[str] = None
@@ -93,4 +94,5 @@ class StepDef:
             hooks=hooks,
             primary=graph.primary.get(stage),
             display=graph.display.get(stage),
+            run_count=graph.run_counts.get(stage),
         )

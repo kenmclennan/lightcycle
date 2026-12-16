@@ -632,6 +632,7 @@ class LightcycleApp(App):
         self._priority_empty = True
         self._priority_floor = False
         self._priority_stacked = False
+        self._priority_step_line_counts = {}
         self._priority_needs_rebuild = False
         self._last_priority_rows = []
         self._active_row_ids = ()
@@ -852,6 +853,7 @@ class LightcycleApp(App):
             and not self._priority_needs_rebuild
             and layout.stacked == self._priority_stacked
             and {row.id for row in rows} == {key.value for key in table.rows}
+            and self._step_line_counts(rows, layout) == self._priority_step_line_counts
         ):
             self._update_cells(table, rows)
         else:
@@ -1446,7 +1448,7 @@ class LightcycleApp(App):
         atomic_values = {
             "id": [row.id for row in rows],
             "project": [row.project for row in rows],
-            "step": [row.step[:STEP_PHRASE_BUDGET] for row in rows],
+            "step": [row.step[:STEP_PHRASE_BUDGET] for row in rows] + [row.run_line for row in rows],
             "cost": [row.cost for row in rows],
             "time": [row.time for row in rows],
         }
@@ -1496,7 +1498,11 @@ class LightcycleApp(App):
         return content_so_far + pad_field_right(time_cell, time_area)
 
     def _step_lines(self, row, layout):
-        return wrap_continuation(row.step, layout.atomic_widths["step"])
+        lines = wrap_continuation(row.step, layout.atomic_widths["step"])
+        return lines + [row.run_line] if row.run_line else lines
+
+    def _step_line_counts(self, rows, layout):
+        return {row.id: len(self._step_lines(row, layout)) for row in rows}
 
     def _stacked_step_offset(self, layout):
         widths = layout.atomic_widths
@@ -1650,6 +1656,7 @@ class LightcycleApp(App):
         self._add_columns(table, layout, row_budget)
         self._priority_layout_cache = layout
         self._priority_row_budget_cache = row_budget
+        self._priority_step_line_counts = self._step_line_counts(rows, layout)
 
         new_index = 0
         if has_prior and rows:
