@@ -170,9 +170,10 @@ class DoneView(Vertical):
         table = self.query_one(DoneTable)
         layout = self._layout(table, rows)
         current = TableRenderState(shape, layout.stacked)
-        if current.allows_cell_update(self._render_state, self._backlog_needs_rebuild):
+        updatable = current.allows_cell_update(self._render_state, self._backlog_needs_rebuild)
+        if updatable:
             self._update_cells(rows)
-        else:
+        if not updatable or table.has_rewrapped_rows():
             self._rebuild_table(rows)
             self._render_state = replace(self._render_state, shape=shape)
         self._rows = rows

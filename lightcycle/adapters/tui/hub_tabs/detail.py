@@ -58,6 +58,8 @@ class DetailTabMixin:
             )
             return
         apply_widths(table, {"key": layout.atomic_widths["key"], "value": layout.flexible_width})
+        if table.has_rewrapped_rows():
+            self._render_detail_fields(self._last_detail_fields, initial=True)
 
     def _detail_layout(self, table, fields):
         labels = self._last_detail_labels
@@ -122,7 +124,8 @@ class DetailTabMixin:
         current = TableRenderState(shape, layout.stacked)
         if current.allows_cell_update(self._detail_render_state, self._detail_needs_rebuild, initial):
             self._update_detail_cells(table, rows)
-            return
+            if not table.has_rewrapped_rows():
+                return
 
         self._detail_floor = bool(fields) and layout.floor
         self._detail_render_state = replace(self._detail_render_state, stacked=layout.stacked)

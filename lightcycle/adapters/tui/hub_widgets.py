@@ -9,6 +9,7 @@ from lightcycle.adapters.tui.hub_render import (
     escalation_reason_text,
     log_tab_mode,
 )
+from lightcycle.adapters.tui.rewrap_table import RewrapAwareTable
 from rich.text import Text
 from textual import events
 from textual.app import ComposeResult
@@ -159,7 +160,7 @@ class LogPane(RichLog):
         self.write(content, scroll_end=False)
 
 
-class HierarchyPagingTable(DataTable):
+class HierarchyPagingTable(RewrapAwareTable):
     _BASE = [b for b in DataTable.BINDINGS if b.key not in ("left", "right")]
 
     BINDINGS = _BASE + [
@@ -265,7 +266,7 @@ class HierarchyPagingTable(DataTable):
             super().action_page_up()
 
 
-class OutputsTable(DataTable):
+class OutputsTable(RewrapAwareTable):
     _BASE = [b for b in DataTable.BINDINGS if b.key not in ("left", "right")]
 
     BINDINGS = _BASE + [
@@ -290,7 +291,7 @@ class OutputsTable(DataTable):
             screen.refresh_outputs_width()
 
 
-class DetailTable(DataTable):
+class DetailTable(RewrapAwareTable):
     _BASE = [b for b in DataTable.BINDINGS if b.key not in ("left", "right")]
 
     BINDINGS = _BASE + [

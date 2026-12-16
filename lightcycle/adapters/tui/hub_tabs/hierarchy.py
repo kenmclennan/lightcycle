@@ -77,6 +77,8 @@ class HierarchyTabMixin:
             "cost": layout.atomic_widths["cost"],
         }
         apply_widths(table, widths)
+        if table.has_rewrapped_rows():
+            self._render_hierarchy(self._last_rows, self._last_multi_pass, initial=True)
 
     def _selected_id(self, table):
         if table.row_count == 0:
@@ -99,7 +101,8 @@ class HierarchyTabMixin:
         current = TableRenderState(shape, layout.stacked)
         if current.allows_cell_update(self._hierarchy_render_state, self._hierarchy_needs_rebuild, initial):
             self._update_hierarchy_cells(table, rows, multi_pass)
-            return
+            if not table.has_rewrapped_rows():
+                return
 
         self._hierarchy_floor = bool(rows) and layout.floor
         self._hierarchy_render_state = replace(self._hierarchy_render_state, stacked=layout.stacked)

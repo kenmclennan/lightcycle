@@ -45,6 +45,8 @@ class OutputsTabMixin:
             "name": layout.atomic_widths["name"], "value": layout.flexible_width,
             "step": layout.atomic_widths["step"], "pass": layout.atomic_widths["pass"],
         })
+        if table.has_rewrapped_rows():
+            self._render_output_lines(self._last_outputs, initial=True)
 
     def _outputs_layout(self, table, lines):
         gap = "  "
@@ -81,7 +83,8 @@ class OutputsTabMixin:
         if current.allows_cell_update(self._outputs_render_state, self._outputs_needs_rebuild, initial):
             self._outputs_render_state = current
             self._update_output_cells(table, lines)
-            return
+            if not table.has_rewrapped_rows():
+                return
 
         self._outputs_floor = bool(lines) and layout.floor
         self._outputs_render_state = replace(self._outputs_render_state, stacked=layout.stacked)
