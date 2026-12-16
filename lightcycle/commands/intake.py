@@ -46,6 +46,7 @@ from lightcycle.application.errors import FieldRefusalError, UseCaseError
 from lightcycle.application.flow import (
     BlockInput,
     BlockStepUseCase,
+    CompleteStepUseCase,
     UnblockInput,
 )
 from lightcycle.ports.workers import RegistryUnreadable
@@ -495,9 +496,12 @@ def cmd_dep(argv):
 
 def cmd_rm(argv):
     a = build_parser(COMMANDS["rm"]).parse_args(argv)
+    worktrees = _worktrees()
+    complete = CompleteStepUseCase(
+        container().store, _flow(), worktrees, container().config)
     try:
         resp = RemoveNodeUseCase(
-            container().store, container().workers, _worktrees(), container().git
+            container().store, container().workers, worktrees, container().git, complete
         ).execute(RemoveNodeInput(id=a.id, force=a.force))
     except UseCaseError as e:
         sys.stderr.write("%s\n" % e)

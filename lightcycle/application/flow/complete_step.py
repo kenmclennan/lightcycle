@@ -1,8 +1,9 @@
 from dataclasses import dataclass
-from typing import FrozenSet, Optional
+from typing import Optional
 
 from lightcycle.application.errors import RouteUnavailable, UseCaseError
 from lightcycle.application.flow.closing_disposition import closing_disposition
+from lightcycle.application.flow.complete_input import CompleteInput
 from lightcycle.application.flow.escapes import EscapeRecorder
 from lightcycle.application.flow.engine_steps import (
     AUDIT_STEP, DAILY_SUMMARY_STEP, FINDINGS_STEP, HELD_COMMENT_ORIGIN_LABEL, HELD_COMMENT_STEP,
@@ -49,16 +50,6 @@ def _cap_note(fired, stage):
         return "%s reached: CI failed %d times at %s (cap %d)" % (cap.hook, rounds, stage, fired.limit)
     return "%s reached: %d review-rework rounds at %s (cap %d)" % (
         cap.hook, rounds, stage, fired.limit)
-
-
-@dataclass(frozen=True)
-class CompleteInput:
-    step: str
-    outcome: str
-    note: Optional[str] = None
-    merged_prs: FrozenSet[str] = frozenset()
-    by_engine: bool = False
-    via_stage: Optional[str] = None
 
 
 @dataclass(frozen=True)

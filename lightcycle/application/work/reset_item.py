@@ -2,11 +2,11 @@ from dataclasses import dataclass
 from typing import Tuple
 
 from lightcycle.application.errors import UseCaseError
-from lightcycle.application.flow.complete_step import CompleteInput
 from lightcycle.application.work.close_item import (
     RELEASE_PENDING_LABEL,
     TEARDOWN_REFUSED_ARTIFACT,
 )
+from lightcycle.application.work.held_comment_rejection import HeldCommentRejection
 from lightcycle.application.work.held_steps import HeldSteps
 from lightcycle.application.work.overtaken_comments import EXPIRED_HOLDS_ARTIFACT
 from lightcycle.domain.feedback import RETROED_LABEL
@@ -72,7 +72,7 @@ class ResetItemUseCase:
         self._workers = workers
         self._worktrees = worktrees
         self._github = github
-        self._complete = complete
+        self._held_comments = HeldCommentRejection(store, complete)
         self._clock = clock
         self._sleep = sleep
         self._grace_seconds = grace_seconds
@@ -126,7 +126,7 @@ class ResetItemUseCase:
         held = tuple(self._held.of_item(item))
         steps = self._steps_of(item)
         runs = tuple(self._store.runs_of(item))
-        self._reject_held_comments(runs)
+        self._held_comments.execute(runs, "the item was reset")
         plans, failures = self._plan(runs)
         dependencies = tuple(
             (s.id, tuple(s.blocked_by))
@@ -149,14 +149,6 @@ class ResetItemUseCase:
             dependencies=dependencies,
             failures=failures,
         )
-
-    def _reject_held_comments(self, runs):
-        for run in runs:
-            for hold in self._store.open_holds(run.id):
-                if hold.step_id is None or self._store.find_node(hold.step_id) is None:
-                    continue
-                self._complete.execute(CompleteInput(
-                    step=hold.step_id, outcome="reject", note="the item was reset"))
 
     def _plan(self, runs):
         plans, failures = [], []

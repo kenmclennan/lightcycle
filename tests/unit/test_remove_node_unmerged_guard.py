@@ -5,7 +5,7 @@ from lightcycle.application.work.remove_node import RemoveNodeInput, RemoveNodeU
 from lightcycle.domain.runs import RunState
 from tests.support.fake_git import FakeGit
 from tests.unit.test_close_item_teardown_guard import BRANCH, REPO, _world
-from tests.unit.test_work_writes import FakeWorkersForRemove
+from tests.unit.test_work_writes import FakeWorkersForRemove, _complete
 
 
 class _Worktrees:
@@ -27,7 +27,8 @@ class _Worktrees:
 
 
 def _remove(store, svc, git, item, force=False):
-    return RemoveNodeUseCase(store, FakeWorkersForRemove(), _Worktrees(svc), git).execute(
+    return RemoveNodeUseCase(store, FakeWorkersForRemove(), _Worktrees(svc), git,
+                             _complete(store)).execute(
         RemoveNodeInput(id=item, force=force)
     )
 
