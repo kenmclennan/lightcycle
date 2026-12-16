@@ -217,6 +217,7 @@ class DispatchPrFeedbackUseCase:
             role = flow.step_def(feedback_step).owner
             tid = self._store.create_step(stage=feedback_step, role=role, item=step.item)
             self._store.set_watched_step(tid, step.id)
+            self._store.set_step_pass(tid, step.pass_id)
             comments = outstanding.admitted + outstanding.approved
             keys = [h.key for h in comments]
             self._store.add_artifact(tid, "admitted-comments", "\n".join(keys), internal=True)
