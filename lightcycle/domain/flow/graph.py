@@ -6,7 +6,7 @@ from lightcycle.domain.flow.hooks import HOOK_MIN_ARITY
 from lightcycle.domain.workflows.front_matter_keys import WORKFLOW_KEYS
 
 
-_SECTIONS = ("nodes", "edges", "hooks", "signals", "display", "pass-end", "disposition")
+_SECTIONS = ("nodes", "edges", "hooks", "signals", "display", "pass-end", "disposition", "run-count")
 HEADINGS = ("entry", "requires", "provides", "workspace", "phase") + _SECTIONS
 _WORD_HEAD = re.compile(r"[a-z0-9-]+:?")
 _SCALAR_KEYS = ("entry", "requires", "provides", "workspace")
@@ -66,6 +66,7 @@ class WorkflowGraph:
     display: dict = field(default_factory=dict)
     pass_ends: frozenset = field(default_factory=frozenset)
     disposition: dict = field(default_factory=dict)
+    run_counts: dict = field(default_factory=dict)
     hook_lines: tuple = ()
     heading_lines: tuple = ()
     front_matter_key_lines: tuple = ()
@@ -88,6 +89,7 @@ class WorkflowGraph:
         object.__setattr__(self, "primary", MappingProxyType(dict(self.primary)))
         object.__setattr__(self, "display", MappingProxyType(dict(self.display)))
         object.__setattr__(self, "disposition", MappingProxyType(dict(self.disposition)))
+        object.__setattr__(self, "run_counts", MappingProxyType(dict(self.run_counts)))
 
     def file_for(self, stage):
         return self.nodes.get(stage, stage)
@@ -134,6 +136,7 @@ def parse_graph(text):
     display = {}
     pass_ends = set()
     disposition = {}
+    run_counts = {}
     hook_lines = []
     heading_lines = []
     front_matter_key_lines = []
@@ -245,6 +248,13 @@ def parse_graph(text):
         elif section == "disposition":
             outcome, value = _expect(parts, 2, line_no, "disposition", "<outcome> <value>")
             disposition[outcome] = value
+        elif section == "run-count":
+            stage, counted, outcome = _expect(
+                parts, 3, line_no, "run-count", "<stage> <counted stage> <outcome>")
+            if stage in run_counts:
+                raise ValueError(
+                    "line %d: run-count declares stage '%s' more than once" % (line_no, stage))
+            run_counts[stage] = (counted, outcome)
     colonless_key_lines = _ColonlessKeys.find(lines, body_start)
     return WorkflowGraph(
         entry=entry, requires=requires, provides=provides, workspace=workspace,
@@ -252,6 +262,7 @@ def parse_graph(text):
         nodes=nodes, edges=edges, hooks=hooks, signals=signals,
         workspaces=workspaces, phases=phases, primary=primary, display=display,
         pass_ends=frozenset(pass_ends), disposition=disposition,
+        run_counts=run_counts,
         hook_lines=tuple(hook_lines), heading_lines=tuple(heading_lines),
         front_matter_key_lines=tuple(front_matter_key_lines),
         colonless_key_lines=tuple(colonless_key_lines),

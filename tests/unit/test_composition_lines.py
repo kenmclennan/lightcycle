@@ -12,6 +12,7 @@ def _analysis(**overrides):
         "unknown_front_matter_keys": [], "colonless_keys": [], "feedback_route_problems": [],
         "presents_problems": [], "detail_problems": [], "disposition_problems": [],
         "principal_output_problems": [], "disposition_value_problems": [],
+        "run_count_problems": [],
     }
     base.update(overrides)
     return base

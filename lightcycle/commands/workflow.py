@@ -251,6 +251,7 @@ def _workflow_check(selector, as_json, flow=None, reported=None):
     detail_problems = an["detail_problems"]
     principal_output_problems = an["principal_output_problems"]
     disposition_value_problems = an["disposition_value_problems"]
+    run_count_problems = an["run_count_problems"]
     unknown_hooks = an["unknown_hooks"]
     unknown_headings = an["unknown_headings"]
     unknown_front_matter_keys = an["unknown_front_matter_keys"]
@@ -293,6 +294,7 @@ def _workflow_check(selector, as_json, flow=None, reported=None):
                     "detail_problems": detail_problems,
                     "principal_output_problems": principal_output_problems,
                     "disposition_value_problems": disposition_value_problems,
+                    "run_count_problems": run_count_problems,
                     "ok": ok,
                 },
                 indent=2,

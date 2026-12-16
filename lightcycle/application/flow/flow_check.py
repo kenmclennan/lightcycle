@@ -108,6 +108,8 @@ class CompositionLines:
         for stage, message in (
                 an["presents_problems"] + an["detail_problems"] + an["disposition_problems"]):
             lines.append("step '%s': %s" % (stage, message))
+        for stage, message in an["run_count_problems"]:
+            lines.append("run-count: '%s': %s" % (stage, message))
         for step, message in an["principal_output_problems"]:
             if message.startswith("phase "):
                 lines.append(message)

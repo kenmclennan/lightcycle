@@ -482,6 +482,42 @@ def _priority_engine_active(size):
     return _launch(store, size=size)
 
 
+_LARGE_CHANGE_METAS = {
+    "planner": {"model": "sonnet", "step": "planner", "routes": {"scoped": "coder"}},
+    "coder": {"model": "sonnet", "step": "coder", "routes": {"done": "checkpoint-reviewer"}},
+    "checkpoint-reviewer": {
+        "model": "sonnet", "step": "checkpoint-reviewer",
+        "routes": {"rejected": "coder", "accepted": "planner"},
+    },
+}
+
+_LARGE_CHANGE_LOOP = (
+    ("planner", "scoped"),
+    ("coder", "done"),
+    ("checkpoint-reviewer", "rejected"),
+    ("coder", "done"),
+    ("checkpoint-reviewer", "accepted"),
+    ("planner", "scoped"),
+    ("coder", None),
+)
+
+
+def _priority_run_count(size):
+    store = DemoStore(now=lambda: _at(20))
+    item = store.item(
+        "MOR-1", "Core and basic CLI for creating, editing, saving and exporting a spec",
+        project="morrow")
+    pid = store.open_pass(item)
+    store.open_run(item, pid, None)
+    for n, (stage, outcome) in enumerate(_LARGE_CHANGE_LOOP, start=1):
+        step = store.step("MOR-1.%d" % n, stage=stage, role="agent", item=item)
+        store.set_step_pass(step, pid)
+        if outcome:
+            store.complete_node(step, outcome)
+    store.claim_ready("agent", item=item)
+    return _launch(store, size=size, fs=FakeFs(metas=_LARGE_CHANGE_METAS))
+
+
 def _pool_stop_prompt(size):
     session = _pool_prompt_session(size, 3)
     session.press("p")
@@ -1775,6 +1811,7 @@ SCREENS = {
     "priority-list#github-budget-close": _priority_github_budget_close,
     "priority-list#config-changed": _priority_config_changed,
     "priority-list#engine-active": _priority_engine_active,
+    "priority-list#run-count": _priority_run_count,
     "backlog#normal": _backlog_normal,
     "backlog#empty": _backlog_empty,
     "backlog#empty-filtered": _backlog_empty_filtered,

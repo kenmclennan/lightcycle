@@ -149,6 +149,20 @@ class FlowContracts:
             and outcome not in (self._graph.edges.get(stage) or {})
         )
 
+    def run_count_problems(self):
+        owned = set(self._flow.steps())
+        problems = []
+        for stage, (counted, outcome) in self._graph.run_counts.items():
+            if stage not in owned:
+                problems.append((stage, "stage is not one this workflow runs"))
+            if counted not in owned:
+                problems.append(
+                    (stage, "counted stage '%s' is not one this workflow runs" % counted))
+            elif outcome not in (self._graph.edges.get(counted) or {}):
+                problems.append(
+                    (stage, "counted stage '%s' declares no outcome '%s'" % (counted, outcome)))
+        return sorted(problems)
+
     def phase_conflicts(self):
         groups = {}
         for stage, phase in self._graph.phases.items():
@@ -441,6 +455,7 @@ class FlowContracts:
             and not self.principal_output_problems()
             and not self.disposition_problems()
             and not self.disposition_value_problems()
+            and not self.run_count_problems()
         )
 
     def as_dict(self):
@@ -474,5 +489,6 @@ class FlowContracts:
             "principal_output_problems": self.principal_output_problems(),
             "disposition_problems": self.disposition_problems(),
             "disposition_value_problems": self.disposition_value_problems(),
+            "run_count_problems": self.run_count_problems(),
             "ok": self.ok(),
         }
