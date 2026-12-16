@@ -77,14 +77,14 @@ class TestRunLinePainted(unittest.TestCase):
         self.addCleanup(session.close)
         return session, session.app.query_one(PriorityTable)
 
-    def _assert_line_under(self, table, stage_text, line_text, token):
+    def _assert_line_under(self, table, stage_text, line_text, stage_token):
         stage = _painted(table, stage_text)
         run = _painted(table, line_text)
         self.assertIsNotNone(stage)
         self.assertIsNotNone(run)
         self.assertGreater(run[0], stage[0])
-        self.assertEqual(_colour_of(run[1]), _token(token))
-        self.assertEqual(_colour_of(run[1]), _colour_of(stage[1]))
+        self.assertEqual(_colour_of(stage[1]), _token(stage_token))
+        self.assertEqual(_colour_of(run[1]), _token("dim"))
 
     def test_active_row_on_its_first_run_has_no_line(self):
         item = _Item()
@@ -103,7 +103,7 @@ class TestRunLinePainted(unittest.TestCase):
 
         self._assert_line_under(table, "build", "2nd pass", "dim")
 
-    def test_attention_row_on_its_third_run_paints_an_amber_line(self):
+    def test_attention_row_on_its_third_run_paints_amber_stage_text_and_a_dim_line(self):
         item = _Item()
         item.done("ready-merge", 2)
         item.step("ready-merge", role="human")
@@ -120,6 +120,29 @@ class TestRunLinePainted(unittest.TestCase):
 
         _session, table = self._launch(item.store)
 
+        self._assert_line_under(table, "held · wait", "2nd pass", "amber")
+
+    def test_stuck_row_paints_an_amber_prefix_and_a_dim_line_in_both_layouts(self):
+        for size in (_WIDE, _STACKED):
+            with self.subTest(size=size):
+                item = _Item()
+                item.done("build", 1)
+                item.step("build", role="human")
+
+                _session, table = self._launch(item.store, size=size)
+
+                self.assertEqual(table._stacked_mode, size == _STACKED)
+                self._assert_line_under(table, "stuck · build", "2nd pass", "amber")
+
+    def test_stacked_held_gate_row_paints_an_amber_prefix_and_a_dim_line(self):
+        item = _Item()
+        item.done("ready-merge", 1)
+        gate = item.step("ready-merge", role="human")
+        item.store.add_artifact(gate, GATE_HOLD, "wait", internal=True)
+
+        _session, table = self._launch(item.store, size=_STACKED)
+
+        self.assertTrue(table._stacked_mode)
         self._assert_line_under(table, "held · wait", "2nd pass", "amber")
 
     def test_stacked_row_paints_the_line(self):

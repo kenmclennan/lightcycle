@@ -1487,7 +1487,7 @@ class LightcycleApp(App):
         project_cell = Text(row.project, style=COLOURS["cyan"]) if row.project else Text("")
         project_field = pad_atomic_field(project_cell, layout.atomic_widths["project"])
         step_field = pad_atomic_field(
-            Text(self._step_lines(row, layout)[0], style=COLOURS[row.step_colour]), layout.atomic_widths["step"]
+            self._step_lines(row, layout)[0], layout.atomic_widths["step"]
         )
         cost_field = pad_atomic_field(
             Text(row.cost, style=COLOURS["dim"]) if row.cost else Text(""), layout.atomic_widths["cost"]
@@ -1498,8 +1498,9 @@ class LightcycleApp(App):
         return content_so_far + pad_field_right(time_cell, time_area)
 
     def _step_lines(self, row, layout):
-        lines = wrap_continuation(row.step, layout.atomic_widths["step"])
-        return lines + [row.run_line] if row.run_line else lines
+        wrapped = wrap_continuation(row.step, layout.atomic_widths["step"])
+        lines = [Text(line, style=COLOURS[row.step_colour]) for line in wrapped]
+        return lines + [Text(row.run_line, style=COLOURS["dim"])] if row.run_line else lines
 
     def _row_line_counts(self, table, rows, layout):
         row_budget = render_screen_row_budget(table, layout, len(DATA_COLUMNS))
@@ -1526,7 +1527,7 @@ class LightcycleApp(App):
             cell = first_line
             offset = self._stacked_step_offset(layout)
             for line in self._step_lines(row, layout)[1:]:
-                cell = cell + Text("\n" + " " * offset) + Text(line, style=COLOURS[row.step_colour])
+                cell = cell + Text("\n" + " " * offset) + line
             for line in wrap_continuation(row.title, row_budget - PRIORITY_CONTINUATION_INDENT):
                 cell = cell + Text("\n" + " " * PRIORITY_CONTINUATION_INDENT) + Text(line)
             return (cell + Text(ROW_SPACER),)
@@ -1538,7 +1539,7 @@ class LightcycleApp(App):
             )
         step_lines = self._step_lines(row, layout)
         step_spacer = ROW_SPACER if len(step_lines) > 1 else ""
-        step_cell = Text("\n".join(step_lines) + step_spacer, style=COLOURS[row.step_colour])
+        step_cell = Text("\n", style=COLOURS[row.step_colour]).join(step_lines) + step_spacer
         project_cell = Text(row.project, style=COLOURS["cyan"]) if row.project else ""
         cost_cell = Text(row.cost, style=COLOURS["dim"]) if row.cost else ""
         time_cell = Text(row.time, style=COLOURS["dim"]) if row.time else ""
