@@ -21,6 +21,8 @@ stateDiagram-v2
   done --> [*]
 ```
 
+`lc reset <item>` returns an activated item to `backlogged` (or `blocked`, with an unmet item dependency) from any open state: it deletes the item's steps rather than moving them, so it is not an edge above. A closed item is refused; `lc reopen` it first.
+
 A `done` step moved back to `waiting` or `queued` (any route through `RouteStepService.route`) is refused while a step whose `previous_step` is it is still open; `reclaim` only writes a `running` step. Re-opening a `done` step clears its `outcome` and `closed_at` in the same write; the `done` row in `history` stays, and the `outcome` is not kept.
 
 - **backlogged** - not activated yet; nothing is waiting on anything.

@@ -198,6 +198,10 @@ class GitHubEventsPort(ABC):
         pass
 
     @abstractmethod
+    def close_pr(self, pr: str, comment: str) -> Union[str, ReadFailure]:
+        pass
+
+    @abstractmethod
     def list_prs(self, repo: str, cutoff: float) -> Union[Tuple[ListedPr, ...], ReadFailure]:
         pass
 

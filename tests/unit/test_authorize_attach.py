@@ -6,6 +6,7 @@ from lightcycle.application.pool.script_stages import SUSPEND_RETRY_ARTIFACT
 from lightcycle.application.work import AuthorizeAttachInput, AuthorizeAttachUseCase
 from lightcycle.application.work.close_item import TEARDOWN_REFUSED_ARTIFACT
 from lightcycle.domain.work.outputs import BOOKKEEPING_TYPES, classify_step_rows
+from lightcycle.domain.work.item_attach import ITEM_ATTACH
 from tests.support.fake_store import FakeStore
 from tests.unit.test_cmd_source_links import _Config, _Container, call
 
@@ -63,7 +64,10 @@ class TestWorkerAttach(unittest.TestCase):
         return self.store.create_step(stage="build", role="agent", item=item)
 
     def _rows(self, node):
-        return [(a.type, a.label, a.value, a.internal) for a in self.store.item_artifacts(node)]
+        return [
+            (a.type, a.label, a.value, a.internal)
+            for a in self.store.item_artifacts(node) if a.type != ITEM_ATTACH
+        ]
 
     def _refused(self, message, *args):
         rc, _out, err = call(cli.cmd_attach, *args)

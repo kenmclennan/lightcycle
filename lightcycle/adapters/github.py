@@ -821,6 +821,21 @@ class GitHubEventsAdapter(GitHubEventsPort):
                     names.add(entry["context"])
         return frozenset(names) or None
 
+    def close_pr(self, pr: str, comment: str) -> Union[str, ReadFailure]:
+        state = self._pr_state(pr)
+        if isinstance(state, ReadFailure) or state != "OPEN":
+            return state
+        try:
+            result = run_in_group(
+                ["gh", "pr", "close", pr, "--comment", comment], capture_output=True, text=True,
+                timeout=_GH_TIMEOUT_SECONDS,
+            )
+        except subprocess.TimeoutExpired:
+            return _timeout_read_failure()
+        if result.returncode != 0:
+            return ReadFailure(result.returncode, result.stderr)
+        return state
+
     def update_branch(self, pr: str, expected_head_sha: str) -> Union[None, ReadFailure]:
         parts = _repo_parts(pr)
         if not parts:

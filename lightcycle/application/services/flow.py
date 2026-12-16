@@ -186,6 +186,11 @@ class FlowService:
             self._flow_cache[key] = Flow.from_graph(graph, self._role_metas_in(root))
         return self._flow_cache[key]
 
+    def require_graph(self, node):
+        selection = self.workflow_for(node)
+        if selection is not None:
+            self.load_graph(self.resolve_selection(selection))
+
     def graph_for(self, node):
         selection = self.workflow_for(node)
         if selection not in self._graph_for_cache:

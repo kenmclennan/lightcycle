@@ -1263,11 +1263,22 @@ class FakeStore(StorePort):
         self._labels.pop(tid, None)
         self._records.pop(tid, None)
         self._sessions.pop(tid, None)
+        self._step_inputs.pop(tid, None)
         self._escapes = {k: e for k, e in self._escapes.items() if e.item != tid}
         self._deps.pop(tid, None)
         self._history.pop(tid, None)
         self._passes = [p for p in self._passes if p.item != tid]
         self._runs = [r for r in self._runs if r.item != tid]
+
+    def discard_attempt(self, item):
+        doomed_runs = {r.id for r in self._runs if r.item == item}
+        self._holds = {k: h for k, h in self._holds.items() if h.run_id not in doomed_runs}
+        for p in self.passes_of(item):
+            self._labels.pop(p.id, None)
+        self._runs = [r for r in self._runs if r.item != item]
+        self._passes = [p for p in self._passes if p.item != item]
+        self._escapes = {k: e for k, e in self._escapes.items() if e.item != item}
+        self._history.pop(item, None)
 
     def add_project(
         self, identity, *, shortcode=None, local_path=None, remote=None, facets=None

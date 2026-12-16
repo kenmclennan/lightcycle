@@ -186,6 +186,9 @@ class PrSnapshot(GitHubEventsPort):
     def update_branch(self, pr, expected_head_sha):
         return self._github.update_branch(pr, expected_head_sha)
 
+    def close_pr(self, pr, comment):
+        return self._github.close_pr(pr, comment)
+
     def list_prs(self, repo, cutoff):
         return self._github.list_prs(repo, cutoff)
 

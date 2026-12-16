@@ -930,6 +930,9 @@ class Config:
     def spawn_id(self):
         return self._env("LC_SPAWNID")
 
+    def script_step(self):
+        return self._env("LC_STEP")
+
     def worker_role(self):
         return self._env("LC_ROLE")
 

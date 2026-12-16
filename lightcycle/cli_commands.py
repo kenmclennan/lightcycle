@@ -178,6 +178,9 @@ COMMANDS = {
     "reopen": CommandSpec(prog="lc reopen", args=(
         Arg("id"),
     )),
+    "reset": CommandSpec(prog="lc reset", args=(
+        Arg("id"),
+    )),
     "trace": CommandSpec(prog="lc trace", args=(
         Arg("item"), Arg("--json", action="store_true"),
     )),

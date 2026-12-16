@@ -20,10 +20,13 @@ _OVER_CAP_COMPARE = json.dumps({
 def _captured_argvs():
     adapter = GitHubEventsAdapter()
     calls = []
+    closing = []
 
     def _record(argv, *a, **kw):
         calls.append(list(argv))
         stdout = '{"headRefOid": "deadbeef"}' if "headRefOid" in argv else ""
+        if argv[:3] == ["gh", "pr", "view"] and argv[-1] == "state" and closing:
+            stdout = '{"state": "OPEN"}'
         if argv[:2] == ["git", "ls-remote"]:
             stdout = "%s\t%s\n" % ("c" * 40, argv[-1])
         if ".default_branch" in argv:
@@ -59,6 +62,8 @@ def _captured_argvs():
         adapter.changed_files(_PR, "deadbeef", "main")
         adapter.own_files(_PR, "deadbeef")
         adapter.base_copies(_PR, "deadbeef", frozenset({"a/b c.py"}))
+        closing.append(True)
+        adapter.close_pr(_PR, "reset")
 
     return [c for c in calls if c and c[0] == "gh"]
 

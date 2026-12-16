@@ -15,6 +15,20 @@ class RunsAggregate:
         self._commit()
         return row[0]
 
+    def discard_attempt(self, item):
+        self._conn.execute(
+            "DELETE FROM held_comments WHERE run_id IN (SELECT id FROM phase_runs WHERE item = ?)",
+            (item,),
+        )
+        self._conn.execute(
+            "DELETE FROM labels WHERE node_id IN (SELECT id FROM passes WHERE item = ?)", (item,)
+        )
+        self._conn.execute("DELETE FROM phase_runs WHERE item = ?", (item,))
+        self._conn.execute("DELETE FROM passes WHERE item = ?", (item,))
+        self._conn.execute("DELETE FROM review_escapes WHERE item = ?", (item,))
+        self._conn.execute("DELETE FROM history WHERE node_id = ?", (item,))
+        self._commit()
+
     def current_pass(self, item):
         row = self._conn.execute(
             "SELECT id, item, n, state, opened_at, closed_at FROM passes "
