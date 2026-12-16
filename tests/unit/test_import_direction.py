@@ -13,6 +13,7 @@ PACKAGE_OWN_NAMES = {"__version__"}
 
 LAZY_FIRST_PARTY_MODULES = {
     "lightcycle.adapters.tui.app": "the TUI carries textual, a runtime dependency the unattended path must never import",
+    "lightcycle.adapters.tui.done_list": "it reaches rich through the hub, a third-party library the unattended path must never import",
 }
 
 
