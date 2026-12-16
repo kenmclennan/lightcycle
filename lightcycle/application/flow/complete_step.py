@@ -131,7 +131,7 @@ class CompleteStepUseCase:
         if watched is None:
             return
         raise UseCaseError(
-            "%s has a refused %s close standing: retry lc done %s %s with a shorter note, "
+            "%s has a refused %s close standing: retry lc done %s %s once what refused it is fixed, "
             "or park the step with lc set %s --state waiting; closing it %s would drop the "
             "request made to %s."
             % (t.id, refused, t.id, refused, t.id, input.outcome, t.watched_step)

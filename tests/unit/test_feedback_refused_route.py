@@ -84,6 +84,14 @@ class TestRefusedRouteLatch(_Base):
         self.assertIn("park", err)
         self.assert_both_unchanged()
 
+    def test_the_refusal_names_the_retry_without_asking_for_a_shorter_note(self):
+        self._refuse_field()
+
+        _rc, _out, err = _call(cli.cmd_done, self.fb, "done", "--note", OK_NOTE)
+
+        self.assertIn("retry lc done %s rework once what refused it is fixed" % self.fb, err)
+        self.assertNotIn("shorter", err)
+
     def test_valid_rework_after_a_refusal_succeeds_and_clears_the_record(self):
         self._refuse_field()
         self.assertEqual(self.latch.outcome_of(self.fb), "rework")
