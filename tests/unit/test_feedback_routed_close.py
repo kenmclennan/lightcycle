@@ -86,6 +86,21 @@ class TestRoutedClose(unittest.TestCase):
         self.assertEqual(own.outcome, "rework")
         self.assertEqual(own.report, "fix the thing")
 
+    def test_a_feedback_close_on_a_pass_routes_and_the_rework_step_joins_it(self):
+        store, item, gate, fb = world()
+        store.open_pass(item)
+        gate_pass = store.current_pass(item).id
+        store.set_step_pass(gate, gate_pass)
+        store.set_step_pass(fb, gate_pass)
+
+        close(store, fb, "rework", "fix the thing")
+
+        watched = store.get_node(gate)
+        self.assertEqual(watched.state, State.DONE)
+        self.assertEqual(watched.outcome, "changes")
+        (rework,) = steps_at(store, "rework-stage")
+        self.assertEqual(rework.pass_id, gate_pass)
+
     def test_plain_done_leaves_watched_waiting(self):
         store, item, gate, fb = world()
         self.assertEqual(store.get_node(gate).state, State.WAITING)

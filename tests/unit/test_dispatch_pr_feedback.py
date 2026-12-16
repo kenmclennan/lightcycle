@@ -9,6 +9,7 @@ from lightcycle.application.pool.dispatch_pr_feedback import (
     DispatchPrFeedbackUseCase,
 )
 from lightcycle.application.pool.resolve_merged_prs import ResolveMergedPrsUseCase
+from lightcycle.application.work.item_outputs import ItemOutputs
 from lightcycle.domain.feedback import LC_MARKER
 from lightcycle.domain.work import State
 from lightcycle.domain.work.outputs import BOOKKEEPING_TYPES
@@ -249,6 +250,37 @@ class TestMonitorPrsFeedback(unittest.TestCase):
         self.assertEqual(store.get_step(spawned[0].id).watched_step, step)
         run = store.current_run(item, None)
         self.assertEqual(run.comments_dispatched_through, "1500.0")
+
+    def test_the_feedback_step_takes_the_gates_pass(self):
+        class _ProducesRequests(_FlowAdapter):
+            def meta_for_step(self, step, name=None, project=None):
+                return {"produces": {"feedback-request": "optional"}}
+
+        url = "https://github.com/x/y/pull/30-passed"
+        gh = FakeGitHub(push_time=1000.0, timed_comments=[self._mention_comment(1500.0)])
+        store, item, step, worktrees, uc = self._setup(url, gh)
+        plant_pr(store, item, url, n=2)
+        gate_pass = store.current_pass(item).id
+        store.set_step_pass(step, gate_pass)
+
+        uc.execute()
+
+        (spawned,) = self._spawned_feedback_steps(store, step)
+        self.assertEqual(spawned.pass_id, gate_pass)
+        store.add_artifact(spawned.id, "feedback-request", "fix the tests", label="mention:1500.0")
+        outputs = ItemOutputs(store, _ProducesRequests(_FEEDBACK_FLOW)).for_item(item)
+        (request,) = [e for e in outputs.entry_dicts() if e["name"] == "feedback-request"]
+        self.assertEqual(request["pass"], gate_pass)
+
+    def test_a_feedback_step_on_a_gate_with_no_pass_has_none(self):
+        url = "https://github.com/x/y/pull/30-passless"
+        gh = FakeGitHub(push_time=1000.0, timed_comments=[self._mention_comment(1500.0)])
+        store, item, step, worktrees, uc = self._setup(url, gh)
+
+        uc.execute()
+
+        (spawned,) = self._spawned_feedback_steps(store, step)
+        self.assertIsNone(spawned.pass_id)
 
     def test_the_feedback_step_records_its_pr(self):
         url = "https://github.com/x/y/pull/30-recorded"
