@@ -56,6 +56,10 @@ class StepDef:
         object.__setattr__(
             self, "feedback_routes", MappingProxyType(dict(self.feedback_routes)))
 
+    @property
+    def is_flow_closing_script(self) -> bool:
+        return self.script is not None and not any(self.routes.values())
+
     @classmethod
     def from_graph(cls, graph, stage) -> "StepDef":
         def first(name, index=1):

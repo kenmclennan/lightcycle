@@ -5,7 +5,7 @@ from typing import Optional, Tuple
 from lightcycle.application.errors import UseCaseError
 from lightcycle.application.setup.project_registry import ProjectRegistry
 from lightcycle.domain.flow.flow import PROJECT_WORKSPACE
-from lightcycle.domain.runs import RunState, pass_number
+from lightcycle.domain.runs import PhaseRun, RunState, pass_number
 from lightcycle.domain.workspace import Branch, Worktree
 from lightcycle.ports.git import GitReadError
 from lightcycle.ports.store import ProjectResolutionError
@@ -82,11 +82,26 @@ class WorktreeService:
         item = self._item_of(node)
         phase = self._phase(node)
         run = self._store.current_run(item, phase)
-        if run is not None or not create:
+        if run is not None:
             return run
+        merged = self._merged_run_closing(node, item, phase)
+        if merged is not None:
+            return merged
+        if not create:
+            return None
         current = self._store.current_pass(item)
         pid = current.id if current else self._store.open_pass(item)
         return self._store.get_run(self._store.open_run(item, pid, phase))
+
+    def _merged_run_closing(self, node, item, phase):
+        if getattr(node, "type", None) != "step":
+            return None
+        latest = PhaseRun.latest_in(self._store.runs_of(item), phase)
+        if latest is None or latest.state != RunState.MERGED:
+            return None
+        if self._flow.flow_for(node).step_def(node.stage).is_flow_closing_script:
+            return latest
+        return None
 
     def _workspace_for_phase(self, item, phase):
         node = self._store.get_node(item)

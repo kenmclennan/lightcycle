@@ -1,6 +1,6 @@
 import sys
 
-from lightcycle.domain.runs import RunState
+from lightcycle.domain.runs import PhaseRun, RunState
 from lightcycle.ports.git import GitReadError
 
 
@@ -20,9 +20,15 @@ class PassBook:
         self._store.set_step_pass(step_id, pass_record.id)
         phase = self._flow.phase_for_stage(stage, name)
         run = self._store.current_run(item, phase)
-        if run is None:
+        if run is None and not self._closes_merged_run(item, pass_record, phase, stage, name):
             self._store.open_run(item, pass_record.id, phase)
         return pass_record
+
+    def _closes_merged_run(self, item, pass_record, phase, stage, name):
+        latest = PhaseRun.latest_in(self._store.runs_of(item, pass_record.id), phase)
+        if latest is None or latest.state != RunState.MERGED:
+            return False
+        return self._flow.load_flow(name).step_def(stage).is_flow_closing_script
 
     def ends_pass(self, stage, outcome, name=None):
         return self._flow.ends_pass(stage, outcome, name)
