@@ -281,3 +281,104 @@ class TestPhaseLessRounds(unittest.TestCase):
         self.assertEqual(self.second.round, 2)
         self.assertNotEqual(path, self.worktrees.path_for_run(self.second))
         self.assertEqual(response.released, [self.first.id])
+
+
+class TestDirtyWorktreeRefusal(unittest.TestCase):
+    def _dirty(self, **kwargs):
+        fx = _Fixture(**kwargs)
+        fx.git._uncommitted[fx.path] = ["a.py"]
+        return fx
+
+    def _kinds(self, fx):
+        return [c[0] for c in fx.git.calls]
+
+    def test_a_merged_run_with_a_dirty_worktree_is_refused_and_parks_the_step(self):
+        fx = self._dirty()
+
+        response = fx.use_case.execute()
+
+        park = fx.store.get_node(fx.step).park
+        self.assertIn("interrupted release refused", park.reason)
+        self.assertIn("a.py", park.reason)
+        self.assertEqual(response.released, [])
+        self.assertTrue(fx.git.worktree_registered(TARGET, fx.path))
+        self.assertEqual(fx.git._uncommitted[fx.path], ["a.py"])
+        for kind in ("remove_worktree", "delete_branch", "delete_remote_branch"):
+            self.assertNotIn(kind, self._kinds(fx))
+
+    def test_a_dirty_run_on_a_release_pending_item_keeps_the_marker_and_parks_the_step(self):
+        fx = self._dirty()
+        fx.store.label_add(fx.item, RELEASE_PENDING_LABEL)
+        fx.use_case._pending = []
+
+        response = fx.use_case.execute()
+
+        self.assertEqual(response.released, [])
+        self.assertIn(RELEASE_PENDING_LABEL, fx.store.labels_of(fx.item))
+        self.assertIn("a.py", fx.store.get_node(fx.step).park.reason)
+        self.assertEqual(fx.removals(), [])
+
+    def test_a_refused_run_is_released_on_a_later_execute_once_the_worktree_is_clean(self):
+        fx = self._dirty()
+        fx.use_case.execute()
+        fx.git._uncommitted.clear()
+
+        response = fx.use_case.execute()
+
+        self.assertEqual(response.released, [fx.run_id])
+
+    def test_an_unreadable_worktree_is_failed_not_released_and_not_parked(self):
+        git = FakeGit(repos={TARGET}, base="origin/main", raises=("uncommitted_paths",))
+        fx = _Fixture(git=git)
+
+        response = fx.use_case.execute()
+
+        self.assertEqual([r for r, _ in response.failed], [fx.run_id])
+        self.assertEqual(response.released, [])
+        self.assertEqual(fx.removals(), [])
+        self.assertIsNone(fx.store.get_node(fx.step).park.reason)
+
+    def test_a_refusal_with_a_running_step_parks_nothing_and_is_reported_as_failed(self):
+        fx = self._dirty()
+        fx.store.claim_ready("agent", "spawn1")
+
+        response = fx.use_case.execute()
+
+        self.assertEqual([r for r, _ in response.failed], [fx.run_id])
+        self.assertIn("a.py", response.failed[0][1])
+        self.assertIsNone(fx.store.get_node(fx.step).park.reason)
+        self.assertEqual(fx.removals(), [])
+
+    def test_a_refusal_with_no_active_step_parks_nothing_and_is_reported_as_failed(self):
+        fx = self._dirty()
+        fx.store.label_add(fx.item, RELEASE_PENDING_LABEL)
+        fx.use_case._pending = []
+        fx.store.complete_node(fx.step, "done")
+
+        response = fx.use_case.execute()
+
+        self.assertEqual([r for r, _ in response.failed], [fx.run_id])
+        self.assertIn("a.py", response.failed[0][1])
+        self.assertEqual(fx.removals(), [])
+
+    def test_a_repeated_refusal_parks_once(self):
+        fx = self._dirty()
+        fx.use_case.execute()
+        first = fx.store.get_node(fx.step).park
+
+        fx.use_case.execute()
+
+        self.assertEqual(fx.store.get_node(fx.step).park, first)
+
+    def test_a_dirty_run_does_not_block_a_clean_one_on_the_same_item(self):
+        fx = self._dirty()
+        clean = plant_run(fx.store, fx.item, "spec", "spec/login", n=2, state="merged")
+        clean_path = fx.worktrees.path_for_run(fx.store.get_run(clean))
+        fx.git._registered.add(clean_path)
+        fx.git._branches.add((TARGET, "spec/login"))
+
+        response = fx.use_case.execute()
+
+        self.assertEqual(response.released, [clean])
+        self.assertTrue(fx.git.worktree_registered(TARGET, fx.path))
+        self.assertIn("a.py", fx.store.get_node(fx.step).park.reason)

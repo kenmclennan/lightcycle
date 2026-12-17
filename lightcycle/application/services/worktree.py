@@ -27,7 +27,17 @@ class DiscardResult:
     failures: Tuple[Tuple[str, str, str], ...] = ()
 
 
+class ReleaseRefused(UseCaseError):
+    def __init__(self, findings):
+        super().__init__("; ".join(findings))
+        self.findings = list(findings)
+
+
 class WorktreeService:
+    @staticmethod
+    def _uncommitted_finding(path, paths):
+        return "worktree %s has uncommitted paths: %s" % (path, ", ".join(paths))
+
     def __init__(self, store, git, fs, config, flow, scaffold=None):
         self._store = store
         self._git = git
@@ -216,6 +226,10 @@ class WorktreeService:
         if not (self._git.worktree_registered(target, path)
                 or self._git.branch_exists(target, run.branch)):
             return False
+        if self._git.worktree_registered(target, path):
+            paths = self._git.uncommitted_paths(path)
+            if paths:
+                raise ReleaseRefused([self._uncommitted_finding(path, paths)])
         self.release_run(run)
         return True
 
@@ -390,7 +404,7 @@ class WorktreeService:
             return ["could not read the state of worktree %s: %s" % (path, e)]
         if not paths:
             return []
-        return ["worktree %s has uncommitted paths: %s" % (path, ", ".join(paths))]
+        return [self._uncommitted_finding(path, paths)]
 
     def _unmerged_findings(self, target, branch):
         try:
