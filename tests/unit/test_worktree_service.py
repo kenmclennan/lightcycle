@@ -10,6 +10,7 @@ from lightcycle.adapters.scaffold import ScaffoldAdapter
 from lightcycle.application.errors import UseCaseError
 from lightcycle.application.services.worktree import WorktreeService
 from lightcycle.application.flow.passes import PassBook
+from lightcycle.domain.flow.flow import Flow
 from lightcycle.domain.work import State
 from tests.support.fake_fs import FakeFs
 from tests.support.fake_git import FakeGit
@@ -59,6 +60,9 @@ class _FakeFlow:
 
     def workspace_for_phase(self, node, phase):
         return self._workspace
+
+    def flow_for(self, node):
+        return Flow({})
 
 
 class _PhaseFlow:

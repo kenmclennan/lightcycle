@@ -45,6 +45,14 @@ class PhaseRun:
     def round(self) -> int:
         return run_round(self.id)
 
+    @staticmethod
+    def latest_in(runs, phase) -> Optional["PhaseRun"]:
+        latest = None
+        for run in runs:
+            if run.phase == phase:
+                latest = run
+        return latest
+
     def as_dict(self) -> dict:
         return {
             "id": self.id, "item": self.item, "pass_id": self.pass_id, "pass": self.pass_id,
