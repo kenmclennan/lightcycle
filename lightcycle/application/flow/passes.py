@@ -70,8 +70,3 @@ class PassBook:
             )
             return False
         return True
-
-    def close_run(self, run, state, worktrees=None):
-        self._store.close_run(run.id, state)
-        if worktrees is not None:
-            self._release_one(run, worktrees)
